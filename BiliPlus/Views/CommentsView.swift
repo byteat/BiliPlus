@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 评论区：热/新排序、长文折叠、楼中楼、本地追加评论（官网 1072）
 struct CommentsView: View {
@@ -178,7 +179,7 @@ struct CommentsView: View {
                     Text(comment.timeText)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                    if SettingsStore.shared.replyShowLocation && !comment.location.isEmpty {
+                    if SettingsStore.shared.replyShowLocation && SettingsStore.shared.replyShowIP && !comment.location.isEmpty {
                         Text(comment.location)
                             .font(.caption2)
                             .foregroundStyle(.secondary)

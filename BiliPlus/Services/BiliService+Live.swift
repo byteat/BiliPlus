@@ -166,3 +166,58 @@ extension BiliService {
         }
     }
 }
+
+struct LiveChatMessage: Identifiable, Hashable {
+    let id: String
+    let author: String
+    let text: String
+    let timeText: String
+    let isMine: Bool
+}
+
+private struct LiveHistoryPayload: Decodable {
+    struct Item: Decodable {
+        let text: String?
+        let uid: Int?
+        let nickname: String?
+        let timeline: String?
+    }
+    let room: [Item]?
+}
+
+extension BiliService {
+    /// 直播间最近聊天记录（HTTP 轮询）
+    func liveChatHistory(roomID: Int) async -> [LiveChatMessage] {
+        guard roomID > 0 else { return [] }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/xlive/web-room/v1/dM/gethistory",
+                query: ["roomid": "\(roomID)", "room_type": "0"],
+                host: "https://api.live.bilibili.com",
+                as: LiveHistoryPayload.self
+            )
+            guard envelope.code == 0, let list = envelope.data?.room else { return [] }
+            return list.compactMap { item in
+                guard let text = item.text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    return nil
+                }
+                let time: String
+                if let timeline = item.timeline, timeline.count >= 8 {
+                    time = String(timeline.suffix(8))
+                } else {
+                    time = ""
+                }
+                let author = item.nickname?.isEmpty == false ? item.nickname! : "观众"
+                return LiveChatMessage(
+                    id: "\(item.uid ?? 0)-\(item.timeline ?? "")-\(text)",
+                    author: author,
+                    text: text,
+                    timeText: time,
+                    isMine: false
+                )
+            }
+        } catch {
+            return []
+        }
+    }
+}

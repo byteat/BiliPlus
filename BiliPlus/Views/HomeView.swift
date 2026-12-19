@@ -18,6 +18,7 @@ struct HomeView: View {
     @State private var liveRooms: [LiveRoomItem] = []
     @State private var isLoading = false
     @State private var isLoadingLive = false
+    @State private var loadedFeeds: Set<HomeFeed> = []
     @Namespace private var tabNamespace
 
     private var visibleFeeds: [HomeFeed] {
@@ -46,7 +47,11 @@ struct HomeView: View {
         }
         .background(WallpaperBackground())
         .task(id: feed) {
+            if loadedFeeds.contains(feed) && !SettingsStore.shared.refreshOnLaunch {
+                return
+            }
             await load()
+            loadedFeeds.insert(feed)
         }
         .refreshable {
             await load()

@@ -6,14 +6,6 @@ import AVFoundation
 struct LiveRoomView: View {
     let room: LiveRoomItem
 
-    private struct ChatMessage: Identifiable {
-        let id = UUID()
-        let author: String
-        let text: String
-        let isMine: Bool
-        let symbol: String
-    }
-
     @State private var player = AVPlayer()
     @State private var playerLayer: AVPlayerLayer = {
         let layer = AVPlayerLayer()
@@ -24,7 +16,7 @@ struct LiveRoomView: View {
     @State private var isLoadingStream = true
     @State private var streamError = ""
     @State private var isPlaying = true
-    @State private var messages: [ChatMessage] = []
+    @State private var messages: [LiveChatMessage] = []
     @State private var draft = ""
     @State private var following = false
     @State private var followBusy = false
@@ -50,10 +42,17 @@ struct LiveRoomView: View {
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
         }
         .task {
-            seedChat()
             await loadStream()
             if AccountStore.shared.isSignedIn, room.uid > 0 {
                 following = await BiliService.shared.relationStatus(mid: room.uid) ?? false
+            }
+        }
+        .task {
+            await refreshChat()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(4))
+                if Task.isCancelled { return }
+                await refreshChat()
             }
         }
         .onDisappear {
@@ -75,16 +74,12 @@ struct LiveRoomView: View {
         .sheet(isPresented: $showSchedule) { scheduleSheet }
     }
 
-    private func seedChat() {
-        guard messages.isEmpty else { return }
-        messages = [
-            ChatMessage(author: "系统", text: "欢迎来到 \(room.uname) 的直播间，请遵守社区规范～",
-                        isMine: false, symbol: "bell"),
-            ChatMessage(author: "小透明", text: "主播今天状态很好！",
-                        isMine: false, symbol: "face.smiling"),
-            ChatMessage(author: "路过看看", text: "666",
-                        isMine: false, symbol: "hand.thumbsup"),
-        ]
+    @MainActor
+    private func refreshChat() async {
+        let history = await BiliService.shared.liveChatHistory(roomID: room.id)
+        guard !history.isEmpty else { return }
+        let mine = messages.filter(\.isMine)
+        messages = history + mine
     }
 
     // MARK: 直播画面
@@ -230,12 +225,12 @@ struct LiveRoomView: View {
         }
     }
 
-    private func chatRow(_ message: ChatMessage) -> some View {
+    private func chatRow(_ message: LiveChatMessage) -> some View {
         HStack(alignment: .top, spacing: 8) {
             ZStack {
                 Circle()
                     .fill(SettingsStore.shared.accent.color.opacity(0.25))
-                Image(systemName: message.symbol)
+                Image(systemName: message.isMine ? "person.fill" : "person")
                     .font(.caption)
             }
             .frame(width: 28, height: 28)
@@ -317,8 +312,13 @@ struct LiveRoomView: View {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
         messages.append(
-            ChatMessage(author: "我", text: text, isMine: true,
-                        symbol: "person.crop.circle.fill")
+            LiveChatMessage(
+                id: "local-\(UUID().uuidString)",
+                author: "我",
+                text: text,
+                timeText: "",
+                isMine: true
+            )
         )
         draft = ""
     }
@@ -326,8 +326,7 @@ struct LiveRoomView: View {
     private func updateFollow(_ target: Bool) {
         guard !followBusy else { return }
         guard AccountStore.shared.isSignedIn else {
-            messages.append(ChatMessage(author: "系统", text: "请先登录后关注主播",
-                                        isMine: false, symbol: "exclamationmark.triangle"))
+            messages.append(LiveChatMessage(id: "sys-\(UUID().uuidString)", author: "系统", text: "请先登录后关注主播", timeText: "", isMine: false))
             return
         }
         guard room.uid > 0 else { return }
@@ -335,8 +334,7 @@ struct LiveRoomView: View {
         Task {
             let result = await BiliService.shared.followUser(mid: room.uid, follow: target)
             if result.ok { following = target }
-            messages.append(ChatMessage(author: "系统", text: result.message,
-                                        isMine: false, symbol: "info.circle"))
+            messages.append(LiveChatMessage(id: "sys-\(UUID().uuidString)", author: "系统", text: result.message, timeText: "", isMine: false))
             followBusy = false
         }
     }
