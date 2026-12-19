@@ -24,6 +24,9 @@ struct CommentsView: View {
     @State private var isLoadingMore = false
     @State private var sending = false
     @State private var sendError = ""
+    @State private var extraReplies: [Int64: [Comment]] = [:]
+    @State private var replyPages: [Int64: Int] = [:]
+    @State private var loadingReplies: Set<Int64> = []
 
     private var allComments: [Comment] { localComments + comments }
 
@@ -122,6 +125,8 @@ struct CommentsView: View {
         let isLong = comment.content.count > 120 || comment.content.filter { $0 == "\n" }.count >= 2
         let isExpanded = expandedText.contains(comment.id)
         let isLiked = liked.contains(comment.id)
+        let loadedReplies = extraReplies[comment.id] ?? comment.replies
+        let replyTotal = max(comment.replies.count, loadedReplies.count)
 
         GlassCard(cornerRadius: 16) {
             VStack(alignment: .leading, spacing: 8) {
@@ -179,13 +184,17 @@ struct CommentsView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if !comment.replies.isEmpty {
+                    if !comment.replies.isEmpty || loadedReplies.isEmpty == false || replyTotal > 0 {
                         Button {
-                            withAnimation { toggleReplies(comment.id) }
+                            toggleReplies(comment)
                         } label: {
-                            Text(expandedReplies.contains(comment.id)
-                                 ? "收起回复" : "查看\(comment.replies.count)条回复")
-                                .font(.caption2)
+                            if loadingReplies.contains(comment.id) {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text(expandedReplies.contains(comment.id)
+                                     ? "收起回复" : "查看\(replyTotal)条回复")
+                                    .font(.caption2)
+                            }
                         }
                         .buttonStyle(.plain)
                     }
@@ -208,8 +217,20 @@ struct CommentsView: View {
 
                 if expandedReplies.contains(comment.id) {
                     VStack(alignment: .leading, spacing: 6) {
-                        ForEach(comment.replies) { reply in
+                        ForEach(loadedReplies) { reply in
                             replyRow(reply)
+                        }
+                        if !loadedReplies.isEmpty, loadedReplies.count % 20 == 0 {
+                            Button {
+                                loadMoreReplies(comment)
+                            } label: {
+                                if loadingReplies.contains(comment.id) {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Text("加载更多回复").font(.caption2)
+                                }
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                     .padding(.leading, 12)
@@ -335,8 +356,38 @@ struct CommentsView: View {
         if expandedText.contains(id) { expandedText.remove(id) } else { expandedText.insert(id) }
     }
 
-    private func toggleReplies(_ id: Int64) {
-        if expandedReplies.contains(id) { expandedReplies.remove(id) } else { expandedReplies.insert(id) }
+    private func toggleReplies(_ comment: Comment) {
+        if expandedReplies.contains(comment.id) {
+            expandedReplies.remove(comment.id)
+            return
+        }
+        expandedReplies.insert(comment.id)
+        guard extraReplies[comment.id] == nil else { return }
+        Task {
+            loadingReplies.insert(comment.id)
+            let replies = await BiliService.shared.commentReplies(oid: aid, root: comment.id, page: 1)
+            loadingReplies.remove(comment.id)
+            if !replies.isEmpty || comment.replies.isEmpty {
+                extraReplies[comment.id] = replies
+                replyPages[comment.id] = 1
+            }
+        }
+    }
+
+    private func loadMoreReplies(_ comment: Comment) {
+        guard !loadingReplies.contains(comment.id) else { return }
+        let next = (replyPages[comment.id] ?? 1) + 1
+        Task {
+            loadingReplies.insert(comment.id)
+            let replies = await BiliService.shared.commentReplies(oid: aid, root: comment.id, page: next)
+            loadingReplies.remove(comment.id)
+            if !replies.isEmpty {
+                let existing = Set((extraReplies[comment.id] ?? comment.replies).map(\.id))
+                let fresh = replies.filter { !existing.contains($0.id) }
+                extraReplies[comment.id] = (extraReplies[comment.id] ?? comment.replies) + fresh
+                replyPages[comment.id] = next
+            }
+        }
     }
 
     private func toggleLike(_ id: Int64) {

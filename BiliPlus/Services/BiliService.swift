@@ -123,6 +123,28 @@ final class BiliService {
         }
     }
 
+    /// 楼中楼回复分页（/x/v2/reply/reply）
+    func commentReplies(oid: Int, root: Int64, page: Int) async -> [Comment] {
+        guard oid > 0, root > 0 else { return [] }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/v2/reply/reply",
+                query: [
+                    "oid": "\(oid)",
+                    "type": "1",
+                    "root": "\(root)",
+                    "pn": "\(max(1, page))",
+                    "ps": "20",
+                    "web_location": "1315871",
+                ],
+                as: ReplyRepliesPayload.self
+            )
+            return envelope.code == 0 ? (envelope.data?.replies ?? []) : []
+        } catch {
+            return []
+        }
+    }
+
     /// 相关推荐视频
     func relatedVideos(aid: Int) async -> [Video] {
         guard aid > 0 else { return [] }
@@ -284,6 +306,10 @@ final class BiliService {
     func liveRooms() -> [(title: String, viewers: Int)] {
         DemoData.liveTitles.enumerated().map { ($0.element, 1200 + $0.offset * 830) }
     }
+}
+
+private struct ReplyRepliesPayload: Decodable {
+    let replies: [Comment]?
 }
 
 struct SearchResultEnvelope: Decodable {

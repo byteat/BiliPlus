@@ -104,6 +104,7 @@ struct HomeView: View {
     private var tabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
+                if SettingsStore.shared.centerTabs { Spacer(minLength: 0) }
                 ForEach(visibleFeeds) { item in
                     Button {
                         if SettingsStore.shared.vibrationFeedback {
@@ -133,7 +134,9 @@ struct HomeView: View {
                     }
                     .buttonStyle(.plain)
                 }
+                if SettingsStore.shared.centerTabs { Spacer(minLength: 0) }
             }
+            .frame(minWidth: SettingsStore.shared.centerTabs ? UIScreen.main.bounds.width - 24 : nil)
             .padding(.horizontal, 2)
         }
         .scrollClipDisabled()

@@ -22,6 +22,7 @@ struct VideoDetailView: View {
     @State private var toast: String?
     @State private var actionInFlight = false
     @State private var related: [Video] = []
+    @State private var showCommentSheet = false
 
     private var displayed: Video { fetched ?? video }
 
@@ -33,7 +34,7 @@ struct VideoDetailView: View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 18) {
                 playerSection
-                SegmentedPills(items: DetailTab.allCases, label: { $0.rawValue }, selection: $tab)
+                SegmentedPills(items: DetailTab.allCases, label: { $0.rawValue }, selection: detailTabBinding)
                 if tab == .detail {
                     detailSection
                 } else {
@@ -57,6 +58,25 @@ struct VideoDetailView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
+        .sheet(isPresented: $showCommentSheet) {
+            NavigationStack {
+                ScrollView {
+                    CommentsView(aid: displayed.aid)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                }
+                .background(WallpaperBackground())
+                .navigationTitle("评论")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") { showCommentSheet = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+        }
         .task {
             PlayerStore.shared.play(video)
             if !SettingsStore.shared.autoPlayOnEnter {
@@ -74,6 +94,19 @@ struct VideoDetailView: View {
                 related = list.filter { $0.bvid != displayed.bvid && $0.id != displayed.id }.prefix(8).map { $0 }
             }
         }
+    }
+
+    private var detailTabBinding: Binding<DetailTab> {
+        Binding(
+            get: { tab },
+            set: { newValue in
+                if newValue == .comments && SettingsStore.shared.commentSheet {
+                    showCommentSheet = true
+                } else {
+                    tab = newValue
+                }
+            }
+        )
     }
 
     // MARK: 播放器
