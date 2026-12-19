@@ -71,7 +71,7 @@ struct Comment: Identifiable, Hashable, Decodable {
         content = try body.decodeIfPresent(String.self, forKey: .message) ?? ""
         var images = try body.decodeIfPresent([String].self, forKey: .images) ?? []
         if images.isEmpty,
-           let pictures = try? body.decodeIfPresent([Picture], forKey: .pictures) {
+           let pictures = try? body.decodeIfPresent([Picture].self, forKey: .pictures) {
             images = pictures.map(\.imgSrc)
         }
         imageURLs = images

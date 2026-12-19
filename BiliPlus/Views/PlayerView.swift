@@ -395,7 +395,7 @@ struct PlayerView: View {
         if let current = PlayerStore.shared.current {
             let saved = PlayerStore.shared.resumableSeconds(for: current)
             if saved > 0 {
-                player.seek(to: CMTime(seconds: saved, preferredTimescale: 600))
+                _ = await player.seek(to: CMTime(seconds: saved, preferredTimescale: 600))
                 PlayerStore.shared.position = saved
             }
         }

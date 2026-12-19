@@ -253,8 +253,8 @@ final class DownloadManager {
 
 private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let destination: URL
-    private let onProgress: @escaping (Double) -> Void
-    private let onFinish: @escaping (Result<URL, Error>) -> Void
+    private let onProgress: (Double) -> Void
+    private let onFinish: (Result<URL, Error>) -> Void
     private var finished = false
 
     init(

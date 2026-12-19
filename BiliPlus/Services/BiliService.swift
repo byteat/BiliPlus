@@ -77,7 +77,7 @@ final class BiliService {
     func muxedPlayURL(for video: Video, cid: Int? = nil) async -> URL? {
         var targetCID = cid ?? video.cid
         if targetCID <= 0, !video.bvid.isEmpty,
-           let detail = await video(bvid: video.bvid) {
+           let detail = await self.video(bvid: video.bvid) {
             targetCID = detail.cid > 0 ? detail.cid : (detail.pages.first?.cid ?? 0)
         }
         guard targetCID > 0 else { return nil }
