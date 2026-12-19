@@ -97,6 +97,13 @@ struct VideoPage: Identifiable, Hashable, Decodable {
         case cid, page, part, duration
     }
 
+    init(cid: Int, page: Int, part: String, duration: Int) {
+        self.cid = cid
+        self.page = page
+        self.part = part
+        self.duration = duration
+    }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         cid = try c.decodeIfPresent(Int.self, forKey: .cid) ?? 0
