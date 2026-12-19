@@ -42,6 +42,7 @@ struct PlayerView: View {
     @State private var sponsorSegments: [SponsorSegment] = []
     @State private var lastSkipKey = ""
     @State private var showDanmakuComposer = false
+    @State private var showFullscreen = false
 
     private var currentCID: Int {
         PlayerStore.shared.selectedPageID ?? video.cid
@@ -141,6 +142,9 @@ struct PlayerView: View {
         }
         .animation(.snappy(duration: 0.22), value: actionNotice)
         .clipped()
+        .fullScreenCover(isPresented: $showFullscreen) {
+            FullscreenPlayerView(player: player, video: video, danmakuItems: danmakuItems)
+        }
         .sheet(isPresented: $showDanmakuComposer) {
             DanmakuComposerView(
                 bvid: video.bvid,
@@ -373,15 +377,15 @@ struct PlayerView: View {
 
             speedButton
             Button {
-                PlayerStore.shared.pipRequested = true
+                showFullscreen = true
             } label: {
-                Image(systemName: "pip.enter")
-                    .font(.system(size: 14, weight: .semibold))
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 13, weight: .semibold))
                     .frame(width: 28, height: 30)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("画中画")
+            .accessibilityLabel("全屏")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
@@ -691,7 +695,7 @@ struct PlayerView: View {
 
 // MARK: - 自定义进度条（替代系统 Slider，避免在深色玻璃上出现超大滑块）
 
-private struct PlayerScrubber: View {
+struct PlayerScrubber: View {
     let position: Double
     let duration: Double
     let accent: Color
