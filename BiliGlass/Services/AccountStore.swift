@@ -31,7 +31,7 @@ final class AccountStore {
         CredentialStore.clear()
         profile = .guest
         history.removeAll()
-        SearchCache.shared.clear()
+        SearchCache.clear()
     }
 
     func record(_ video: Video, progress: Double) {

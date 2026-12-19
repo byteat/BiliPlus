@@ -38,7 +38,7 @@ final class BiliService {
             guard envelope.code == 0, let results = envelope.data?.result, !results.isEmpty else {
                 return DemoData.videos.filter { $0.title.localizedCaseInsensitiveContains(keyword) }
             }
-            return results.map(\.asVideo)
+            return results.map { $0.asVideo }
         } catch {
             return DemoData.videos.filter { $0.title.localizedCaseInsensitiveContains(keyword) }
         }

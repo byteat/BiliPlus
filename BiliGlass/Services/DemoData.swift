@@ -85,28 +85,42 @@ enum DemoData {
         _ tag: String,
         _ uploaderID: Int
     ) -> Video {
-        Video(
+        let videoID = 100000 + seed
+        let pageCount = min(3, seed % 3 + 1)
+        var pageList: [VideoPage] = []
+        for index in 1...pageCount {
+            let cidValue = 200000 + seed * 10 + index
+            let partName = "P\(index) \(tag)"
+            pageList.append(VideoPage(cid: cidValue, page: index, part: partName, duration: duration / 3))
+        }
+
+        let published = Date().addingTimeInterval(-Double(daysAgo) * 86400)
+        let faceURL = "https://i.pravatar.cc/120?img=\(seed + 10)"
+        let coverURL = "https://picsum.photos/seed/biliglass\(seed)/640/360"
+        let stats = VideoStats(
+            view: views,
+            danmaku: danmaku,
+            reply: danmaku / 3,
+            like: views / 12,
+            coin: views / 40,
+            favorite: views / 25,
+            share: views / 80
+        )
+        let uploader = Uploader(id: uploaderID, name: author, face: faceURL)
+        let desc = "这是一段用于演示的简介：\(tag)。\n本 App 为独立实现的 SwiftUI 学习项目，演示数据来自本地样例，视频封面为占位图。"
+
+        return Video(
             bvid: bvid,
-            aid: 100000 + seed,
+            aid: videoID,
             cid: 200000 + seed,
             title: title,
-            coverURL: "https://picsum.photos/seed/biliglass\(seed)/640/360",
-            description: "这是一段用于演示的简介：\(tag)。\n本 App 为独立实现的 SwiftUI 学习项目，演示数据来自本地样例，视频封面为占位图。",
+            coverURL: coverURL,
+            description: desc,
             duration: duration,
-            publishedAt: Date().addingTimeInterval(-Double(daysAgo) * 86400),
-            uploader: Uploader(id: uploaderID, name: author, face: "https://i.pravatar.cc/120?img=\(seed + 10)"),
-            stats: VideoStats(
-                view: views,
-                danmaku: danmaku,
-                reply: danmaku / 3,
-                like: views / 12,
-                coin: views / 40,
-                favorite: views / 25,
-                share: views / 80
-            ),
-            pages: (1...min(3, seed % 3 + 1)).map {
-                VideoPage(cid: 200000 + seed * 10 + $0, page: $0, part: "P\($0) \(tag)", duration: duration / 3)
-            }
+            publishedAt: published,
+            uploader: uploader,
+            stats: stats,
+            pages: pageList
         )
     }
 }

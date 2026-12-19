@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import AVFoundation
+import AVKit
 
 /// 播放器：UIViewRepresentable 封装 AVPlayerLayer，状态统一由 PlayerStore.shared 驱动
 struct PlayerView: View {
