@@ -21,6 +21,7 @@ struct VideoDetailView: View {
     @State private var descriptionExpanded = false
     @State private var toast: String?
     @State private var actionInFlight = false
+    @State private var related: [Video] = []
 
     private var displayed: Video { fetched ?? video }
 
@@ -66,6 +67,11 @@ struct VideoDetailView: View {
             }
             if let fresh = await BiliService.shared.video(bvid: video.bvid) {
                 fetched = fresh
+            }
+            let aid = displayed.aid > 0 ? displayed.aid : video.aid
+            if aid > 0 {
+                let list = await BiliService.shared.relatedVideos(aid: aid)
+                related = list.filter { $0.bvid != displayed.bvid && $0.id != displayed.id }.prefix(8).map { $0 }
             }
         }
     }
@@ -129,6 +135,21 @@ struct VideoDetailView: View {
 
             if displayed.pages.count > 1 {
                 pagesSection
+            }
+
+            if !related.isEmpty {
+                relatedSection
+            }
+        }
+    }
+
+    private var relatedSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "相关推荐")
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 16) {
+                ForEach(related) { video in
+                    VideoCard(video: video)
+                }
             }
         }
     }

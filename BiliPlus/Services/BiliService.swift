@@ -123,6 +123,21 @@ final class BiliService {
         }
     }
 
+    /// 相关推荐视频
+    func relatedVideos(aid: Int) async -> [Video] {
+        guard aid > 0 else { return [] }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/archive/related",
+                query: ["aid": "\(aid)"],
+                as: [Video].self
+            )
+            return envelope.code == 0 ? (envelope.data ?? []) : []
+        } catch {
+            return []
+        }
+    }
+
     /// 获取合流 MP4 播放地址（platform=html5，最高 720P），供 AVPlayer 直接播放。
     func muxedPlayURL(for video: Video, cid: Int? = nil) async -> URL? {
         var targetCID = cid ?? video.cid

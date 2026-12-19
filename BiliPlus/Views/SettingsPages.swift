@@ -94,6 +94,16 @@ struct ThemeSettingsView: View {
                 }
             }
 
+            SettingsGroup {
+                PlainToggleRow(title: "纯黑主题", subtitle: "深色模式下使用纯黑背景", isOn: settingsBinding(\.pureBlackTheme))
+                RowDivider()
+                PlainPickerRow(
+                    title: "界面缩放",
+                    options: [("紧凑 90%", 0.9), ("标准 100%", 1.0), ("舒展 110%", 1.1), ("大号 120%", 1.2)],
+                    selection: settingsBinding(\.interfaceScale)
+                )
+            }
+
             SectionHeader(title: "主题色")
             SettingsGroup {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 12)], spacing: 12) {

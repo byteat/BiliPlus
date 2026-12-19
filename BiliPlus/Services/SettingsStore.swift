@@ -182,6 +182,8 @@ final class SettingsStore {
     var darkWallpaper: WallpaperStyle { didSet { save() } }
     var cardStyle: VideoCardStyle { didSet { save() } }
     var language: AppLanguage { didSet { save() } }
+    var pureBlackTheme: Bool { didSet { save() } }
+    var interfaceScale: Double { didSet { save() } }
 
     // 内容卡片
     var showUploaderName: Bool { didSet { save() } }
@@ -311,6 +313,8 @@ final class SettingsStore {
         darkWallpaper = WallpaperStyle(rawValue: string("darkWallpaper")) ?? .none
         cardStyle = VideoCardStyle(rawValue: string("cardStyle")) ?? .double
         language = AppLanguage(rawValue: string("language")) ?? .simplified
+        pureBlackTheme = bool("pureBlackTheme", false)
+        interfaceScale = double("interfaceScale", 1.0)
 
         showUploaderName = bool("showUploaderName", true)
         showFollowStatus = bool("showFollowStatus", true)
@@ -430,6 +434,8 @@ final class SettingsStore {
         defaults.set(darkWallpaper.rawValue, forKey: "darkWallpaper")
         defaults.set(cardStyle.rawValue, forKey: "cardStyle")
         defaults.set(language.rawValue, forKey: "language")
+        defaults.set(pureBlackTheme, forKey: "pureBlackTheme")
+        defaults.set(interfaceScale, forKey: "interfaceScale")
 
         defaults.set(showUploaderName, forKey: "showUploaderName")
         defaults.set(showFollowStatus, forKey: "showFollowStatus")
@@ -527,7 +533,19 @@ final class SettingsStore {
         defaults.set(enableAI, forKey: "enableAI")
     }
 
-    func currentGlass() -> Glass { glassStyle.glass(accent: accent.color) }
+    func currentGlass() -> Glass {
+        glassNavBar ? glassStyle.glass(accent: accent.color) : .identity
+    }
+
+    /// 界面缩放映射为动态字体尺寸
+    var dynamicTypeSize: DynamicTypeSize {
+        switch interfaceScale {
+        case ..<0.95: return .small
+        case ..<1.05: return .large
+        case ..<1.15: return .xLarge
+        default: return .xxLarge
+        }
+    }
 
     func addSearch(_ keyword: String) {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)

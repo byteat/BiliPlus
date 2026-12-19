@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 private struct BangumiCategory: Identifiable, Hashable {
     let id: Int
@@ -176,6 +177,12 @@ struct BangumiDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             await load()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .biliPlusNextEpisode)) { notification in
+            guard let season, let endedID = notification.object as? Int else { return }
+            guard let index = season.episodes.firstIndex(where: { $0.id == endedID }),
+                  index + 1 < season.episodes.count else { return }
+            select(season.episodes[index + 1], season: season)
         }
     }
 

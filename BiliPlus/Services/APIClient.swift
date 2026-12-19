@@ -97,8 +97,56 @@ struct SearchVideo: Decodable {
 final class APIClient {
     static let shared = APIClient()
 
-    private let session: URLSession = .shared
+    private let session: URLSession = {
+        let defaults = UserDefaults.standard
+        let config = URLSessionConfiguration.default
+        let cacheMB = max(defaults.object(forKey: "maxCacheSizeMB") as? Int ?? 512, 128)
+        config.urlCache = URLCache(
+            memoryCapacity: 32 * 1024 * 1024,
+            diskCapacity: cacheMB * 1024 * 1024,
+            diskPath: nil
+        )
+        let proxyHost = defaults.string(forKey: "proxyHost") ?? ""
+        if !proxyHost.isEmpty {
+            let parts = proxyHost.split(separator: ":")
+            if let host = parts.first, !host.isEmpty {
+                let port = parts.count > 1 ? (Int(parts[1]) ?? 7890) : 7890
+                config.connectionProxyDictionary = [
+                    "HTTPEnable": 1,
+                    "HTTPProxy": String(host),
+                    "HTTPPort": port,
+                    "HTTPSEnable": 1,
+                    "HTTPSProxy": String(host),
+                    "HTTPSPort": port,
+                ]
+            }
+        }
+        return URLSession(configuration: config)
+    }()
     private let decoder: JSONDecoder = JSONDecoder()
+
+    private func dataWithRetry(for request: URLRequest) async throws -> (Data, URLResponse) {
+        let defaults = UserDefaults.standard
+        let retries = max(0, min(defaults.object(forKey: "retryCount") as? Int ?? 2, 10))
+        let interval = max(0, min(defaults.object(forKey: "retryInterval") as? Int ?? 1, 10))
+        var lastError: Error?
+        for attempt in 0...retries {
+            do {
+                let (data, response) = try await session.data(for: request)
+                if let http = response as? HTTPURLResponse, (500..<600).contains(http.statusCode), attempt < retries {
+                    lastError = APIError.badStatus(http.statusCode)
+                } else {
+                    return (data, response)
+                }
+            } catch {
+                lastError = error
+            }
+            if attempt < retries, interval > 0 {
+                try? await Task.sleep(for: .seconds(interval * (attempt + 1)))
+            }
+        }
+        throw lastError ?? APIError.badStatus(0)
+    }
 
     private var cachedMixinKey: String?
     private var cachedMixinKeyDate: Date?
@@ -208,7 +256,7 @@ final class APIClient {
             signed: signed,
             bootstrapDevice: bootstrapDevice
         )
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await dataWithRetry(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
         }
@@ -235,7 +283,7 @@ final class APIClient {
             signed: signed,
             bootstrapDevice: bootstrapDevice
         )
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await dataWithRetry(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
         }
@@ -275,7 +323,7 @@ final class APIClient {
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
         request.httpBody = Data((components.percentEncodedQuery ?? "").utf8)
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await dataWithRetry(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
         }

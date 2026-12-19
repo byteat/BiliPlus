@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 import AVFoundation
 import AVKit
+import Combine
 
 /// 播放器：AVPlayerLayer + 弹幕层 + 控件层。封面始终作为兜底背景，视频源不可用时不会黑屏。
 struct PlayerView: View {
@@ -24,6 +25,7 @@ struct PlayerView: View {
     @State private var longPressActive = false
     @State private var fill = true
     @State private var lastVolumeDrag: CGFloat = 0
+    @State private var lastBrightnessDrag: CGFloat = 0
     @State private var lastProgressSave: Date = .distantPast
     @State private var selectedQuality = SettingsStore.shared.defaultQuality
     @State private var qualities: [PlayQuality] = [
@@ -75,7 +77,11 @@ struct PlayerView: View {
                     withAnimation(.easeInOut(duration: 0.2)) { showControls.toggle() }
                 }
 
-            // 5. 右侧上下滑动调节音量
+            // 5. 左侧上下滑动调节亮度 / 右侧上下滑动调节音量
+            if SettingsStore.shared.swipeBrightness {
+                brightnessSwipeArea
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            }
             if SettingsStore.shared.swipeVolume {
                 volumeSwipeArea
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
@@ -166,6 +172,10 @@ struct PlayerView: View {
         }
         .onChange(of: PlayerStore.shared.volume) { _, volume in
             player.volume = Float(volume)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
+            guard let ended = notification.object as? AVPlayerItem, ended === player.currentItem else { return }
+            handlePlaybackEnded()
         }
         .onChange(of: PlayerStore.shared.pipRequested) { _, requested in
             if requested {
@@ -409,6 +419,38 @@ struct PlayerView: View {
                 }
         )
         .accessibilityLabel("倍速")
+    }
+
+    private var brightnessSwipeArea: some View {
+        Color.clear
+            .frame(width: 48)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 4)
+                    .onChanged { value in
+                        let delta = (lastBrightnessDrag - value.translation.height) / 300
+                        lastBrightnessDrag = value.translation.height
+                        UIScreen.main.brightness = min(max(UIScreen.main.brightness + delta, 0), 1)
+                    }
+                    .onEnded { _ in lastBrightnessDrag = 0 }
+            )
+    }
+
+    private func handlePlaybackEnded() {
+        guard SettingsStore.shared.autoPlayNext else { return }
+        if let episode = pgcEpisode {
+            NotificationCenter.default.post(name: .biliPlusNextEpisode, object: episode.id)
+            return
+        }
+        guard let current = PlayerStore.shared.current else { return }
+        let pages = current.pages
+        guard pages.count > 1,
+              let selected = PlayerStore.shared.selectedPageID,
+              let index = pages.firstIndex(where: { $0.cid == selected }),
+              index + 1 < pages.count else { return }
+        let next = pages[index + 1]
+        PlayerStore.shared.play(current, pageID: next.cid)
+        showNotice("即将播放 \(next.part)")
     }
 
     private var volumeSwipeArea: some View {
@@ -658,6 +700,10 @@ private struct PlayerScrubber: View {
         }
         .frame(height: 24)
     }
+}
+
+extension Notification.Name {
+    static let biliPlusNextEpisode = Notification.Name("biliPlusNextEpisode")
 }
 
 // MARK: - AVPlayerLayer 底层封装

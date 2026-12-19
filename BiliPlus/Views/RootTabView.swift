@@ -134,6 +134,7 @@ struct RootTabView: View {
             }
         }
         .preferredColorScheme(SettingsStore.shared.appearance.colorScheme)
+        .dynamicTypeSize(SettingsStore.shared.dynamicTypeSize)
         .tint(SettingsStore.shared.accent.color)
     }
 

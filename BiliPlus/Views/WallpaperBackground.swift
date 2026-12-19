@@ -12,19 +12,25 @@ struct WallpaperBackground: View {
 
     var body: some View {
         ZStack {
-            Color(uiColor: .systemGroupedBackground)
+            if SettingsStore.shared.pureBlackTheme && colorScheme == .dark {
+                Color.black
+            } else {
+                Color(uiColor: .systemGroupedBackground)
+            }
 
             switch style {
             case .none:
-                RadialGradient(
-                    colors: [
-                        SettingsStore.shared.accent.color.opacity(colorScheme == .dark ? 0.10 : 0.07),
-                        Color.clear,
-                    ],
-                    center: .top,
-                    startRadius: 0,
-                    endRadius: 420
-                )
+                if !(SettingsStore.shared.pureBlackTheme && colorScheme == .dark) {
+                    RadialGradient(
+                        colors: [
+                            SettingsStore.shared.accent.color.opacity(colorScheme == .dark ? 0.10 : 0.07),
+                            Color.clear,
+                        ],
+                        center: .top,
+                        startRadius: 0,
+                        endRadius: 420
+                    )
+                }
             case .soft:
                 LinearGradient(
                     colors: colorScheme == .dark
