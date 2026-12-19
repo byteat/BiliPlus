@@ -93,7 +93,7 @@ struct LoginView: View {
                         .multilineTextAlignment(.center)
                 }
                 .font(.footnote.weight(.medium))
-                .foregroundStyle(errorMessage.isEmpty ? .secondary : .orange)
+                .foregroundStyle(errorMessage.isEmpty ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
 
                 if !errorMessage.isEmpty {
                     Text(errorMessage)
