@@ -41,6 +41,7 @@ struct PlayerView: View {
     @State private var danmakuItems: [DanmakuItem] = []
     @State private var sponsorSegments: [SponsorSegment] = []
     @State private var lastSkipKey = ""
+    @State private var showDanmakuComposer = false
 
     private var currentCID: Int {
         PlayerStore.shared.selectedPageID ?? video.cid
@@ -70,9 +71,13 @@ struct PlayerView: View {
                 DanmakuOverlay(items: danmakuItems)
             }
 
-            // 4. 点击空白处显示/隐藏控件
+            // 4. 点击空白处显示/隐藏控件；双击快进/快退 10 秒
             Color.clear
                 .contentShape(Rectangle())
+                .onTapGesture(count: 2) {
+                    // 双击中间区域：+10 秒
+                    seek(by: 10)
+                }
                 .onTapGesture {
                     withAnimation(.easeInOut(duration: 0.2)) { showControls.toggle() }
                 }
@@ -136,6 +141,18 @@ struct PlayerView: View {
         }
         .animation(.snappy(duration: 0.22), value: actionNotice)
         .clipped()
+        .sheet(isPresented: $showDanmakuComposer) {
+            DanmakuComposerView(
+                bvid: video.bvid,
+                cid: currentCID,
+                position: PlayerStore.shared.position
+            ) { item in
+                if let item {
+                    danmakuItems.append(item)
+                    showNotice("弹幕已发送")
+                }
+            }
+        }
         .onAppear { setupPlayer() }
         .task(id: streamTaskKey) {
             await loadStream(cid: currentCID)
@@ -285,6 +302,7 @@ struct PlayerView: View {
             .accessibilityLabel(PlayerStore.shared.showDanmaku ? "关闭弹幕" : "开启弹幕")
 
             Menu {
+                Button("发弹幕") { showDanmakuComposer = true }
                 Button("画中画") { PlayerStore.shared.pipRequested = true }
                 Button("下载视频（\(SettingsStore.shared.downloadQuality)）") {
                     DownloadManager.shared.enqueue(video, quality: SettingsStore.shared.downloadQuality)
@@ -531,6 +549,14 @@ struct PlayerView: View {
             PlayerStore.shared.position = target
         }
         player.rate = PlayerStore.shared.isPlaying ? Float(PlayerStore.shared.speed) : 0
+    }
+
+    private func seek(by delta: Double) {
+        let current = player.currentTime().seconds.isFinite ? player.currentTime().seconds : PlayerStore.shared.position
+        let target = min(max(current + delta, 0), max(PlayerStore.shared.duration, 0))
+        _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        PlayerStore.shared.position = target
+        showNotice(delta >= 0 ? "快进 \(Int(delta)) 秒" : "快退 \(Int(-delta)) 秒")
     }
 
     private func showNotice(_ message: String) {

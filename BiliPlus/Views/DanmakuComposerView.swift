@@ -1,0 +1,167 @@
+import SwiftUI
+import UIKit
+
+/// 发送弹幕面板：支持滚动/顶部/底部弹幕与颜色
+struct DanmakuComposerView: View {
+    let bvid: String
+    let cid: Int
+    let position: Double
+    var onSent: (DanmakuItem?) -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var draft = ""
+    @State private var mode = 1
+    @State private var colorHex = "#FFFFFF"
+    @State private var sending = false
+    @State private var errorText = ""
+
+    private let colors = ["#FFFFFF", "#FE0302", "#FFD302", "#00CD00", "#4266BE", "#CC0273"]
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 16) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.black.opacity(0.88))
+                    Text(draft.isEmpty ? "弹幕预览" : draft)
+                        .font(.system(size: SettingsStore.shared.danmakuFontSize,
+                                      weight: SettingsStore.shared.danmakuBold ? .bold : .semibold))
+                        .foregroundStyle(draft.isEmpty ? .white.opacity(0.5) : colorFromHex(colorHex))
+                        .lineLimit(2)
+                        .padding(.horizontal, 16)
+                }
+                .frame(height: 110)
+
+                TextField("发个友善的弹幕见证当下", text: $draft)
+                    .textFieldStyle(.plain)
+                    .padding(12)
+                    .background(
+                        Color(uiColor: .secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .onChange(of: draft) { _, newValue in
+                        if newValue.count > 100 {
+                            draft = String(newValue.prefix(100))
+                        }
+                    }
+
+                HStack(spacing: 10) {
+                    ForEach([(1, "滚动"), (5, "顶部"), (4, "底部")], id: \.0) { item in
+                        Button {
+                            mode = item.0
+                        } label: {
+                            Text(item.1)
+                                .font(.caption.weight(mode == item.0 ? .semibold : .regular))
+                                .foregroundStyle(mode == item.0 ? SettingsStore.shared.accent.color : .secondary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                .background(
+                                    mode == item.0
+                                        ? SettingsStore.shared.accent.color.opacity(0.14)
+                                        : Color(uiColor: .tertiarySystemFill),
+                                    in: Capsule()
+                                )
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Spacer()
+                }
+
+                HStack(spacing: 10) {
+                    ForEach(colors, id: \.self) { hex in
+                        Button {
+                            colorHex = hex
+                        } label: {
+                            ZStack {
+                                Circle().fill(colorFromHex(hex)).frame(width: 28, height: 28)
+                                    .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 1))
+                                if colorHex == hex {
+                                    Image(systemName: "checkmark")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundStyle(hex == "#FFFFFF" || hex == "#FFD302" ? .black : .white)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+
+                HStack {
+                    Text("出现在 \(timeText(Int(position)))")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("\(draft.count)/100")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+
+                if !errorText.isEmpty {
+                    Text(errorText).font(.caption).foregroundStyle(.orange)
+                }
+
+                Button {
+                    send()
+                } label: {
+                    HStack {
+                        if sending { ProgressView().controlSize(.small) }
+                        Text(sending ? "发送中…" : "发送弹幕")
+                            .font(.headline)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                }
+                .buttonStyle(.glassProminent)
+                .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                Spacer()
+            }
+            .padding(18)
+            .background(WallpaperBackground())
+            .navigationTitle("发弹幕")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private func send() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !sending else { return }
+        sending = true
+        errorText = ""
+        Task {
+            let result = await BiliService.shared.sendDanmaku(
+                bvid: bvid,
+                cid: cid,
+                message: text,
+                progress: position,
+                mode: mode,
+                colorHex: colorHex,
+                fontSize: Int(SettingsStore.shared.danmakuFontSize)
+            )
+            sending = false
+            if result.ok {
+                let clean = colorHex.replacingOccurrences(of: "#", with: "")
+                let colorValue = UInt32(Int(clean, radix: 16) ?? 0xFFFFFF)
+                let item = DanmakuItem(
+                    id: Int64(Date().timeIntervalSince1970 * 1_000_000),
+                    time: position,
+                    mode: mode == 5 ? .top : (mode == 4 ? .bottom : .scrolling),
+                    fontScale: 25,
+                    color: colorValue,
+                    content: text
+                )
+                onSent(item)
+                dismiss()
+            } else {
+                errorText = result.message
+            }
+        }
+    }
+}
