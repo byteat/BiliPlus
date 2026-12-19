@@ -1,13 +1,15 @@
 import SwiftUI
+import UIKit
 
 // MARK: - 外观枚举
 
 enum AccentTheme: String, CaseIterable, Identifiable {
-    case blue, pink, indigo, green, orange
+    case pili, blue, pink, indigo, green, orange
 
     var id: String { rawValue }
     var label: String {
         switch self {
+        case .pili: return "Pili 绿"
         case .blue: return "B 站蓝"
         case .pink: return "樱花粉"
         case .indigo: return "靛紫"
@@ -17,11 +19,33 @@ enum AccentTheme: String, CaseIterable, Identifiable {
     }
     var color: Color {
         switch self {
-        case .blue: return .blue
-        case .pink: return .pink
-        case .indigo: return .indigo
-        case .green: return .green
-        case .orange: return .orange
+        case .pili: return Color(red: 0.247, green: 0.682, blue: 0.424)
+        case .blue: return Color(red: 0.0, green: 0.478, blue: 1.0)
+        case .pink: return Color(red: 1.0, green: 0.176, blue: 0.333)
+        case .indigo: return Color(red: 0.345, green: 0.337, blue: 0.839)
+        case .green: return Color(red: 0.204, green: 0.78, blue: 0.349)
+        case .orange: return Color(red: 1.0, green: 0.584, blue: 0.0)
+        }
+    }
+}
+
+enum AppearanceMode: String, CaseIterable, Identifiable {
+    case system, light, dark
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .system: return "跟随系统"
+        case .light: return "浅色"
+        case .dark: return "深色"
+        }
+    }
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
         }
     }
 }
@@ -50,16 +74,17 @@ enum GlassStyle: String, CaseIterable, Identifiable {
 }
 
 enum WallpaperStyle: String, CaseIterable, Identifiable {
-    case sky, ocean, blossom, night, none
+    case none, soft, sky, ocean, blossom, night
 
     var id: String { rawValue }
     var label: String {
         switch self {
+        case .none: return "无壁纸"
+        case .soft: return "柔和"
         case .sky: return "晴空"
         case .ocean: return "深海"
         case .blossom: return "樱云"
         case .night: return "夜色"
-        case .none: return "无壁纸"
         }
     }
 }
@@ -113,112 +138,274 @@ enum SkipSegment: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
-// MARK: - 设置存储
+enum DanmakuArea: String, CaseIterable, Identifiable {
+    case full, half, quarter
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .full: return "全屏"
+        case .half: return "半屏"
+        case .quarter: return "1/4 屏"
+        }
+    }
+}
+
+enum StreamCodec: Int, CaseIterable, Identifiable {
+    case automatic = 0
+    case avc = 7
+    case hevc = 12
+    case av1 = 13
+
+    var id: Int { rawValue }
+    var label: String {
+        switch self {
+        case .automatic: return "自动"
+        case .avc: return "H.264 / AVC"
+        case .hevc: return "H.265 / HEVC"
+        case .av1: return "AV1"
+        }
+    }
+}
+
+// MARK: - 设置存储（覆盖 PiliPlus 的设置项）
 
 @MainActor
 @Observable
 final class SettingsStore {
     static let shared = SettingsStore()
 
-    var accent: AccentTheme {
-        didSet { save() }
-    }
-    var glassStyle: GlassStyle {
-        didSet { save() }
-    }
-    var lightWallpaper: WallpaperStyle {
-        didSet { save() }
-    }
-    var darkWallpaper: WallpaperStyle {
-        didSet { save() }
-    }
-    var cardStyle: VideoCardStyle {
-        didSet { save() }
-    }
-    var language: AppLanguage {
-        didSet { save() }
-    }
-    var incognito: Bool {
-        didSet { save() }
-    }
-    var resumeOnReturn: Bool {
-        didSet { save() }
-    }
-    var swipeVolume: Bool {
-        didSet { save() }
-    }
-    var autoPlayNext: Bool {
-        didSet { save() }
-    }
-    var danmakuEnabled: Bool {
-        didSet { save() }
-    }
-    var danmakuTapEnabled: Bool {
-        didSet { save() }
-    }
-    var collapsePlayerOnScroll: Bool {
-        didSet { save() }
-    }
-    var skipSegments: Set<String> {
-        didSet { save() }
-    }
-    var customCDN: String {
-        didSet { save() }
-    }
-    var skipServer: String {
-        didSet { save() }
-    }
-    var showDanmakuCount: Bool {
-        didSet { save() }
-    }
-    var showViewCount: Bool {
-        didSet { save() }
-    }
-    var rememberSearchHistory: Bool {
-        didSet { save() }
-    }
-    var searchHistory: [String] {
-        didSet { save() }
-    }
-    /// 底部导航启用的标签；底栏宽度会按启用数量自适应
-    var enabledTabs: Set<String> {
-        didSet { save() }
-    }
-    var playerMode: PlayerMode {
-        didSet { save() }
-    }
-    /// 已下载视频边播边存，画中画恢复后接着上次进度
-    var autoSaveDownloadedProgress: Bool {
-        didSet { save() }
-    }
+    // 外观
+    var appearance: AppearanceMode { didSet { save() } }
+    var accent: AccentTheme { didSet { save() } }
+    var glassStyle: GlassStyle { didSet { save() } }
+    var lightWallpaper: WallpaperStyle { didSet { save() } }
+    var darkWallpaper: WallpaperStyle { didSet { save() } }
+    var cardStyle: VideoCardStyle { didSet { save() } }
+    var language: AppLanguage { didSet { save() } }
+
+    // 内容卡片
+    var showUploaderName: Bool { didSet { save() } }
+    var showFollowStatus: Bool { didSet { save() } }
+    var showVideoStat: Bool { didSet { save() } }
+    var showDanmakuCount: Bool { didSet { save() } }
+    var showViewCount: Bool { didSet { save() } }
+
+    // 首页与推荐
+    var homeDefaultTab: String { didSet { save() } }
+    var recommendSource: String { didSet { save() } }
+    var showLiveOnHome: Bool { didSet { save() } }
+    var refreshOnLaunch: Bool { didSet { save() } }
+
+    // 播放器与播放行为
+    var playerMode: PlayerMode { didSet { save() } }
+    var autoPlayOnEnter: Bool { didSet { save() } }
+    var defaultQuality: Int { didSet { save() } }
+    var defaultAudioQuality: String { didSet { save() } }
+    var defaultCodec: Int { didSet { save() } }
+    var defaultSpeed: Double { didSet { save() } }
+    var longPressSpeed: Double { didSet { save() } }
+    var enableHardwareDecode: Bool { didSet { save() } }
+    var autoPlayNext: Bool { didSet { save() } }
+    var resumeOnReturn: Bool { didSet { save() } }
+    var autoSaveDownloadedProgress: Bool { didSet { save() } }
+    var swipeVolume: Bool { didSet { save() } }
+    var swipeBrightness: Bool { didSet { save() } }
+    var collapsePlayerOnScroll: Bool { didSet { save() } }
+    var rememberPosition: Bool { didSet { save() } }
+    var fullScreenGesture: Bool { didSet { save() } }
+
+    // 弹幕
+    var danmakuEnabled: Bool { didSet { save() } }
+    var danmakuTapEnabled: Bool { didSet { save() } }
+    var danmakuFontSize: Double { didSet { save() } }
+    var danmakuOpacity: Double { didSet { save() } }
+    var danmakuSpeed: Double { didSet { save() } }
+    var danmakuLineHeight: Double { didSet { save() } }
+    var danmakuArea: DanmakuArea { didSet { save() } }
+    var danmakuColorHex: String { didSet { save() } }
+    var danmakuMerge: Bool { didSet { save() } }
+    var danmakuShowVip: Bool { didSet { save() } }
+    var danmakuBold: Bool { didSet { save() } }
+
+    // 评论
+    var replyDefaultSort: String { didSet { save() } }
+    var replyShowLocation: Bool { didSet { save() } }
+    var replyShowIP: Bool { didSet { save() } }
+    var replyFoldLines: Int { didSet { save() } }
+    var replyShowImages: Bool { didSet { save() } }
+    var replyShowEmote: Bool { didSet { save() } }
+
+    // 动态
+    var dynamicCheckInterval: Int { didSet { save() } }
+    var showDynDispute: Bool { didSet { save() } }
+    var dynKeywordFilter: String { didSet { save() } }
+    var antiGoodsDyn: Bool { didSet { save() } }
+    var showDynActionBar: Bool { didSet { save() } }
+    var showDynInteraction: Bool { didSet { save() } }
+    var dynFilterTag: String { didSet { save() } }
+
+    // 隐私与搜索
+    var incognito: Bool { didSet { save() } }
+    var rememberSearchHistory: Bool { didSet { save() } }
+    var searchHistory: [String] { didSet { save() } }
+    var searchSuggestion: Bool { didSet { save() } }
+    var enableHotKey: Bool { didSet { save() } }
+    var enableSearchRcmd: Bool { didSet { save() } }
+    var enableSearchWord: Bool { didSet { save() } }
+    var openInBrowser: Bool { didSet { save() } }
+    var vibrationFeedback: Bool { didSet { save() } }
+    var hideLikeMessage: Bool { didSet { save() } }
+
+    // 下载
+    var downloadQuality: String { didSet { save() } }
+    var downloadAudioQuality: String { didSet { save() } }
+    var downloadPathLabel: String { didSet { save() } }
+
+    // 空降助手 / 视频源
+    var skipSegments: Set<String> { didSet { save() } }
+    var customCDN: String { didSet { save() } }
+    var skipServer: String { didSet { save() } }
+    var enableSponsorBlock: Bool { didSet { save() } }
+
+    // 个性与导航
+    var enabledTabs: Set<String> { didSet { save() } }
+    var centerTabs: Bool { didSet { save() } }
+    var dockSize: String { didSet { save() } }
+    var glassNavBar: Bool { didSet { save() } }
+    var commentSheet: Bool { didSet { save() } }
+
+    // 其他
+    var http2Enabled: Bool { didSet { save() } }
+    var retryCount: Int { didSet { save() } }
+    var retryInterval: Int { didSet { save() } }
+    var proxyHost: String { didSet { save() } }
+    var maxCacheSizeMB: Int { didSet { save() } }
+    var autoUpdate: Bool { didSet { save() } }
+    var silentDownImg: Bool { didSet { save() } }
+    var enableImgMenu: Bool { didSet { save() } }
+    var enableLivePhoto: Bool { didSet { save() } }
+    var slideDismiss: Bool { didSet { save() } }
+    var showPgcTimeline: Bool { didSet { save() } }
+    var enableQuickFav: Bool { didSet { save() } }
+    var enableAI: Bool { didSet { save() } }
 
     private let defaults = UserDefaults.standard
 
     private init() {
-        accent = AccentTheme(rawValue: defaults.string(forKey: "accent") ?? "") ?? .blue
-        glassStyle = GlassStyle(rawValue: defaults.string(forKey: "glassStyle") ?? "") ?? .regular
-        lightWallpaper = WallpaperStyle(rawValue: defaults.string(forKey: "lightWallpaper") ?? "") ?? .sky
-        darkWallpaper = WallpaperStyle(rawValue: defaults.string(forKey: "darkWallpaper") ?? "") ?? .night
-        cardStyle = VideoCardStyle(rawValue: defaults.string(forKey: "cardStyle") ?? "") ?? .double
-        language = AppLanguage(rawValue: defaults.string(forKey: "language") ?? "") ?? .simplified
-        incognito = defaults.object(forKey: "incognito") as? Bool ?? false
-        resumeOnReturn = defaults.object(forKey: "resumeOnReturn") as? Bool ?? false
-        swipeVolume = defaults.object(forKey: "swipeVolume") as? Bool ?? true
-        autoPlayNext = defaults.object(forKey: "autoPlayNext") as? Bool ?? true
-        danmakuEnabled = defaults.object(forKey: "danmakuEnabled") as? Bool ?? true
-        danmakuTapEnabled = defaults.object(forKey: "danmakuTapEnabled") as? Bool ?? true
-        collapsePlayerOnScroll = defaults.object(forKey: "collapsePlayerOnScroll") as? Bool ?? true
-        skipSegments = Set(defaults.stringArray(forKey: "skipSegments") ?? [SkipSegment.sponsor.rawValue])
-        customCDN = defaults.string(forKey: "customCDN") ?? ""
-        skipServer = defaults.string(forKey: "skipServer") ?? ""
-        showDanmakuCount = defaults.object(forKey: "showDanmakuCount") as? Bool ?? true
-        showViewCount = defaults.object(forKey: "showViewCount") as? Bool ?? true
-        rememberSearchHistory = defaults.object(forKey: "rememberSearchHistory") as? Bool ?? true
+        func string(_ key: String) -> String { defaults.string(forKey: key) ?? "" }
+        func bool(_ key: String, _ fallback: Bool) -> Bool {
+            defaults.object(forKey: key) as? Bool ?? fallback
+        }
+        func int(_ key: String, _ fallback: Int) -> Int {
+            defaults.object(forKey: key) as? Int ?? fallback
+        }
+        func double(_ key: String, _ fallback: Double) -> Double {
+            defaults.object(forKey: key) as? Double ?? fallback
+        }
+
+        appearance = AppearanceMode(rawValue: string("appearance")) ?? .system
+        accent = AccentTheme(rawValue: string("accent")) ?? .pili
+        glassStyle = GlassStyle(rawValue: string("glassStyle")) ?? .regular
+        lightWallpaper = WallpaperStyle(rawValue: string("lightWallpaper")) ?? .none
+        darkWallpaper = WallpaperStyle(rawValue: string("darkWallpaper")) ?? .none
+        cardStyle = VideoCardStyle(rawValue: string("cardStyle")) ?? .double
+        language = AppLanguage(rawValue: string("language")) ?? .simplified
+
+        showUploaderName = bool("showUploaderName", true)
+        showFollowStatus = bool("showFollowStatus", true)
+        showVideoStat = bool("showVideoStat", true)
+        showDanmakuCount = bool("showDanmakuCount", true)
+        showViewCount = bool("showViewCount", true)
+
+        homeDefaultTab = string("homeDefaultTab").isEmpty ? "推荐" : string("homeDefaultTab")
+        recommendSource = string("recommendSource").isEmpty ? "app" : string("recommendSource")
+        showLiveOnHome = bool("showLiveOnHome", true)
+        refreshOnLaunch = bool("refreshOnLaunch", false)
+
+        playerMode = PlayerMode(rawValue: string("playerMode")) ?? .mini
+        autoPlayOnEnter = bool("autoPlayOnEnter", true)
+        defaultQuality = int("defaultQuality", 80)
+        defaultAudioQuality = string("defaultAudioQuality").isEmpty ? "highest" : string("defaultAudioQuality")
+        defaultCodec = int("defaultCodec", 0)
+        defaultSpeed = double("defaultSpeed", 1.0)
+        longPressSpeed = double("longPressSpeed", 2.0)
+        enableHardwareDecode = bool("enableHardwareDecode", true)
+        autoPlayNext = bool("autoPlayNext", true)
+        resumeOnReturn = bool("resumeOnReturn", false)
+        autoSaveDownloadedProgress = bool("autoSaveDownloadedProgress", true)
+        swipeVolume = bool("swipeVolume", true)
+        swipeBrightness = bool("swipeBrightness", true)
+        collapsePlayerOnScroll = bool("collapsePlayerOnScroll", true)
+        rememberPosition = bool("rememberPosition", true)
+        fullScreenGesture = bool("fullScreenGesture", true)
+
+        danmakuEnabled = bool("danmakuEnabled", true)
+        danmakuTapEnabled = bool("danmakuTapEnabled", true)
+        danmakuFontSize = double("danmakuFontSize", 16)
+        danmakuOpacity = double("danmakuOpacity", 0.9)
+        danmakuSpeed = double("danmakuSpeed", 1.0)
+        danmakuLineHeight = double("danmakuLineHeight", 1.6)
+        danmakuArea = DanmakuArea(rawValue: string("danmakuArea")) ?? .full
+        danmakuColorHex = string("danmakuColorHex").isEmpty ? "#FFFFFF" : string("danmakuColorHex")
+        danmakuMerge = bool("danmakuMerge", false)
+        danmakuShowVip = bool("danmakuShowVip", true)
+        danmakuBold = bool("danmakuBold", true)
+
+        replyDefaultSort = string("replyDefaultSort").isEmpty ? "hot" : string("replyDefaultSort")
+        replyShowLocation = bool("replyShowLocation", true)
+        replyShowIP = bool("replyShowIP", true)
+        replyFoldLines = int("replyFoldLines", 8)
+        replyShowImages = bool("replyShowImages", true)
+        replyShowEmote = bool("replyShowEmote", true)
+
+        dynamicCheckInterval = int("dynamicCheckInterval", 5)
+        showDynDispute = bool("showDynDispute", true)
+        dynKeywordFilter = string("dynKeywordFilter")
+        antiGoodsDyn = bool("antiGoodsDyn", false)
+        showDynActionBar = bool("showDynActionBar", true)
+        showDynInteraction = bool("showDynInteraction", true)
+        dynFilterTag = string("dynFilterTag").isEmpty ? "all" : string("dynFilterTag")
+
+        incognito = bool("incognito", false)
+        rememberSearchHistory = bool("rememberSearchHistory", true)
         searchHistory = defaults.stringArray(forKey: "searchHistory") ?? ["影视飓风", "iPhone 评测", "原神"]
+        searchSuggestion = bool("searchSuggestion", true)
+        enableHotKey = bool("enableHotKey", true)
+        enableSearchRcmd = bool("enableSearchRcmd", true)
+        enableSearchWord = bool("enableSearchWord", true)
+        openInBrowser = bool("openInBrowser", false)
+        vibrationFeedback = bool("vibrationFeedback", true)
+        hideLikeMessage = bool("hideLikeMessage", false)
+
+        downloadQuality = string("downloadQuality").isEmpty ? "720P" : string("downloadQuality")
+        downloadAudioQuality = string("downloadAudioQuality").isEmpty ? "highest" : string("downloadAudioQuality")
+        downloadPathLabel = string("downloadPathLabel").isEmpty ? "App 文稿 / Downloads" : string("downloadPathLabel")
+
+        skipSegments = Set(defaults.stringArray(forKey: "skipSegments") ?? [SkipSegment.sponsor.rawValue])
+        customCDN = string("customCDN")
+        skipServer = string("skipServer")
+        enableSponsorBlock = bool("enableSponsorBlock", true)
+
         let savedTabs = defaults.stringArray(forKey: "enabledTabs") ?? []
         enabledTabs = Set(savedTabs.isEmpty ? AppTab.allKeys : savedTabs)
-        playerMode = PlayerMode(rawValue: defaults.string(forKey: "playerMode") ?? "") ?? .mini
-        autoSaveDownloadedProgress = defaults.object(forKey: "autoSaveDownloadedProgress") as? Bool ?? true
+        centerTabs = bool("centerTabs", true)
+        dockSize = string("dockSize").isEmpty ? "medium" : string("dockSize")
+        glassNavBar = bool("glassNavBar", true)
+        commentSheet = bool("commentSheet", false)
+
+        http2Enabled = bool("http2Enabled", true)
+        retryCount = int("retryCount", 2)
+        retryInterval = int("retryInterval", 1)
+        proxyHost = string("proxyHost")
+        maxCacheSizeMB = int("maxCacheSizeMB", 512)
+        autoUpdate = bool("autoUpdate", true)
+        silentDownImg = bool("silentDownImg", true)
+        enableImgMenu = bool("enableImgMenu", true)
+        enableLivePhoto = bool("enableLivePhoto", false)
+        slideDismiss = bool("slideDismiss", true)
+        showPgcTimeline = bool("showPgcTimeline", true)
+        enableQuickFav = bool("enableQuickFav", false)
+        enableAI = bool("enableAI", false)
     }
 
     func isTabEnabled(_ tab: AppTab) -> Bool { enabledTabs.contains(tab.key) }
@@ -235,29 +422,108 @@ final class SettingsStore {
     }
 
     private func save() {
+        defaults.set(appearance.rawValue, forKey: "appearance")
         defaults.set(accent.rawValue, forKey: "accent")
         defaults.set(glassStyle.rawValue, forKey: "glassStyle")
         defaults.set(lightWallpaper.rawValue, forKey: "lightWallpaper")
         defaults.set(darkWallpaper.rawValue, forKey: "darkWallpaper")
         defaults.set(cardStyle.rawValue, forKey: "cardStyle")
         defaults.set(language.rawValue, forKey: "language")
-        defaults.set(incognito, forKey: "incognito")
-        defaults.set(resumeOnReturn, forKey: "resumeOnReturn")
-        defaults.set(swipeVolume, forKey: "swipeVolume")
+
+        defaults.set(showUploaderName, forKey: "showUploaderName")
+        defaults.set(showFollowStatus, forKey: "showFollowStatus")
+        defaults.set(showVideoStat, forKey: "showVideoStat")
+        defaults.set(showDanmakuCount, forKey: "showDanmakuCount")
+        defaults.set(showViewCount, forKey: "showViewCount")
+
+        defaults.set(homeDefaultTab, forKey: "homeDefaultTab")
+        defaults.set(recommendSource, forKey: "recommendSource")
+        defaults.set(showLiveOnHome, forKey: "showLiveOnHome")
+        defaults.set(refreshOnLaunch, forKey: "refreshOnLaunch")
+
+        defaults.set(playerMode.rawValue, forKey: "playerMode")
+        defaults.set(autoPlayOnEnter, forKey: "autoPlayOnEnter")
+        defaults.set(defaultQuality, forKey: "defaultQuality")
+        defaults.set(defaultAudioQuality, forKey: "defaultAudioQuality")
+        defaults.set(defaultCodec, forKey: "defaultCodec")
+        defaults.set(defaultSpeed, forKey: "defaultSpeed")
+        defaults.set(longPressSpeed, forKey: "longPressSpeed")
+        defaults.set(enableHardwareDecode, forKey: "enableHardwareDecode")
         defaults.set(autoPlayNext, forKey: "autoPlayNext")
+        defaults.set(resumeOnReturn, forKey: "resumeOnReturn")
+        defaults.set(autoSaveDownloadedProgress, forKey: "autoSaveDownloadedProgress")
+        defaults.set(swipeVolume, forKey: "swipeVolume")
+        defaults.set(swipeBrightness, forKey: "swipeBrightness")
+        defaults.set(collapsePlayerOnScroll, forKey: "collapsePlayerOnScroll")
+        defaults.set(rememberPosition, forKey: "rememberPosition")
+        defaults.set(fullScreenGesture, forKey: "fullScreenGesture")
+
         defaults.set(danmakuEnabled, forKey: "danmakuEnabled")
         defaults.set(danmakuTapEnabled, forKey: "danmakuTapEnabled")
-        defaults.set(collapsePlayerOnScroll, forKey: "collapsePlayerOnScroll")
+        defaults.set(danmakuFontSize, forKey: "danmakuFontSize")
+        defaults.set(danmakuOpacity, forKey: "danmakuOpacity")
+        defaults.set(danmakuSpeed, forKey: "danmakuSpeed")
+        defaults.set(danmakuLineHeight, forKey: "danmakuLineHeight")
+        defaults.set(danmakuArea.rawValue, forKey: "danmakuArea")
+        defaults.set(danmakuColorHex, forKey: "danmakuColorHex")
+        defaults.set(danmakuMerge, forKey: "danmakuMerge")
+        defaults.set(danmakuShowVip, forKey: "danmakuShowVip")
+        defaults.set(danmakuBold, forKey: "danmakuBold")
+
+        defaults.set(replyDefaultSort, forKey: "replyDefaultSort")
+        defaults.set(replyShowLocation, forKey: "replyShowLocation")
+        defaults.set(replyShowIP, forKey: "replyShowIP")
+        defaults.set(replyFoldLines, forKey: "replyFoldLines")
+        defaults.set(replyShowImages, forKey: "replyShowImages")
+        defaults.set(replyShowEmote, forKey: "replyShowEmote")
+
+        defaults.set(dynamicCheckInterval, forKey: "dynamicCheckInterval")
+        defaults.set(showDynDispute, forKey: "showDynDispute")
+        defaults.set(dynKeywordFilter, forKey: "dynKeywordFilter")
+        defaults.set(antiGoodsDyn, forKey: "antiGoodsDyn")
+        defaults.set(showDynActionBar, forKey: "showDynActionBar")
+        defaults.set(showDynInteraction, forKey: "showDynInteraction")
+        defaults.set(dynFilterTag, forKey: "dynFilterTag")
+
+        defaults.set(incognito, forKey: "incognito")
+        defaults.set(rememberSearchHistory, forKey: "rememberSearchHistory")
+        defaults.set(searchHistory, forKey: "searchHistory")
+        defaults.set(searchSuggestion, forKey: "searchSuggestion")
+        defaults.set(enableHotKey, forKey: "enableHotKey")
+        defaults.set(enableSearchRcmd, forKey: "enableSearchRcmd")
+        defaults.set(enableSearchWord, forKey: "enableSearchWord")
+        defaults.set(openInBrowser, forKey: "openInBrowser")
+        defaults.set(vibrationFeedback, forKey: "vibrationFeedback")
+        defaults.set(hideLikeMessage, forKey: "hideLikeMessage")
+
+        defaults.set(downloadQuality, forKey: "downloadQuality")
+        defaults.set(downloadAudioQuality, forKey: "downloadAudioQuality")
+        defaults.set(downloadPathLabel, forKey: "downloadPathLabel")
+
         defaults.set(Array(skipSegments), forKey: "skipSegments")
         defaults.set(customCDN, forKey: "customCDN")
         defaults.set(skipServer, forKey: "skipServer")
-        defaults.set(showDanmakuCount, forKey: "showDanmakuCount")
-        defaults.set(showViewCount, forKey: "showViewCount")
-        defaults.set(rememberSearchHistory, forKey: "rememberSearchHistory")
-        defaults.set(searchHistory, forKey: "searchHistory")
+        defaults.set(enableSponsorBlock, forKey: "enableSponsorBlock")
+
         defaults.set(Array(enabledTabs), forKey: "enabledTabs")
-        defaults.set(playerMode.rawValue, forKey: "playerMode")
-        defaults.set(autoSaveDownloadedProgress, forKey: "autoSaveDownloadedProgress")
+        defaults.set(centerTabs, forKey: "centerTabs")
+        defaults.set(dockSize, forKey: "dockSize")
+        defaults.set(glassNavBar, forKey: "glassNavBar")
+        defaults.set(commentSheet, forKey: "commentSheet")
+
+        defaults.set(http2Enabled, forKey: "http2Enabled")
+        defaults.set(retryCount, forKey: "retryCount")
+        defaults.set(retryInterval, forKey: "retryInterval")
+        defaults.set(proxyHost, forKey: "proxyHost")
+        defaults.set(maxCacheSizeMB, forKey: "maxCacheSizeMB")
+        defaults.set(autoUpdate, forKey: "autoUpdate")
+        defaults.set(silentDownImg, forKey: "silentDownImg")
+        defaults.set(enableImgMenu, forKey: "enableImgMenu")
+        defaults.set(enableLivePhoto, forKey: "enableLivePhoto")
+        defaults.set(slideDismiss, forKey: "slideDismiss")
+        defaults.set(showPgcTimeline, forKey: "showPgcTimeline")
+        defaults.set(enableQuickFav, forKey: "enableQuickFav")
+        defaults.set(enableAI, forKey: "enableAI")
     }
 
     func currentGlass() -> Glass { glassStyle.glass(accent: accent.color) }
@@ -266,7 +532,6 @@ final class SettingsStore {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         guard rememberSearchHistory else {
-            // 官网 1068 修复：关闭「记录历史搜索」时同步清掉旧记录
             searchHistory.removeAll()
             save()
             return
@@ -280,5 +545,11 @@ final class SettingsStore {
     func clearSearchHistory() {
         searchHistory.removeAll()
         save()
+    }
+
+    /// 轻量震动反馈（设置可关闭）
+    func haptic(_ style: UIImpactFeedbackGenerator.FeedbackStyle = .light) {
+        guard vibrationFeedback else { return }
+        UIImpactFeedbackGenerator(style: style).impactOccurred()
     }
 }

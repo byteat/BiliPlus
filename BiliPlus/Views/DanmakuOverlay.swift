@@ -32,13 +32,21 @@ struct DanmakuOverlay: View {
         SettingsStore.shared.danmakuEnabled && PlayerStore.shared.showDanmaku
     }
 
+    private var maxLanes: Int {
+        switch SettingsStore.shared.danmakuArea {
+        case .full: return 5
+        case .half: return 3
+        case .quarter: return 2
+        }
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             if isVisible {
                 TimelineView(.animation) { timeline in
                     GeometryReader { geo in
                         ForEach(lines) { line in
-                            if !hidden.contains(line.id), !blockedSenders.contains(line.sender) {
+                            if !hidden.contains(line.id), !blockedSenders.contains(line.sender), line.lane < maxLanes {
                                 danmakuText(
                                     line,
                                     in: geo.size,
@@ -59,17 +67,24 @@ struct DanmakuOverlay: View {
 
     @ViewBuilder
     private func danmakuText(_ line: DanmakuLine, in size: CGSize, at time: Double) -> some View {
-        let estimatedWidth: CGFloat = max(80, CGFloat(line.text.count * 16))
+        let fontSize = SettingsStore.shared.danmakuFontSize
+        let speedScale = SettingsStore.shared.danmakuSpeed
+        let lineHeight = SettingsStore.shared.danmakuLineHeight
+        let estimatedWidth: CGFloat = max(80, CGFloat(line.text.count) * CGFloat(fontSize))
         let travel = size.width + estimatedWidth
-        let progress = ((time * line.speed / Double(travel)) + line.phase)
+        let progress = (((time * line.speed * speedScale) / Double(travel)) + line.phase)
             .truncatingRemainder(dividingBy: 1)
         let x = size.width - progress * travel
+        let color = colorFromHex(SettingsStore.shared.danmakuColorHex)
+            .opacity(SettingsStore.shared.danmakuOpacity)
 
         Text(line.text)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
+            .font(.system(size: fontSize, weight: SettingsStore.shared.danmakuBold ? .bold : .semibold))
+            .foregroundStyle(color)
             .shadow(color: .black.opacity(0.85), radius: 2, y: 1)
-            .offset(x: x, y: 8 + CGFloat(line.lane) * 28)
+            .lineLimit(1)
+            .fixedSize()
+            .offset(x: x, y: 6 + CGFloat(line.lane) * CGFloat(fontSize * lineHeight))
             .onTapGesture {
                 if SettingsStore.shared.danmakuTapEnabled {
                     selected = line

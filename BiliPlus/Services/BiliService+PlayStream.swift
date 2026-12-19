@@ -31,25 +31,39 @@ struct PlayStream {
     let qualities: [PlayQuality]
     let duration: Double
 
-    func bestVideoTrack(preferring qn: Int) -> DashVideoTrack? {
+    func bestVideoTrack(preferring qn: Int, codecPreference: Int = 0) -> DashVideoTrack? {
         guard !videoTracks.isEmpty else { return nil }
         let filtered = videoTracks.filter { $0.qn <= qn }
         let pool = filtered.isEmpty ? videoTracks : filtered
         guard let bestQuality = pool.map(\.qn).max() else { return nil }
         let sameQuality = pool.filter { $0.qn == bestQuality }
         return sameQuality.sorted { lhs, rhs in
-            let lp = Self.codecPriority(lhs.codecid)
-            let rp = Self.codecPriority(rhs.codecid)
+            let lp = Self.codecPriority(lhs.codecid, preference: codecPreference)
+            let rp = Self.codecPriority(rhs.codecid, preference: codecPreference)
             if lp != rp { return lp < rp }
             return lhs.bandwidth > rhs.bandwidth
         }.first
     }
 
-    func audioTrack() -> DashAudioTrack? {
-        audioTracks.max { $0.bandwidth < $1.bandwidth }
+    func audioTrack(preference: String = "highest") -> DashAudioTrack? {
+        guard !audioTracks.isEmpty else { return nil }
+        switch preference {
+        case "64":
+            if let track = audioTracks.first(where: { $0.id == 30216 }) { return track }
+        case "132":
+            if let track = audioTracks.first(where: { $0.id == 30232 }) { return track }
+        case "192":
+            if let track = audioTracks.first(where: { $0.id == 30280 }) { return track }
+        default:
+            break
+        }
+        return audioTracks.max { $0.bandwidth < $1.bandwidth }
     }
 
-    private static func codecPriority(_ codecid: Int) -> Int {
+    private static func codecPriority(_ codecid: Int, preference: Int) -> Int {
+        if preference != 0 {
+            return codecid == preference ? 0 : (codecid == 7 ? 1 : 2)
+        }
         switch codecid {
         case 7: return 0   // H.264 / AVC：兼容性最好
         case 12: return 1  // HEVC

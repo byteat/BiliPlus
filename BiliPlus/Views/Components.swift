@@ -35,6 +35,7 @@ struct PressableButtonStyle: ButtonStyle {
     }
 }
 
+/// 内容卡片：遵循 HIG，把 Liquid Glass 留给导航与控件层；内容使用系统分组卡片保证可读性。
 struct GlassCard<Content: View>: View {
     let cornerRadius: CGFloat
     let content: Content
@@ -45,33 +46,69 @@ struct GlassCard<Content: View>: View {
     }
 
     var body: some View {
-        content.glassEffect(
-            SettingsStore.shared.currentGlass(),
-            in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        )
+        content
+            .background(
+                Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
+            )
+            .shadow(color: .black.opacity(0.04), radius: 10, x: 0, y: 2)
     }
 }
 
+/// 真正的液态玻璃面板，仅用于导航/浮动控件等场景。
+struct LiquidGlassPanel<Content: View>: View {
+    let shape: GlassShape
+    let content: Content
+
+    init(shape: GlassShape = .capsule, @ViewBuilder content: () -> Content) {
+        self.shape = shape
+        self.content = content()
+    }
+
+    var body: some View {
+        content.appGlass(shape)
+    }
+}
+
+/// 干净的分段切换（PiliPlus 风格）：选中淡品牌色胶囊，不使用玻璃滥用。
 struct SegmentedPills<T: Hashable & Identifiable>: View {
     let items: [T]
     let label: (T) -> String
     @Binding var selection: T
 
+    @Namespace private var namespace
+
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 10) {
+            HStack(spacing: 4) {
                 ForEach(items) { item in
                     Button {
-                        withAnimation(.snappy) { selection = item }
+                        if SettingsStore.shared.vibrationFeedback {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                            selection = item
+                        }
                     } label: {
                         Text(label(item))
                             .font(.subheadline.weight(selection == item ? .semibold : .regular))
-                            .foregroundStyle(selection == item ? SettingsStore.shared.accent.color : .primary)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 9)
+                            .foregroundStyle(selection == item ? SettingsStore.shared.accent.color : .secondary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background {
+                                if selection == item {
+                                    Capsule()
+                                        .fill(SettingsStore.shared.accent.color.opacity(0.13))
+                                        .matchedGeometryEffect(id: "segment", in: namespace)
+                                }
+                            }
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .appGlass(.capsule)
                 }
             }
             .padding(.horizontal, 4)
@@ -201,6 +238,6 @@ struct PillLabel: View {
         .font(.caption2.weight(.medium))
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(.ultraThinMaterial, in: Capsule())
+        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
     }
 }

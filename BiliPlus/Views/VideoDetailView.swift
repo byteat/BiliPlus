@@ -58,6 +58,9 @@ struct VideoDetailView: View {
         }
         .task {
             PlayerStore.shared.play(video)
+            if !SettingsStore.shared.autoPlayOnEnter {
+                PlayerStore.shared.isPlaying = false
+            }
             if PlayerStore.shared.position > 1 {
                 toast = "已从上次的 \(timeText(Int(PlayerStore.shared.position))) 继续播放"
             }
@@ -210,8 +213,9 @@ struct VideoDetailView: View {
                         toast = "已在下载队列中"
                     }
                 } else {
-                    DownloadManager.shared.enqueue(displayed, quality: "720P")
-                    toast = "已开始下载 720P"
+                    let quality = SettingsStore.shared.downloadQuality
+                    DownloadManager.shared.enqueue(displayed, quality: quality)
+                    toast = "已开始下载 \(quality)"
                 }
             }
             actionButton("分享", systemImage: "square.and.arrow.up", active: false) {

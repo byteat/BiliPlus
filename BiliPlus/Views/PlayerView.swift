@@ -25,7 +25,7 @@ struct PlayerView: View {
     @State private var fill = true
     @State private var lastVolumeDrag: CGFloat = 0
     @State private var lastProgressSave: Date = .distantPast
-    @State private var selectedQuality = 80
+    @State private var selectedQuality = SettingsStore.shared.defaultQuality
     @State private var qualities: [PlayQuality] = [
         PlayQuality(qn: 80, label: "1080P"),
         PlayQuality(qn: 64, label: "720P"),
@@ -256,8 +256,8 @@ struct PlayerView: View {
 
             Menu {
                 Button("画中画") { PlayerStore.shared.pipRequested = true }
-                Button("下载视频") {
-                    DownloadManager.shared.enqueue(video, quality: "720P")
+                Button("下载视频（\(SettingsStore.shared.downloadQuality)）") {
+                    DownloadManager.shared.enqueue(video, quality: SettingsStore.shared.downloadQuality)
                 }
                 Button(inWatchLater ? "移出稍后再看" : "稍后再看") {
                     Task {
@@ -435,8 +435,11 @@ struct PlayerView: View {
             if !stream.qualities.isEmpty { qualities = stream.qualities }
             if stream.duration > 0 { PlayerStore.shared.duration = stream.duration }
 
-            if let videoTrack = stream.bestVideoTrack(preferring: selectedQuality) {
-                if let audioTrack = stream.audioTrack(),
+            if let videoTrack = stream.bestVideoTrack(
+                preferring: selectedQuality,
+                codecPreference: SettingsStore.shared.defaultCodec
+            ) {
+                if let audioTrack = stream.audioTrack(preference: SettingsStore.shared.defaultAudioQuality),
                    let composition = await makeComposition(
                     videoURL: videoTrack.url,
                     audioURL: audioTrack.url

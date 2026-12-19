@@ -33,6 +33,11 @@ final class RemoteImageLoader {
         return URL(string: text)
     }
 
+    func clearCache() {
+        cache.removeAllObjects()
+        URLCache.shared.removeAllCachedResponses()
+    }
+
     func image(for raw: String) async -> UIImage? {
         guard let url = Self.resolvedURL(from: raw) else { return nil }
         let key = url as NSURL

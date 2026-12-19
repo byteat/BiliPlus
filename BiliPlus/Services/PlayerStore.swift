@@ -26,7 +26,8 @@ final class PlayerStore {
         duration = Double(video.duration)
         let saved = resumableSeconds(for: video)
         position = min(max(saved, 0), duration)
-        isPlaying = true
+        speed = SettingsStore.shared.defaultSpeed
+        isPlaying = SettingsStore.shared.autoPlayOnEnter
         isMini = false
     }
 
@@ -76,8 +77,8 @@ final class PlayerStore {
         return current.pages.first { $0.cid == selectedPageID }
     }
 
-    /// 官网 1069：长按倍速可锁定 2 倍速
+    /// 长按加速 / 恢复正常速度
     func applyLongPressSpeed(_ state: Bool) {
-        speed = state ? 2.0 : 1.0
+        speed = state ? SettingsStore.shared.longPressSpeed : SettingsStore.shared.defaultSpeed
     }
 }

@@ -1,6 +1,7 @@
 import SwiftUI
+import UIKit
 
-/// 首页顶部信息流的四个分段。
+/// 首页顶部信息流分段（与 PiliPlus 一致：推荐 / 热门 / 排行 / 直播 / 影视）
 enum HomeFeed: String, CaseIterable, Identifiable {
     case recommend = "推荐"
     case popular = "热门"
@@ -12,16 +13,22 @@ enum HomeFeed: String, CaseIterable, Identifiable {
 }
 
 struct HomeView: View {
-    @State private var feed: HomeFeed = .recommend
-    @State private var videos: [Video] = DemoData.videos
+    @State private var feed: HomeFeed = HomeFeed(rawValue: SettingsStore.shared.homeDefaultTab) ?? .recommend
+    @State private var videos: [Video] = []
     @State private var liveRooms: [LiveRoomItem] = []
     @State private var isLoading = false
     @State private var isLoadingLive = false
+    @Namespace private var tabNamespace
+
+    private var visibleFeeds: [HomeFeed] {
+        HomeFeed.allCases.filter { $0 != .live || SettingsStore.shared.showLiveOnHome }
+    }
 
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
         case .double:
-            return [GridItem(.flexible()), GridItem(.flexible())]
+            let spacing: CGFloat = 12
+            return [GridItem(.flexible(), spacing: spacing), GridItem(.flexible(), spacing: spacing)]
         case .single, .compactSingle:
             return [GridItem(.flexible())]
         }
@@ -29,26 +36,13 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 14) {
-                HStack(spacing: 8) {
-                    SegmentedPills(items: HomeFeed.allCases, label: { $0.rawValue }, selection: $feed)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    NavigationLink(value: Route.settings) {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 17, weight: .semibold))
-                            .frame(width: 38, height: 38)
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .appGlass(.circle)
-                    .accessibilityLabel("设置")
-                }
-
+            LazyVStack(alignment: .leading, spacing: 12, pinnedViews: []) {
+                header
                 feedContent
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 12)
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
         }
         .background(WallpaperBackground())
         .task(id: feed) {
@@ -59,6 +53,92 @@ struct HomeView: View {
         }
     }
 
+    // MARK: - 顶栏（PiliPlus 布局：搜索框 + 头像 + 下划线标签）
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                NavigationLink(value: Route.search) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Text(SettingsStore.shared.enableSearchWord ? "搜索视频、UP 主" : "搜索")
+                            .font(.system(size: 16))
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(height: 42)
+                    .background(
+                        Color(uiColor: .secondarySystemGroupedBackground),
+                        in: Capsule()
+                    )
+                    .overlay(
+                        Capsule().stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
+                    )
+                }
+                .buttonStyle(PressableButtonStyle())
+
+                NavigationLink(value: Route.settings) {
+                    if AccountStore.shared.isSignedIn {
+                        AsyncAvatar(url: AccountStore.shared.profile.avatar, size: 38)
+                    } else {
+                        ZStack {
+                            Circle().fill(Color(uiColor: .secondarySystemGroupedBackground))
+                            Image(systemName: "person.crop.circle.fill")
+                                .font(.system(size: 26))
+                                .foregroundStyle(SettingsStore.shared.accent.color.opacity(0.85))
+                        }
+                        .frame(width: 38, height: 38)
+                    }
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityLabel("设置")
+            }
+
+            tabs
+        }
+    }
+
+    private var tabs: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(visibleFeeds) { item in
+                    Button {
+                        if SettingsStore.shared.vibrationFeedback {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
+                        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                            feed = item
+                        }
+                    } label: {
+                        VStack(spacing: 6) {
+                            Text(item.rawValue)
+                                .font(.system(size: 16, weight: feed == item ? .semibold : .regular))
+                                .foregroundStyle(feed == item ? Color.primary : Color.secondary)
+                            ZStack {
+                                Capsule().fill(Color.clear).frame(width: 22, height: 3)
+                                if feed == item {
+                                    Capsule()
+                                        .fill(SettingsStore.shared.accent.color)
+                                        .frame(width: 22, height: 3)
+                                        .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
+                                }
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.top, 4)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 2)
+        }
+        .scrollClipDisabled()
+    }
+
     // MARK: - 分段内容
 
     @ViewBuilder
@@ -66,9 +146,13 @@ struct HomeView: View {
         switch feed {
         case .recommend, .popular:
             if isLoading && videos.isEmpty {
-                ProgressView("正在加载视频…")
-                    .frame(maxWidth: .infinity)
-                    .padding(60)
+                loadingView
+            } else if videos.isEmpty {
+                EmptyStateView(
+                    symbol: "play.rectangle",
+                    title: "暂无视频",
+                    message: "下拉刷新或稍后再试"
+                )
             } else {
                 videoGrid(videos)
             }
@@ -81,8 +165,20 @@ struct HomeView: View {
         }
     }
 
+    private var loadingView: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+                .tint(SettingsStore.shared.accent.color)
+            Text("正在加载…")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 80)
+    }
+
     private func videoGrid(_ items: [Video]) -> some View {
-        LazyVGrid(columns: gridColumns, spacing: 14) {
+        LazyVGrid(columns: gridColumns, spacing: 16) {
             ForEach(items) { video in
                 VideoCard(video: video)
             }
@@ -92,9 +188,7 @@ struct HomeView: View {
     @ViewBuilder
     private var liveList: some View {
         if isLoadingLive && liveRooms.isEmpty {
-            ProgressView("正在加载直播…")
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 60)
+            loadingView
         } else if liveRooms.isEmpty {
             EmptyStateView(
                 symbol: "dot.radiowaves.left.and.right",
@@ -102,47 +196,62 @@ struct HomeView: View {
                 message: "下拉刷新或稍后再试"
             )
         } else {
-            LazyVStack(spacing: 12) {
+            LazyVStack(spacing: 10) {
                 ForEach(liveRooms) { room in
                     NavigationLink(value: Route.live(room)) {
-                        GlassCard(cornerRadius: 18) {
-                            HStack(spacing: 14) {
-                                ZStack(alignment: .bottomLeading) {
-                                    CoverImage(url: room.coverURL, cornerRadius: 12)
-                                        .frame(width: 118, height: 76)
-                                    PillLabel("直播中", symbol: "dot.radiowaves.left.and.right")
-                                        .padding(6)
-                                }
-                                .frame(width: 118, height: 76)
-
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Text(room.title)
-                                        .font(.subheadline.weight(.semibold))
-                                        .lineLimit(2)
-                                    Text("\(room.areaName) · \(room.uname)")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                    if !room.watchedText.isEmpty {
-                                        Label(room.watchedText, systemImage: "eye")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                            .lineLimit(1)
-                                    }
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-
-                                Image(systemName: "chevron.right")
-                                    .font(.caption)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(10)
-                        }
+                        liveRow(room)
                     }
                     .buttonStyle(PressableButtonStyle())
                 }
             }
         }
+    }
+
+    private func liveRow(_ room: LiveRoomItem) -> some View {
+        HStack(spacing: 12) {
+            CoverImage(url: room.coverURL, cornerRadius: 10)
+                .frame(width: 118, height: 76)
+                .overlay(alignment: .bottomLeading) {
+                    HStack(spacing: 3) {
+                        Image(systemName: "dot.radiowaves.left.and.right")
+                            .font(.system(size: 8, weight: .bold))
+                        Text("直播中").font(.system(size: 10, weight: .semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 3)
+                    .background(SettingsStore.shared.accent.color.opacity(0.9), in: Capsule())
+                    .padding(5)
+                }
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(room.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                Text("\(room.areaName) · \(room.uname)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                if !room.watchedText.isEmpty {
+                    Label(room.watchedText, systemImage: "eye")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(10)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
+        )
     }
 
     // MARK: - 数据

@@ -4,6 +4,11 @@ import SwiftUI
 struct CommentsView: View {
     let aid: Int
 
+    init(aid: Int) {
+        self.aid = aid
+        _sort = State(initialValue: SettingsStore.shared.replyDefaultSort == "new" ? .newest : .hot)
+    }
+
     @State private var sort: CommentSort = .hot
     @State private var comments: [Comment] = []
     @State private var localComments: [Comment] = []
@@ -138,7 +143,7 @@ struct CommentsView: View {
 
                 Text(comment.content)
                     .font(.footnote)
-                    .lineLimit(isExpanded ? nil : 8)
+                    .lineLimit(isExpanded ? nil : SettingsStore.shared.replyFoldLines)
                     .fixedSize(horizontal: false, vertical: true)
 
                 if isLong {
@@ -152,7 +157,7 @@ struct CommentsView: View {
                     .buttonStyle(.plain)
                 }
 
-                if !comment.imageURLs.isEmpty {
+                if SettingsStore.shared.replyShowImages && !comment.imageURLs.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
                             ForEach(comment.imageURLs, id: \.self) { url in
@@ -168,7 +173,7 @@ struct CommentsView: View {
                     Text(comment.timeText)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                    if !comment.location.isEmpty {
+                    if SettingsStore.shared.replyShowLocation && !comment.location.isEmpty {
                         Text(comment.location)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -240,6 +245,25 @@ struct CommentsView: View {
 
     private var composer: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if SettingsStore.shared.replyShowEmote {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(["[doge]", "[笑]", "[笑哭]", "[妙啊]", "[吃瓜]", "[点赞]", "[鼓掌]", "[思考]"], id: \.self) { emote in
+                            Button {
+                                draft += emote
+                            } label: {
+                                Text(emote)
+                                    .font(.caption)
+                                    .padding(.horizontal, 9)
+                                    .padding(.vertical, 5)
+                                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .scrollClipDisabled()
+            }
             HStack(spacing: 8) {
                 if let replyTo {
                     Button {

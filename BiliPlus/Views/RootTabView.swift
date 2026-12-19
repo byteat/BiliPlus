@@ -112,6 +112,8 @@ struct RootTabView: View {
                 selection = visibleTabs[0]
             }
         }
+        .preferredColorScheme(SettingsStore.shared.appearance.colorScheme)
+        .tint(SettingsStore.shared.accent.color)
     }
 
     @ViewBuilder

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 浅色 / 深色可分别设置壁纸，效果由 MeshGradient 绘制，不依赖任何图片资源
+/// 干净的 PiliPlus 风格背景：默认系统分组背景 + 极淡品牌色氛围；可选柔和壁纸。
 struct WallpaperBackground: View {
     @Environment(\.colorScheme) private var colorScheme
 
@@ -12,65 +12,60 @@ struct WallpaperBackground: View {
 
     var body: some View {
         ZStack {
+            Color(uiColor: .systemGroupedBackground)
+
             switch style {
-            case .sky:
-                MeshGradient(
-                    width: 3, height: 3,
-                    points: [
-                        SIMD2<Float>(0, 0), SIMD2<Float>(0.5, 0), SIMD2<Float>(1, 0),
-                        SIMD2<Float>(0, 0.5), SIMD2<Float>(0.5, 0.5), SIMD2<Float>(1, 0.5),
-                        SIMD2<Float>(0, 1), SIMD2<Float>(0.5, 1), SIMD2<Float>(1, 1),
-                    ],
+            case .none:
+                RadialGradient(
                     colors: [
-                        .blue.opacity(0.75), .cyan.opacity(0.55), .mint.opacity(0.45),
-                        .white.opacity(0.55), .blue.opacity(0.35), .teal.opacity(0.45),
-                        .white.opacity(0.75), .blue.opacity(0.25), .indigo.opacity(0.45),
-                    ]
+                        SettingsStore.shared.accent.color.opacity(colorScheme == .dark ? 0.10 : 0.07),
+                        Color.clear,
+                    ],
+                    center: .top,
+                    startRadius: 0,
+                    endRadius: 420
+                )
+            case .soft:
+                LinearGradient(
+                    colors: colorScheme == .dark
+                        ? [Color(red: 0.07, green: 0.08, blue: 0.09), Color(red: 0.10, green: 0.11, blue: 0.12)]
+                        : [Color(red: 0.96, green: 0.97, blue: 0.98), Color(red: 0.93, green: 0.96, blue: 0.94)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            case .sky:
+                LinearGradient(
+                    colors: colorScheme == .dark
+                        ? [Color(red: 0.06, green: 0.10, blue: 0.14), Color(red: 0.08, green: 0.12, blue: 0.16)]
+                        : [Color(red: 0.91, green: 0.96, blue: 0.99), Color(red: 0.95, green: 0.98, blue: 0.97)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
             case .ocean:
-                MeshGradient(
-                    width: 3, height: 3,
-                    points: [
-                        SIMD2<Float>(0, 0), SIMD2<Float>(0.5, 0), SIMD2<Float>(1, 0),
-                        SIMD2<Float>(0, 0.5), SIMD2<Float>(0.5, 0.5), SIMD2<Float>(1, 0.5),
-                        SIMD2<Float>(0, 1), SIMD2<Float>(0.5, 1), SIMD2<Float>(1, 1),
-                    ],
-                    colors: [
-                        .teal.opacity(0.65), .blue.opacity(0.75), .indigo.opacity(0.6),
-                        .cyan.opacity(0.5), .blue.opacity(0.5), .purple.opacity(0.45),
-                        .mint.opacity(0.55), .teal.opacity(0.55), .black.opacity(0.35),
-                    ]
+                LinearGradient(
+                    colors: colorScheme == .dark
+                        ? [Color(red: 0.05, green: 0.09, blue: 0.13), Color(red: 0.07, green: 0.13, blue: 0.16)]
+                        : [Color(red: 0.90, green: 0.96, blue: 0.98), Color(red: 0.92, green: 0.97, blue: 0.96)],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
             case .blossom:
-                MeshGradient(
-                    width: 3, height: 3,
-                    points: [
-                        SIMD2<Float>(0, 0), SIMD2<Float>(0.5, 0), SIMD2<Float>(1, 0),
-                        SIMD2<Float>(0, 0.5), SIMD2<Float>(0.5, 0.5), SIMD2<Float>(1, 0.5),
-                        SIMD2<Float>(0, 1), SIMD2<Float>(0.5, 1), SIMD2<Float>(1, 1),
-                    ],
-                    colors: [
-                        .pink.opacity(0.55), .white.opacity(0.7), .purple.opacity(0.4),
-                        .pink.opacity(0.4), .white.opacity(0.5), .pink.opacity(0.5),
-                        .orange.opacity(0.3), .pink.opacity(0.35), .white.opacity(0.65),
-                    ]
+                LinearGradient(
+                    colors: colorScheme == .dark
+                        ? [Color(red: 0.11, green: 0.08, blue: 0.10), Color(red: 0.13, green: 0.09, blue: 0.11)]
+                        : [Color(red: 0.99, green: 0.95, blue: 0.96), Color(red: 0.98, green: 0.96, blue: 0.94)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
                 )
             case .night:
-                MeshGradient(
-                    width: 3, height: 3,
-                    points: [
-                        SIMD2<Float>(0, 0), SIMD2<Float>(0.5, 0), SIMD2<Float>(1, 0),
-                        SIMD2<Float>(0, 0.5), SIMD2<Float>(0.5, 0.5), SIMD2<Float>(1, 0.5),
-                        SIMD2<Float>(0, 1), SIMD2<Float>(0.5, 1), SIMD2<Float>(1, 1),
-                    ],
+                LinearGradient(
                     colors: [
-                        .indigo.opacity(0.8), .black.opacity(0.7), .purple.opacity(0.7),
-                        .blue.opacity(0.6), .indigo.opacity(0.5), .black.opacity(0.75),
-                        .purple.opacity(0.55), .blue.opacity(0.5), .black.opacity(0.85),
-                    ]
+                        Color(red: 0.04, green: 0.05, blue: 0.09),
+                        Color(red: 0.08, green: 0.08, blue: 0.14),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
-            case .none:
-                Color(uiColor: .systemGroupedBackground)
             }
         }
         .ignoresSafeArea()
