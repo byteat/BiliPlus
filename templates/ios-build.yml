@@ -75,6 +75,13 @@ jobs:
       #     xcrun altool --upload-app -f build/export/BiliGlass.ipa \
       #       --apiKey "$API_KEY_ID" --apiIssuer "$ISSUER_ID"
 
+      - name: Upload built app (simulator)
+        uses: actions/upload-artifact@v4
+        with:
+          name: BiliGlass-iOS-Simulator
+          path: DerivedData/Build/Products/Release-iphonesimulator/BiliGlass.app
+          if-no-files-found: error
+
       - name: Upload build log
         if: failure()
         uses: actions/upload-artifact@v4
