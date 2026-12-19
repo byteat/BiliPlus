@@ -10,6 +10,16 @@ enum HomeFeed: String, CaseIterable, Identifiable {
     case movie = "影视"
 
     var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .recommend: return L10n.t("推荐", "For You", traditional: "推薦")
+        case .popular: return L10n.t("热门", "Popular", traditional: "熱門")
+        case .ranking: return L10n.t("排行", "Ranking", traditional: "排行")
+        case .live: return L10n.t("直播", "Live", traditional: "直播")
+        case .movie: return L10n.t("影视", "Anime & Movies", traditional: "影視")
+        }
+    }
 }
 
 struct HomeView: View {
@@ -67,7 +77,7 @@ struct HomeView: View {
                         Image(systemName: "magnifyingglass")
                             .font(.system(size: 16, weight: .medium))
                             .foregroundStyle(.secondary)
-                        Text(SettingsStore.shared.enableSearchWord ? "搜索视频、UP 主" : "搜索")
+                        Text(SettingsStore.shared.enableSearchWord ? L10n.t("搜索视频、UP 主", "Search videos & creators", traditional: "搜尋影片、UP 主") : L10n.t("搜索", "Search", traditional: "搜尋"))
                             .font(.system(size: 16))
                             .foregroundStyle(.secondary)
                         Spacer(minLength: 0)
@@ -119,7 +129,7 @@ struct HomeView: View {
                         }
                     } label: {
                         VStack(spacing: 6) {
-                            Text(item.rawValue)
+                            Text(item.title)
                                 .font(.system(size: 16, weight: feed == item ? .semibold : .regular))
                                 .foregroundStyle(feed == item ? Color.primary : Color.secondary)
                             ZStack {

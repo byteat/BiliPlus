@@ -124,14 +124,14 @@ final class BiliService {
     }
 
     /// 楼中楼回复分页（/x/v2/reply/reply）
-    func commentReplies(oid: Int, root: Int64, page: Int) async -> [Comment] {
+    func commentReplies(oid: Int, root: Int64, page: Int, type: Int = 1) async -> [Comment] {
         guard oid > 0, root > 0 else { return [] }
         do {
             let envelope = try await APIClient.shared.envelope(
                 "/x/v2/reply/reply",
                 query: [
                     "oid": "\(oid)",
-                    "type": "1",
+                    "type": "\(type)",
                     "root": "\(root)",
                     "pn": "\(max(1, page))",
                     "ps": "20",
@@ -206,7 +206,10 @@ final class BiliService {
     }
 
     /// 评论主接口（WBI 签名，支持热/新排序与翻页）。
-    func comments(aid: Int, sort: CommentSort, offset: String = "") async -> CommentPage {
+    func comments(aid: Int, sort: CommentSort, offset: String = "", type: Int = 1) async -> CommentPage {
+        if type != 1 {
+            return await legacyComments(oid: aid, type: type, sort: sort, page: Int(offset) ?? 1)
+        }
         let pagination = "{\"offset\":\"\(offset)\"}"
         let mode = sort == .hot ? "3" : "2"
         let query: [String: String] = [
@@ -249,6 +252,31 @@ final class BiliService {
             return CommentPage(comments: DemoData.comments, nextOffset: "", isEnd: true, total: DemoData.comments.count)
         }
         return CommentPage(comments: [], nextOffset: "", isEnd: true, total: 0)
+    }
+
+    private func legacyComments(oid: Int, type: Int, sort: CommentSort, page: Int) async -> CommentPage {
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/v2/reply",
+                query: [
+                    "type": "\(type)",
+                    "oid": "\(oid)",
+                    "pn": "\(max(1, page))",
+                    "ps": "20",
+                    "sort": sort == .hot ? "2" : "0",
+                ],
+                as: LegacyReplyPayload.self
+            )
+            guard envelope.code == 0, let data = envelope.data else {
+                return CommentPage(comments: [], nextOffset: "", isEnd: true, total: 0)
+            }
+            let replies = data.replies ?? []
+            let total = data.page?.count ?? replies.count
+            let next = replies.count >= 20 ? "\(page + 1)" : ""
+            return CommentPage(comments: replies, nextOffset: next, isEnd: next.isEmpty, total: total)
+        } catch {
+            return CommentPage(comments: [], nextOffset: "", isEnd: true, total: 0)
+        }
     }
 
     private static func commentPage(from data: ReplyMainData, offset: String) -> CommentPage {
@@ -310,6 +338,12 @@ final class BiliService {
 
 private struct ReplyRepliesPayload: Decodable {
     let replies: [Comment]?
+}
+
+private struct LegacyReplyPayload: Decodable {
+    struct Page: Decodable { let count: Int? }
+    let replies: [Comment]?
+    let page: Page?
 }
 
 struct SearchResultEnvelope: Decodable {

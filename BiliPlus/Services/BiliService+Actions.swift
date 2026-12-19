@@ -59,13 +59,17 @@ extension BiliService {
     }
 
     func addComment(aid: Int, message: String, root: Int64? = nil, parent: Int64? = nil) async -> ActionResult {
-        guard aid > 0 else { return .failure("缺少视频 ID") }
+        await addComment(oid: aid, type: 1, message: message, root: root, parent: parent)
+    }
+
+    func addComment(oid: Int, type: Int = 1, message: String, root: Int64? = nil, parent: Int64? = nil) async -> ActionResult {
+        guard oid > 0 else { return .failure("缺少评论目标 ID") }
         guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             return .failure("评论内容不能为空")
         }
         var form: [String: String] = [
-            "oid": "\(aid)",
-            "type": "1",
+            "oid": "\(oid)",
+            "type": "\(type)",
             "plat": "1",
             "message": message,
         ]

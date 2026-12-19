@@ -3,10 +3,18 @@ import UIKit
 
 /// 评论区：热/新排序、长文折叠、楼中楼、本地追加评论（官网 1072）
 struct CommentsView: View {
-    let aid: Int
+    let oid: Int
+    let replyType: Int
 
     init(aid: Int) {
-        self.aid = aid
+        self.oid = aid
+        self.replyType = 1
+        _sort = State(initialValue: SettingsStore.shared.replyDefaultSort == "new" ? .newest : .hot)
+    }
+
+    init(oid: Int, type: Int = 17) {
+        self.oid = oid
+        self.replyType = type
         _sort = State(initialValue: SettingsStore.shared.replyDefaultSort == "new" ? .newest : .hot)
     }
 
@@ -96,9 +104,10 @@ struct CommentsView: View {
         defer { isLoading = false }
 
         let page = await BiliService.shared.comments(
-            aid: aid,
+            aid: oid,
             sort: sort,
-            offset: reset ? "" : nextOffset
+            offset: reset ? "" : nextOffset,
+            type: replyType
         )
         if reset {
             comments = page.comments
@@ -341,7 +350,7 @@ struct CommentsView: View {
         sending = true
         sendError = ""
         Task {
-            let result = await BiliService.shared.addComment(aid: aid, message: finalText)
+            let result = await BiliService.shared.addComment(oid: oid, type: replyType, message: finalText)
             sending = false
             if result.ok {
                 draft = ""
@@ -366,7 +375,7 @@ struct CommentsView: View {
         guard extraReplies[comment.id] == nil else { return }
         Task {
             loadingReplies.insert(comment.id)
-            let replies = await BiliService.shared.commentReplies(oid: aid, root: comment.id, page: 1)
+            let replies = await BiliService.shared.commentReplies(oid: oid, root: comment.id, page: 1, type: replyType)
             loadingReplies.remove(comment.id)
             if !replies.isEmpty || comment.replies.isEmpty {
                 extraReplies[comment.id] = replies
@@ -380,7 +389,7 @@ struct CommentsView: View {
         let next = (replyPages[comment.id] ?? 1) + 1
         Task {
             loadingReplies.insert(comment.id)
-            let replies = await BiliService.shared.commentReplies(oid: aid, root: comment.id, page: next)
+            let replies = await BiliService.shared.commentReplies(oid: oid, root: comment.id, page: next, type: replyType)
             loadingReplies.remove(comment.id)
             if !replies.isEmpty {
                 let existing = Set((extraReplies[comment.id] ?? comment.replies).map(\.id))

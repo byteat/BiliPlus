@@ -10,10 +10,10 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 16) {
                 accountCard
 
-                SectionHeader(title: "通用")
+                SectionHeader(title: L10n.t("通用", "General"))
                 SettingsGroup {
                     SettingsLinkRow(
-                        title: "首页与推荐",
+                        title: L10n.t("首页与推荐", "Home & Feed"),
                         subtitle: "默认标签、推荐来源、卡片展示",
                         value: SettingsStore.shared.homeDefaultTab,
                         symbol: "house.fill",
@@ -21,7 +21,7 @@ struct SettingsView: View {
                     ) { HomeSettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "视频卡片",
+                        title: L10n.t("视频卡片", "Video Cards"),
                         subtitle: "双列 / 单列 / 紧凑单列",
                         value: SettingsStore.shared.cardStyle.label,
                         symbol: "square.grid.2x2.fill",
@@ -29,7 +29,7 @@ struct SettingsView: View {
                     ) { VideoCardSettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "主题与外观",
+                        title: L10n.t("主题与外观", "Theme & Appearance"),
                         subtitle: "深浅色、主题色、壁纸、玻璃样式",
                         value: SettingsStore.shared.accent.label,
                         symbol: "paintbrush.fill",
@@ -37,7 +37,7 @@ struct SettingsView: View {
                     ) { ThemeSettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "布局与导航",
+                        title: L10n.t("布局与导航", "Layout & Navigation"),
                         subtitle: "底部标签、玻璃导航、播放器位置",
                         value: "\(SettingsStore.shared.enabledTabs.count) 个标签",
                         symbol: "rectangle.split.3x1.fill",
@@ -45,17 +45,17 @@ struct SettingsView: View {
                     ) { LayoutSettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "语言与地区",
+                        title: L10n.t("语言与地区", "Language & Region"),
                         value: SettingsStore.shared.language.label,
                         symbol: "globe",
                         tint: .cyan
                     ) { LanguageSettingsView() }
                 }
 
-                SectionHeader(title: "播放")
+                SectionHeader(title: L10n.t("播放", "Playback"))
                 SettingsGroup {
                     SettingsLinkRow(
-                        title: "播放设置",
+                        title: L10n.t("播放设置", "Playback"),
                         subtitle: "播放器、画质、音质、解码、手势",
                         value: SettingsStore.shared.playerMode.label,
                         symbol: "play.rectangle.fill",
@@ -63,7 +63,7 @@ struct SettingsView: View {
                     ) { PlaybackSettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "弹幕设置",
+                        title: L10n.t("弹幕设置", "Danmaku"),
                         subtitle: "开关、字号、透明度、速度、行高",
                         value: SettingsStore.shared.danmakuEnabled ? "已开启" : "已关闭",
                         symbol: "text.bubble.fill",
@@ -71,14 +71,14 @@ struct SettingsView: View {
                     ) { DanmakuSettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "画质与视频源",
+                        title: L10n.t("画质与视频源", "Quality & Video Source"),
                         subtitle: "自定义 CDN、音质、免登录 1080P",
                         symbol: "slider.horizontal.3",
                         tint: .purple
                     ) { VideoSourceSettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "空降助手",
+                        title: L10n.t("空降助手", "SponsorBlock"),
                         subtitle: "跳过恰饭、片头片尾等片段",
                         value: SettingsStore.shared.enableSponsorBlock ? "已开启" : "已关闭",
                         symbol: "forward.end.fill",
@@ -86,34 +86,34 @@ struct SettingsView: View {
                     ) { SponsorBlockView() }
                 }
 
-                SectionHeader(title: "内容")
+                SectionHeader(title: L10n.t("内容", "Content"))
                 SettingsGroup {
                     SettingsLinkRow(
-                        title: "评论设置",
+                        title: L10n.t("评论设置", "Comments"),
                         subtitle: "默认排序、折叠行数、显示内容",
                         symbol: "bubble.left.and.bubble.right.fill",
                         tint: .blue
                     ) { ReplySettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "动态设置",
+                        title: L10n.t("动态设置", "Dynamics"),
                         subtitle: "刷新周期、过滤关键词、折叠展示",
                         symbol: "flower.fill",
                         tint: .pink
                     ) { DynamicSettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "搜索设置",
+                        title: L10n.t("搜索设置", "Search"),
                         subtitle: "搜索建议、热搜、历史记录",
                         symbol: "magnifyingglass",
                         tint: .indigo
                     ) { SearchSettingsView() }
                 }
 
-                SectionHeader(title: "存储与下载")
+                SectionHeader(title: L10n.t("存储与下载", "Storage & Downloads"))
                 SettingsGroup {
                     SettingsLinkRow(
-                        title: "下载设置",
+                        title: L10n.t("下载设置", "Download Settings"),
                         subtitle: "默认画质、音质、保存位置",
                         value: SettingsStore.shared.downloadQuality,
                         symbol: "arrow.down.circle.fill",
@@ -121,7 +121,7 @@ struct SettingsView: View {
                     ) { DownloadSettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "下载管理",
+                        title: L10n.t("下载管理", "Downloads"),
                         subtitle: "任务进度、离线播放与清理",
                         value: "\(DownloadManager.shared.finishedTasks.count)",
                         symbol: "tray.and.arrow.down.fill",
@@ -129,17 +129,17 @@ struct SettingsView: View {
                     ) { DownloadsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "存储与清理",
+                        title: L10n.t("存储与清理", "Storage & Cleanup"),
                         subtitle: "缓存占用、清理图片/下载/搜索",
                         symbol: "internaldrive.fill",
                         tint: .orange
                     ) { StorageSettingsView() }
                 }
 
-                SectionHeader(title: "账号与网络")
+                SectionHeader(title: L10n.t("账号与网络", "Account & Network"))
                 SettingsGroup {
                     SettingsLinkRow(
-                        title: "账号与隐私",
+                        title: L10n.t("账号与隐私", "Account & Privacy"),
                         subtitle: "隐身模式、登录状态、消息设置",
                         value: SettingsStore.shared.incognito ? "隐身" : (AccountStore.shared.isSignedIn ? "已登录" : "未登录"),
                         symbol: "lock.shield.fill",
@@ -147,24 +147,24 @@ struct SettingsView: View {
                     ) { PrivacySettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "网络与缓存",
+                        title: L10n.t("网络与缓存", "Network & Cache"),
                         subtitle: "HTTP/2、重试、代理、缓存上限",
                         symbol: "antenna.radiowaves.left.and.right",
                         tint: .purple
                     ) { NetworkSettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: "高级设置",
+                        title: L10n.t("高级设置", "Advanced"),
                         subtitle: "图片菜单、Live Photo、快捷收藏等",
                         symbol: "gearshape.2.fill",
                         tint: .gray
                     ) { AdvancedSettingsView() }
                 }
 
-                SectionHeader(title: "关于")
+                SectionHeader(title: L10n.t("关于", "About"))
                 SettingsGroup {
                     SettingsLinkRow(
-                        title: "关于 BiliPlus",
+                        title: L10n.t("关于 BiliPlus", "About BiliPlus"),
                         value: "1.2",
                         symbol: "info.circle.fill",
                         tint: SettingsStore.shared.accent.color
@@ -202,7 +202,7 @@ struct SettingsView: View {
                     .frame(width: 52, height: 52)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(AccountStore.shared.isSignedIn ? AccountStore.shared.profile.name : "未登录")
+                    Text(AccountStore.shared.isSignedIn ? AccountStore.shared.profile.name : L10n.t("未登录", "Not signed in"))
                         .font(.headline)
                         .foregroundStyle(.primary)
                     Text(AccountStore.shared.isSignedIn
@@ -213,7 +213,7 @@ struct SettingsView: View {
                 }
                 Spacer()
                 if !AccountStore.shared.isSignedIn {
-                    Text("登录")
+                    Text(L10n.t("登录", "Sign in"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(SettingsStore.shared.accent.color)
                 } else {

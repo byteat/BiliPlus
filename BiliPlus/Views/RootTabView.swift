@@ -11,11 +11,11 @@ enum AppTab: Int, Identifiable, CaseIterable {
     var key: String { String(rawValue) }
     var title: String {
         switch self {
-        case .home: return "首页"
-        case .follow: return "关注"
-        case .category: return "分区"
-        case .mine: return "我的"
-        case .search: return "搜索"
+        case .home: return L10n.t("首页", "Home", traditional: "首頁")
+        case .follow: return L10n.t("关注", "Following", traditional: "關注")
+        case .category: return L10n.t("分区", "Categories", traditional: "分區")
+        case .mine: return L10n.t("我的", "Me", traditional: "我的")
+        case .search: return L10n.t("搜索", "Search", traditional: "搜尋")
         }
     }
     var symbol: String {
@@ -168,6 +168,8 @@ struct RootTabView: View {
             BangumiDetailView(item: item)
         case .messages:
             MessagesView()
+        case .dynamic(let item):
+            DynamicDetailView(item: item)
         }
     }
 }

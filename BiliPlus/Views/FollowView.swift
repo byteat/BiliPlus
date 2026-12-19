@@ -219,6 +219,19 @@ struct FollowView: View {
                     }
                     actionButton(system: "bubble.left", count: item.comments, active: false) {}
                         actionButton(system: "square.and.arrow.up", count: item.shares, active: false) {}
+                        NavigationLink(value: Route.dynamic(item)) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "list.bullet.rectangle")
+                                    .font(.system(size: 15, weight: .medium))
+                                Text("详情")
+                                    .font(.caption)
+                            }
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
             }
