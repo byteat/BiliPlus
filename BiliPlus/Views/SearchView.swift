@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 搜索排序（对应 B 站 order 参数）。
 private enum SearchSort: String, CaseIterable, Identifiable {
@@ -54,6 +55,7 @@ struct SearchView: View {
     @State private var pgcResults: [BangumiItem] = []
     @State private var liveResults: [LiveRoomItem] = []
     @State private var articles: [SearchArticle] = []
+    @State private var safariURL: SafariURL?
 
     private var history: [String] {
         SettingsStore.shared.searchHistory
@@ -138,6 +140,10 @@ struct SearchView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 filterMenu
             }
+        }
+        .sheet(item: $safariURL) { item in
+            SafariView(url: item.url)
+                .ignoresSafeArea()
         }
     }
 
@@ -519,7 +525,13 @@ struct SearchView: View {
     @ViewBuilder
     private func articleRow(_ article: SearchArticle) -> some View {
         if let url = article.url {
-            Link(destination: url) {
+            Button {
+                if SettingsStore.shared.openInBrowser {
+                    UIApplication.shared.open(url)
+                } else {
+                    safariURL = SafariURL(url: url)
+                }
+            } label: {
                 HStack(spacing: 12) {
                     if !article.cover.isEmpty {
                         CoverImage(url: article.cover, cornerRadius: 8)

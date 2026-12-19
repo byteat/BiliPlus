@@ -23,6 +23,7 @@ struct VideoDetailView: View {
     @State private var actionInFlight = false
     @State private var related: [Video] = []
     @State private var showCommentSheet = false
+    @State private var aiConclusion: AIConclusion?
 
     private var displayed: Video { fetched ?? video }
 
@@ -92,6 +93,14 @@ struct VideoDetailView: View {
             if aid > 0 {
                 let list = await BiliService.shared.relatedVideos(aid: aid)
                 related = list.filter { $0.bvid != displayed.bvid && $0.id != displayed.id }.prefix(8).map { $0 }
+            }
+            if SettingsStore.shared.enableAI {
+                let cid = displayed.cid > 0 ? displayed.cid : (displayed.pages.first?.cid ?? 0)
+                aiConclusion = await BiliService.shared.aiConclusion(
+                    bvid: displayed.bvid,
+                    cid: cid,
+                    upMid: displayed.uploader.id
+                )
             }
         }
     }
@@ -166,6 +175,10 @@ struct VideoDetailView: View {
             actionButtons
             descriptionCard
 
+            if SettingsStore.shared.enableAI, let aiConclusion {
+                aiSection(aiConclusion)
+            }
+
             if displayed.pages.count > 1 {
                 pagesSection
             }
@@ -173,6 +186,43 @@ struct VideoDetailView: View {
             if !related.isEmpty {
                 relatedSection
             }
+        }
+    }
+
+    private func aiSection(_ ai: AIConclusion) -> some View {
+        GlassCard(cornerRadius: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "sparkles")
+                        .foregroundStyle(SettingsStore.shared.accent.color)
+                    Text("AI 总结")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                }
+                if !ai.summary.isEmpty {
+                    Text(ai.summary)
+                        .font(.footnote)
+                        .foregroundStyle(.primary.opacity(0.88))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !ai.outline.isEmpty {
+                    Divider()
+                    ForEach(ai.outline) { part in
+                        HStack(alignment: .top, spacing: 8) {
+                            Text(timeText(part.timestamp))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(SettingsStore.shared.accent.color)
+                                .frame(width: 42, alignment: .leading)
+                            Text(part.content)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
