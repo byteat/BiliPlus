@@ -1,0 +1,141 @@
+import Foundation
+
+struct ActionResult {
+    let ok: Bool
+    let message: String
+
+    static func success(_ message: String) -> ActionResult {
+        ActionResult(ok: true, message: message)
+    }
+
+    static func failure(_ message: String) -> ActionResult {
+        ActionResult(ok: false, message: message)
+    }
+}
+
+private struct RelationStatusPayload: Decodable {
+    let attribute: Int?
+}
+
+extension BiliService {
+    private func performAction(_ path: String, form: [String: String]) async -> ActionResult {
+        guard CredentialStore.current != nil else {
+            return .failure("请先登录")
+        }
+        do {
+            let response = try await APIClient.shared.postForm(path, form: form)
+            if response.code == 0 {
+                return .success("")
+            }
+            return .failure(response.message ?? "操作失败（\(response.code)）")
+        } catch {
+            if case APIError.badStatus(401) = error {
+                return .failure("请先登录")
+            }
+            return .failure("网络错误，请稍后重试")
+        }
+    }
+
+    func likeVideo(aid: Int, liked: Bool) async -> ActionResult {
+        guard aid > 0 else { return .failure("缺少视频 ID") }
+        let result = await performAction(
+            "/x/web-interface/archive/like",
+            form: ["aid": "\(aid)", "like": liked ? "1" : "2"]
+        )
+        return result.ok ? .success(liked ? "已点赞" : "已取消点赞") : result
+    }
+
+    func coinVideo(aid: Int, alsoLike: Bool = false) async -> ActionResult {
+        guard aid > 0 else { return .failure("缺少视频 ID") }
+        let result = await performAction(
+            "/x/web-interface/coin/add",
+            form: [
+                "aid": "\(aid)",
+                "multiply": "1",
+                "select_like": alsoLike ? "1" : "0",
+            ]
+        )
+        return result.ok ? .success("投币成功") : result
+    }
+
+    func addComment(aid: Int, message: String, root: Int64? = nil, parent: Int64? = nil) async -> ActionResult {
+        guard aid > 0 else { return .failure("缺少视频 ID") }
+        guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return .failure("评论内容不能为空")
+        }
+        var form: [String: String] = [
+            "oid": "\(aid)",
+            "type": "1",
+            "plat": "1",
+            "message": message,
+        ]
+        if let root { form["root"] = "\(root)" }
+        if let parent { form["parent"] = "\(parent)" }
+        let result = await performAction("/x/v2/reply/add", form: form)
+        return result.ok ? .success("评论已发送") : result
+    }
+
+    func favoriteVideo(aid: Int, favorite: Bool) async -> ActionResult {
+        guard aid > 0 else { return .failure("缺少视频 ID") }
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        if AccountStore.shared.profile.mid == 0 {
+            await AccountStore.shared.refreshProfile()
+        }
+        let mid = AccountStore.shared.profile.mid
+        let folders = await favoriteFolders(mid: mid)
+        guard let folder = folders.first(where: { $0.title.contains("默认") }) ?? folders.first else {
+            return .failure("没有可用的收藏夹")
+        }
+        let result = await performAction(
+            "/x/v3/fav/resource/batch-deal",
+            form: [
+                "resources": "\(aid):2",
+                "add_media_ids": favorite ? "\(folder.id)" : "",
+                "del_media_ids": favorite ? "" : "\(folder.id)",
+            ]
+        )
+        return result.ok ? .success(favorite ? "已加入收藏" : "已取消收藏") : result
+    }
+
+    func followUser(mid: Int, follow: Bool) async -> ActionResult {
+        guard mid > 0 else { return .failure("缺少用户 ID") }
+        let result = await performAction(
+            "/x/relation/modify",
+            form: ["fid": "\(mid)", "act": follow ? "1" : "2", "re_src": "11"]
+        )
+        return result.ok ? .success(follow ? "已关注" : "已取消关注") : result
+    }
+
+    func relationStatus(mid: Int) async -> Bool? {
+        guard mid > 0, CredentialStore.current != nil else { return nil }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/relation",
+                query: ["fid": "\(mid)"],
+                as: RelationStatusPayload.self
+            )
+            guard envelope.code == 0, let attribute = envelope.data?.attribute else { return nil }
+            return attribute == 2 || attribute == 6
+        } catch {
+            return nil
+        }
+    }
+
+    func addToWatchLater(aid: Int, bvid: String) async -> ActionResult {
+        guard aid > 0 || !bvid.isEmpty else { return .failure("缺少视频信息") }
+        var form: [String: String] = [:]
+        if aid > 0 { form["aid"] = "\(aid)" }
+        if !bvid.isEmpty { form["bvid"] = bvid }
+        let result = await performAction("/x/v2/history/toview/add", form: form)
+        return result.ok ? .success("已加入稍后再看") : result
+    }
+
+    func removeFromWatchLater(aid: Int) async -> ActionResult {
+        guard aid > 0 else { return .failure("缺少视频 ID") }
+        let result = await performAction(
+            "/x/v2/history/toview/v2/dels",
+            form: ["resources": "\(aid)"]
+        )
+        return result.ok ? .success("已移出稍后再看") : result
+    }
+}

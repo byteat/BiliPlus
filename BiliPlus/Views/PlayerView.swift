@@ -32,6 +32,8 @@ struct PlayerView: View {
     ]
     @State private var isLoadingStream = false
     @State private var streamError = false
+    @State private var inWatchLater = false
+    @State private var actionNotice: String?
 
     private var currentCID: Int {
         PlayerStore.shared.selectedPageID ?? video.cid
@@ -101,6 +103,17 @@ struct PlayerView: View {
                 .buttonStyle(.plain)
             }
 
+            if let actionNotice {
+                Text(actionNotice)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.62), in: Capsule())
+                    .allowsHitTesting(false)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+
             // 7. 上下渐变遮罩 + 控件
             if showControls {
                 scrims
@@ -108,6 +121,7 @@ struct PlayerView: View {
                     .transition(.opacity)
             }
         }
+        .animation(.snappy(duration: 0.22), value: actionNotice)
         .clipped()
         .onAppear { setupPlayer() }
         .task(id: streamTaskKey) {
@@ -243,7 +257,18 @@ struct PlayerView: View {
                 Button("下载视频") {
                     DownloadManager.shared.enqueue(video, quality: "720P")
                 }
-                Button("稍后再看") {}
+                Button(inWatchLater ? "移出稍后再看" : "稍后再看") {
+                    Task {
+                        let result: ActionResult
+                        if inWatchLater {
+                            result = await BiliService.shared.removeFromWatchLater(aid: video.aid)
+                        } else {
+                            result = await BiliService.shared.addToWatchLater(aid: video.aid, bvid: video.bvid)
+                        }
+                        if result.ok { inWatchLater.toggle() }
+                        showNotice(result.message)
+                    }
+                }
                 Button("不感兴趣") {}
                 Button("举报", role: .destructive) {}
             } label: {
@@ -443,6 +468,18 @@ struct PlayerView: View {
             PlayerStore.shared.position = target
         }
         player.rate = PlayerStore.shared.isPlaying ? Float(PlayerStore.shared.speed) : 0
+    }
+
+    private func showNotice(_ message: String) {
+        guard !message.isEmpty else { return }
+        actionNotice = message
+        let shown = message
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            if actionNotice == shown {
+                actionNotice = nil
+            }
+        }
     }
 
     private func makeAssetItem(url: URL) -> AVPlayerItem {

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 视频详情：播放器 + 弹幕 + 详情/评论分段 + 互动操作 + 分 P 列表
 struct VideoDetailView: View {
@@ -19,6 +20,7 @@ struct VideoDetailView: View {
     @State private var favorited = false
     @State private var descriptionExpanded = false
     @State private var toast: String?
+    @State private var actionInFlight = false
 
     private var displayed: Video { fetched ?? video }
 
@@ -150,9 +152,18 @@ struct VideoDetailView: View {
         HStack(spacing: 6) {
             actionButton("点赞", systemImage: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
                          active: liked) {
-                liked.toggle()
-                if liked { disliked = false }
-                toast = liked ? "已点赞" : "已取消点赞"
+                guard !actionInFlight else { return }
+                actionInFlight = true
+                let target = !liked
+                Task {
+                    let result = await BiliService.shared.likeVideo(aid: displayed.aid, liked: target)
+                    if result.ok {
+                        liked = target
+                        if liked { disliked = false }
+                    }
+                    toast = result.message
+                    actionInFlight = false
+                }
             }
             actionButton("点踩", systemImage: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
                          active: disliked) {
@@ -161,12 +172,29 @@ struct VideoDetailView: View {
                 toast = disliked ? "已点踩" : "已取消点踩"
             }
             actionButton("投币", systemImage: coined ? "bitcoinsign.circle.fill" : "bitcoinsign.circle", active: coined) {
-                coined.toggle()
-                toast = coined ? "投币成功" : "已取消投币"
+                guard !actionInFlight else { return }
+                if coined {
+                    toast = "已经投过币了"
+                    return
+                }
+                actionInFlight = true
+                Task {
+                    let result = await BiliService.shared.coinVideo(aid: displayed.aid)
+                    if result.ok { coined = true }
+                    toast = result.message
+                    actionInFlight = false
+                }
             }
             actionButton("收藏", systemImage: favorited ? "star.fill" : "star", active: favorited) {
-                favorited.toggle()
-                toast = favorited ? "已加入收藏" : "已取消收藏"
+                guard !actionInFlight else { return }
+                actionInFlight = true
+                let target = !favorited
+                Task {
+                    let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: target)
+                    if result.ok { favorited = target }
+                    toast = result.message
+                    actionInFlight = false
+                }
             }
             actionButton(downloadTitle, systemImage: downloadSymbol, active: downloadTask != nil) {
                 if let task = downloadTask {
@@ -187,7 +215,9 @@ struct VideoDetailView: View {
                 }
             }
             actionButton("分享", systemImage: "square.and.arrow.up", active: false) {
-                toast = "视频链接已复制：bilibili.com/video/\(displayed.bvid)"
+                let link = "https://www.bilibili.com/video/\(displayed.bvid)"
+                UIPasteboard.general.string = link
+                toast = "视频链接已复制"
             }
         }
     }

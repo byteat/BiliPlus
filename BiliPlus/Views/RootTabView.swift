@@ -215,6 +215,10 @@ struct UserProfileView: View {
     @State private var total = 0
     @State private var isLoading = true
     @State private var isLoadingMore = false
+    @State private var followed = false
+    @State private var followBusy = false
+    @State private var notice = ""
+    @State private var showNotice = false
 
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
@@ -271,6 +275,11 @@ struct UserProfileView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: uploader.id) { await load(reset: true) }
         .refreshable { await load(reset: true) }
+        .alert("提示", isPresented: $showNotice) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(notice)
+        }
     }
 
     private var displayName: String {
@@ -295,7 +304,21 @@ struct UserProfileView: View {
                             }
                         }
                     }
-                    Spacer()
+                    Spacer(minLength: 4)
+                    if uploader.id > 0 {
+                        Button {
+                            toggleFollow()
+                        } label: {
+                            Text(followed ? "已关注" : "+ 关注")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(followed ? .secondary : .primary)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                        .appGlass(.capsule)
+                        .disabled(followBusy)
+                    }
                 }
 
                 if let sign = profile?.sign, !sign.isEmpty {
@@ -354,6 +377,9 @@ struct UserProfileView: View {
 
         if reset {
             profile = await BiliService.shared.memberProfile(mid: uploader.id, fallback: uploader)
+            if AccountStore.shared.isSignedIn {
+                followed = await BiliService.shared.relationStatus(mid: uploader.id) ?? false
+            }
         }
         let result = await BiliService.shared.memberVideos(mid: uploader.id, page: page, uploader: uploader)
         if reset {
@@ -372,6 +398,24 @@ struct UserProfileView: View {
         guard !isLoadingMore, hasMore else { return }
         page += 1
         await load(reset: false)
+    }
+
+    private func toggleFollow() {
+        guard !followBusy else { return }
+        guard AccountStore.shared.isSignedIn else {
+            notice = "请先登录后关注 UP 主"
+            showNotice = true
+            return
+        }
+        followBusy = true
+        let target = !followed
+        Task {
+            let result = await BiliService.shared.followUser(mid: uploader.id, follow: target)
+            if result.ok { followed = target }
+            notice = result.message
+            showNotice = true
+            followBusy = false
+        }
     }
 }
 

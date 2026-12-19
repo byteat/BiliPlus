@@ -35,6 +35,11 @@ struct NavWbi: Decodable {
     }
 }
 
+struct ActionResponse: Decodable {
+    let code: Int
+    let message: String?
+}
+
 struct SpiData: Decodable {
     let buvid3: String?
     let buvid4: String?
@@ -210,6 +215,50 @@ final class APIClient {
         do {
             let decoded = try decoder.decode(APIEnvelope<T>.self, from: data)
             return (decoded, http)
+        } catch {
+            throw APIError.decoding(error.localizedDescription)
+        }
+    }
+
+    /// 带登录 Cookie 与 csrf 的表单 POST（点赞/投币/收藏/关注/评论等）。
+    func postForm(
+        _ path: String,
+        form: [String: String],
+        requiresCSRF: Bool = true,
+        host: String = "https://api.bilibili.com"
+    ) async throws -> ActionResponse {
+        guard let credential = CredentialStore.current else {
+            throw APIError.badStatus(401)
+        }
+        var body = form
+        if requiresCSRF { body["csrf"] = credential.biliJCT }
+
+        guard let url = URL(string: host + path) else {
+            throw APIError.badStatus(0)
+        }
+        var components = URLComponents()
+        components.queryItems = body.map { URLQueryItem(name: $0.key, value: $0.value) }
+
+        let device = await ensureDeviceCookie()
+        let cookie = device.isEmpty ? credential.cookie : device + "; " + credential.cookie
+
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+        request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Origin")
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        request.httpBody = Data((components.percentEncodedQuery ?? "").utf8)
+
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        do {
+            return try decoder.decode(ActionResponse.self, from: data)
         } catch {
             throw APIError.decoding(error.localizedDescription)
         }

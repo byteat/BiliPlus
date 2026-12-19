@@ -17,6 +17,8 @@ struct CommentsView: View {
     @State private var isEnd = false
     @State private var isLoading = true
     @State private var isLoadingMore = false
+    @State private var sending = false
+    @State private var sendError = ""
 
     private var allComments: [Comment] { localComments + comments }
 
@@ -237,50 +239,72 @@ struct CommentsView: View {
     // MARK: 输入栏
 
     private var composer: some View {
-        HStack(spacing: 8) {
-            if let replyTo {
-                Button {
-                    self.replyTo = nil
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                if let replyTo {
+                    Button {
+                        self.replyTo = nil
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    Text("回复 \(replyTo.author)")
+                        .font(.caption2)
                         .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
-                .buttonStyle(.plain)
-                Text("回复 \(replyTo.author)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
 
-            TextField(replyTo == nil ? "写下评论…" : "写下回复…", text: $draft)
-                .textFieldStyle(.plain)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
+                TextField(replyTo == nil ? "写下评论…" : "写下回复…", text: $draft)
+                    .textFieldStyle(.plain)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
 
-            Button("发送") { sendComment() }
+                Button {
+                    sendComment()
+                } label: {
+                    if sending {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Text("发送")
+                    }
+                }
                 .buttonStyle(.glass)
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(6)
+            .appGlass(.capsule)
+
+            if !sendError.isEmpty {
+                Text(sendError)
+                    .font(.caption2)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 8)
+            }
         }
-        .padding(6)
-        .appGlass(.capsule)
     }
 
     private func sendComment() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, !sending else { return }
+        guard AccountStore.shared.isSignedIn else {
+            sendError = "请先登录后发表评论"
+            return
+        }
         let finalText = replyTo == nil ? text : "@\(replyTo!.author) \(text)"
-        let newComment = Comment(
-            id: Int64(Date().timeIntervalSince1970 * 1_000_000),
-            author: "我",
-            avatar: "",
-            level: 6,
-            content: finalText,
-            timeText: "刚刚",
-            location: "本地"
-        )
-        localComments.insert(newComment, at: 0)
-        draft = ""
-        replyTo = nil
+        sending = true
+        sendError = ""
+        Task {
+            let result = await BiliService.shared.addComment(aid: aid, message: finalText)
+            sending = false
+            if result.ok {
+                draft = ""
+                replyTo = nil
+                await load(reset: true)
+            } else {
+                sendError = result.message
+            }
+        }
     }
 
     private func toggleText(_ id: Int64) {
