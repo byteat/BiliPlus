@@ -36,6 +36,9 @@ struct PlayerView: View {
     @State private var streamError = false
     @State private var inWatchLater = false
     @State private var actionNotice: String?
+    @State private var danmakuItems: [DanmakuItem] = []
+    @State private var sponsorSegments: [SponsorSegment] = []
+    @State private var lastSkipKey = ""
 
     private var currentCID: Int {
         PlayerStore.shared.selectedPageID ?? video.cid
@@ -61,7 +64,7 @@ struct PlayerView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             // 3. 弹幕层（在控件之下）
-            DanmakuOverlay()
+            DanmakuOverlay(items: danmakuItems)
 
             // 4. 点击空白处显示/隐藏控件
             Color.clear
@@ -128,6 +131,21 @@ struct PlayerView: View {
         .onAppear { setupPlayer() }
         .task(id: streamTaskKey) {
             await loadStream(cid: currentCID)
+        }
+        .task(id: currentCID) {
+            lastSkipKey = ""
+            let items = await BiliService.shared.danmaku(
+                cid: currentCID,
+                aid: video.aid,
+                duration: video.duration
+            )
+            if !Task.isCancelled {
+                danmakuItems = items
+            }
+            let segments = await BiliService.shared.sponsorSegments(bvid: video.bvid, cid: currentCID)
+            if !Task.isCancelled {
+                sponsorSegments = segments
+            }
         }
         .onDisappear {
             PlayerStore.shared.saveProgress()
@@ -500,6 +518,24 @@ struct PlayerView: View {
         )
     }
 
+    private func checkSponsorSkip(at seconds: Double) {
+        guard SettingsStore.shared.enableSponsorBlock,
+              !sponsorSegments.isEmpty,
+              seconds.isFinite else { return }
+        for segment in sponsorSegments where seconds >= segment.start && seconds < segment.end - 0.8 {
+            let key = "\(segment.start)-\(segment.end)"
+            guard lastSkipKey != key else { return }
+            lastSkipKey = key
+            let target = segment.end + 0.15
+            Task { @MainActor in
+                _ = await player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+                PlayerStore.shared.position = target
+                showNotice("已跳过 \(segment.label)")
+            }
+            return
+        }
+    }
+
     private func makeAssetItem(url: URL) -> AVPlayerItem {
         let asset = AVURLAsset(
             url: url,
@@ -560,6 +596,7 @@ struct PlayerView: View {
             let seconds = time.seconds
             Task { @MainActor in
                 PlayerStore.shared.position = seconds
+                checkSponsorSkip(at: seconds)
                 if Date().timeIntervalSince(lastProgressSave) >= 2 {
                     PlayerStore.shared.saveProgress()
                     lastProgressSave = Date()

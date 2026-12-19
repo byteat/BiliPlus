@@ -1,10 +1,17 @@
 import SwiftUI
 import UIKit
+import Foundation
 
 /// 弹幕层：TimelineView 驱动从右向左飘动，点击弹出操作小面板（官网 1065）
 struct DanmakuOverlay: View {
+    let items: [DanmakuItem]
+
+    init(items: [DanmakuItem] = []) {
+        self.items = items
+    }
+
     private struct DanmakuLine: Identifiable, Hashable {
-        let id = UUID()
+        let id: Int64
         let text: String
         let sender: String
         let lane: Int
@@ -13,19 +20,41 @@ struct DanmakuOverlay: View {
     }
 
     @State private var selected: DanmakuLine?
-    @State private var liked: Set<UUID> = []
+    @State private var liked: Set<Int64> = []
     @State private var blockedSenders: Set<String> = []
-    @State private var hidden: Set<UUID> = []
-    @State private var reported: Set<UUID> = []
+    @State private var hidden: Set<Int64> = []
+    @State private var reported: Set<Int64> = []
 
-    private let lines: [DanmakuLine] = DemoData.danmakuTexts.enumerated().map { index, text in
-        DanmakuLine(
-            text: text,
-            sender: "观众\(index + 1)",
-            lane: index % 5,
-            phase: Double(index) * 0.23,
-            speed: 60 + Double(index % 4) * 10
-        )
+    private var lines: [DanmakuLine] {
+        if items.isEmpty {
+            return DemoData.danmakuTexts.enumerated().map { index, text in
+                DanmakuLine(
+                    id: Int64(1_000_000 + index),
+                    text: text,
+                    sender: "观众\(index + 1)",
+                    lane: index % 5,
+                    phase: Double(index) * 0.23,
+                    speed: 60 + Double(index % 4) * 10
+                )
+            }
+        }
+        let source: [String]
+        if SettingsStore.shared.danmakuMerge {
+            var seen = Set<String>()
+            source = items.compactMap { seen.insert($0.content).inserted ? $0.content : nil }
+        } else {
+            source = items.map(\.content)
+        }
+        return source.prefix(140).enumerated().map { index, text in
+            DanmakuLine(
+                id: items.indices.contains(index) ? items[index].id : Int64(2_000_000 + index),
+                text: text,
+                sender: "观众\(index + 1)",
+                lane: index % 5,
+                phase: Double(index) * 0.19,
+                speed: 60 + Double(index % 4) * 10
+            )
+        }
     }
 
     private var isVisible: Bool {

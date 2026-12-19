@@ -21,12 +21,33 @@ struct FollowView: View {
         )
     }
 
+    /// 应用动态设置里的筛选、关键词过滤，再按标签过滤。
+    private var filteredItems: [DynamicItem] {
+        var list = items
+        let tag = SettingsStore.shared.dynFilterTag
+        if tag == "video" { list = list.filter { $0.video != nil } }
+        if tag == "image" { list = list.filter { !$0.imageURLs.isEmpty } }
+        if SettingsStore.shared.antiGoodsDyn {
+            list = list.filter { !$0.text.contains("带货") && !$0.text.contains("广告") }
+        }
+        let keywords = SettingsStore.shared.dynKeywordFilter
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        if !keywords.isEmpty {
+            list = list.filter { item in
+                !keywords.contains { item.text.localizedCaseInsensitiveContains($0) }
+            }
+        }
+        return list
+    }
+
     /// 「综合」显示全部动态，其余按类型筛选。
     private var visibleItems: [DynamicItem] {
         switch kind {
-        case .comprehensive: return items
-        case .video: return items.filter { $0.video != nil }
-        case .bangumi: return items.filter { $0.kind == .bangumi }
+        case .comprehensive: return filteredItems
+        case .video: return filteredItems.filter { $0.video != nil }
+        case .bangumi: return filteredItems.filter { $0.kind == .bangumi }
         }
     }
 
@@ -181,10 +202,11 @@ struct FollowView: View {
                     .buttonStyle(PressableButtonStyle())
                 }
 
-                Divider().opacity(0.4)
+                if SettingsStore.shared.showDynActionBar {
+                    Divider().opacity(0.4)
 
-                HStack(spacing: 0) {
-                    actionButton(
+                    HStack(spacing: 0) {
+                        actionButton(
                         system: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
                         count: item.likes + (liked ? 1 : 0),
                         active: liked
@@ -196,7 +218,8 @@ struct FollowView: View {
                         }
                     }
                     actionButton(system: "bubble.left", count: item.comments, active: false) {}
-                    actionButton(system: "square.and.arrow.up", count: item.shares, active: false) {}
+                        actionButton(system: "square.and.arrow.up", count: item.shares, active: false) {}
+                    }
                 }
             }
             .padding(14)

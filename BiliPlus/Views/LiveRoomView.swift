@@ -252,7 +252,14 @@ struct LiveRoomView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
-        .appGlass(.rounded)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
+        )
     }
 
     // MARK: 独立输入栏（位于聊天区下方）

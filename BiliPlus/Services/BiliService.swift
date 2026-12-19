@@ -37,6 +37,29 @@ final class BiliService {
     }
 
     func recommended() async -> [Video] {
+        if SettingsStore.shared.recommendSource == "web" {
+            do {
+                let envelope = try await APIClient.shared.envelope(
+                    "/x/web-interface/wbi/index/top/feed/rcmd",
+                    query: [
+                        "ps": "20",
+                        "fresh_type": "4",
+                        "feed_version": "V8",
+                        "fresh_idx": "0",
+                        "fresh_idx_1h": "0",
+                        "fetch_row": "1",
+                        "homepage_ver": "1",
+                    ],
+                    signed: true,
+                    as: RecommendList.self
+                )
+                if envelope.code == 0, let items = envelope.data?.item, !items.isEmpty {
+                    return items
+                }
+            } catch {
+                // 回退到热门
+            }
+        }
         let videos = await popular()
         return videos.shuffled()
     }

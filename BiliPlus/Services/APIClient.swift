@@ -220,6 +220,28 @@ final class APIClient {
         }
     }
 
+    /// 获取二进制响应（弹幕分段 seg.so 等非 JSON 接口）。
+    func getData(
+        _ path: String,
+        query: [String: String] = [:],
+        host: String = "https://api.bilibili.com",
+        signed: Bool = false,
+        bootstrapDevice: Bool = true
+    ) async throws -> Data {
+        let request = try await makeRequest(
+            path,
+            query: query,
+            host: host,
+            signed: signed,
+            bootstrapDevice: bootstrapDevice
+        )
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        return data
+    }
+
     /// 带登录 Cookie 与 csrf 的表单 POST（点赞/投币/收藏/关注/评论等）。
     func postForm(
         _ path: String,
