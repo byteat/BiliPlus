@@ -22,21 +22,22 @@
 
 - **macOS + Xcode 26**（iOS 26 SDK，Liquid Glass API 需要）
 - **iOS 26.0+** 真机或模拟器；无需 CocoaPods / SPM 第三方依赖
+- **XcodeGen**（生成 `BiliGlass.xcodeproj`）：`brew install xcodegen`
 
 ## 编译步骤
 
-1. 用 Xcode 打开 `BiliGlass.xcodeproj`。
+1. 生成工程并打开：
+   ```bash
+   xcodegen generate
+   open BiliGlass.xcodeproj
+   ```
 2. 选择目标 `BiliGlass`，选一台 iOS 26 模拟器先跑通（模拟器不需要签名）。
 3. 真机：在 Target → Signing & Capabilities 选择自己的 Apple ID / Team，改 Bundle ID（`com.example.biliglass`）。
 4. `⌘R` 运行。
 
 > 当前环境（iOS 上的 DSH）没有 Swift 编译器，源码已经按 iOS 26 SDK 编写但**未在此处编译**。若有编译错误，把错误贴回来即可逐条修。
 
-新增/删除 Swift 文件后，重新生成工程文件：
-
-```bash
-node scripts/generate_xcodeproj.js
-```
+新增/删除 Swift 文件后，重新执行 `xcodegen generate` 即可（`project.yml` 会自动收录 `BiliGlass/` 下所有源码和资源）。
 
 ## 目录结构
 
@@ -48,7 +49,8 @@ BiliGlass/
 ├── Navigation/Route.swift          # 导航路由
 ├── Views/                          # 全部界面（含 Liquid Glass 封装）
 └── Assets.xcassets/                # App 图标与主题色
-scripts/generate_xcodeproj.js       # pbxproj 生成器
+project.yml                         # XcodeGen 工程描述
+scripts/check_sources.js            # 无编译器环境下的静态检查
 templates/ios-build.yml             # GitHub Actions 打包模板（见下）
 ```
 

@@ -26,6 +26,12 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
       # ---------- A. 免签名模拟器编译（无需任何 Secrets） ----------
       - name: Build (simulator, unsigned)
         run: |

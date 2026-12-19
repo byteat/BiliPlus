@@ -85,12 +85,20 @@ for (const file of files) {
   }
 }
 
-const pbx = fs.readFileSync(path.join(ROOT, 'BiliGlass.xcodeproj/project.pbxproj'), 'utf8');
-for (const file of files) {
-  const rel = path.relative(SRC, file).replace(/\\/g, '/');
-  if (!pbx.includes(`path = "${rel}"`)) {
-    console.error(`✗ pbxproj 缺少文件: ${rel}`);
-    ok = false;
+const projectYml = path.join(ROOT, 'project.yml');
+if (fs.existsSync(projectYml) && !fs.readFileSync(projectYml, 'utf8').includes('path: BiliGlass')) {
+  console.error('✗ project.yml 没有包含 BiliGlass 源码目录');
+  ok = false;
+}
+const pbxPath = path.join(ROOT, 'BiliGlass.xcodeproj', 'project.pbxproj');
+if (fs.existsSync(pbxPath)) {
+  const pbx = fs.readFileSync(pbxPath, 'utf8');
+  for (const file of files) {
+    const rel = path.relative(SRC, file).replace(/\\/g, '/');
+    if (!pbx.includes(`path = "${rel}"`)) {
+      console.error(`✗ pbxproj 缺少文件: ${rel}`);
+      ok = false;
+    }
   }
 }
 

@@ -29,6 +29,12 @@ jobs:
           xcode-select -p
           xcodebuild -version
 
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
       - name: Show available schemes
         run: xcodebuild -list -project BiliGlass.xcodeproj
 
