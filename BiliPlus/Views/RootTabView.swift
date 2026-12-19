@@ -20,7 +20,7 @@ enum AppTab: Int, Identifiable, CaseIterable {
     var symbol: String {
         switch self {
         case .home: return "house.fill"
-        case .follow: return "flower.fill"
+        case .follow: return "person.2.fill"
         case .category: return "square.grid.2x2.fill"
         case .mine: return "person.crop.circle.fill"
         case .search: return "magnifyingglass"
@@ -31,6 +31,27 @@ enum AppTab: Int, Identifiable, CaseIterable {
 struct RootTabView: View {
     @State private var selection: AppTab = .home
     @State private var path = NavigationPath()
+
+    init() {
+        let args = ProcessInfo.processInfo.arguments
+        var initialSelection: AppTab = .home
+        var initialPath = NavigationPath()
+        if args.contains("--screenshot-settings") {
+            initialPath.append(Route.settings)
+        } else if args.contains("--screenshot-video") {
+            initialPath.append(Route.video(DemoData.videos[0]))
+        } else if args.contains("--screenshot-follow") {
+            initialSelection = .follow
+        } else if args.contains("--screenshot-profile") {
+            initialSelection = .mine
+        } else if args.contains("--screenshot-search") {
+            initialSelection = .search
+        } else if args.contains("--screenshot-category") {
+            initialSelection = .category
+        }
+        _selection = State(initialValue: initialSelection)
+        _path = State(initialValue: initialPath)
+    }
 
     /// 只展示设置里开启的标签
     private var visibleTabs: [AppTab] {
