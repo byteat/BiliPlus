@@ -13,4 +13,5 @@ enum Route: Hashable {
     case favorites
     case favoriteFolder(id: Int, title: String)
     case bangumi(BangumiItem)
+    case messages
 }

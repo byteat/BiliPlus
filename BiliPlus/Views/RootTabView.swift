@@ -143,6 +143,8 @@ struct RootTabView: View {
             FavoriteVideosView(mediaID: id, title: title)
         case .bangumi(let item):
             BangumiDetailView(item: item)
+        case .messages:
+            MessagesView()
         }
     }
 }

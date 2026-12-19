@@ -5,18 +5,21 @@ struct ProfileView: View {
     private struct ActionItem: Identifiable {
         let id = UUID()
         let title: String
+        let subtitle: String
         let symbol: String
+        let tint: Color
         let route: Route
     }
 
     @State private var showLogin = false
 
     private let actions: [ActionItem] = [
-        ActionItem(title: "历史记录", symbol: "clock.arrow.circlepath", route: .history),
-        ActionItem(title: "稍后再看", symbol: "bookmark", route: .watchLater),
-        ActionItem(title: "我的收藏", symbol: "star", route: .favorites),
-        ActionItem(title: "下载管理", symbol: "arrow.down.circle", route: .downloads),
-        ActionItem(title: "设置", symbol: "gearshape", route: .settings),
+        ActionItem(title: "消息", subtitle: "私信会话与聊天", symbol: "message.fill", tint: .blue, route: .messages),
+        ActionItem(title: "历史记录", subtitle: "同步观看进度与记录", symbol: "clock.arrow.circlepath", tint: .orange, route: .history),
+        ActionItem(title: "稍后再看", subtitle: "收藏想稍后观看的视频", symbol: "bookmark.fill", tint: .purple, route: .watchLater),
+        ActionItem(title: "我的收藏", subtitle: "收藏夹与收藏视频", symbol: "star.fill", tint: .pink, route: .favorites),
+        ActionItem(title: "下载管理", subtitle: "已下载视频与离线播放", symbol: "arrow.down.circle.fill", tint: .green, route: .downloads),
+        ActionItem(title: "设置", subtitle: "播放、弹幕、主题与隐私", symbol: "gearshape.fill", tint: .gray, route: .settings),
     ]
 
     var body: some View {
@@ -40,15 +43,26 @@ struct ProfileView: View {
                     .appGlass(.capsule)
                 }
 
-                SectionHeader(title: "功能")
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    ForEach(actions) { item in
+                SectionHeader(title: "媒体库")
+                VStack(spacing: 0) {
+                    ForEach(Array(actions.enumerated()), id: \.element.id) { index, item in
                         NavigationLink(value: item.route) {
-                            actionCell(item)
+                            actionRow(item)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
+                        if index < actions.count - 1 {
+                            Divider().padding(.leading, 56)
+                        }
                     }
                 }
+                .background(
+                    Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
+                )
 
                 if AccountStore.shared.isSignedIn {
                     Button(role: .destructive) {
@@ -122,25 +136,26 @@ struct ProfileView: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func actionCell(_ item: ActionItem) -> some View {
-        VStack(spacing: 8) {
-            Image(systemName: item.symbol)
-                .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(SettingsStore.shared.accent.color)
-            Text(item.title)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.primary)
+    private func actionRow(_ item: ActionItem) -> some View {
+        HStack(spacing: 12) {
+            SettingsIconBadge(symbol: item.symbol, tint: item.tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                Text(item.subtitle)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Color(uiColor: .tertiaryLabel))
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 18)
-        .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-        )
+        .padding(.horizontal, 14)
+        .padding(.vertical, 11)
+        .contentShape(Rectangle())
     }
 }
 
