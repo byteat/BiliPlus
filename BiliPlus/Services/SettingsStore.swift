@@ -292,15 +292,16 @@ final class SettingsStore {
     private let defaults = UserDefaults.standard
 
     private init() {
-        func string(_ key: String) -> String { defaults.string(forKey: key) ?? "" }
+        let store = UserDefaults.standard
+        func string(_ key: String) -> String { store.string(forKey: key) ?? "" }
         func bool(_ key: String, _ fallback: Bool) -> Bool {
-            defaults.object(forKey: key) as? Bool ?? fallback
+            store.object(forKey: key) as? Bool ?? fallback
         }
         func int(_ key: String, _ fallback: Int) -> Int {
-            defaults.object(forKey: key) as? Int ?? fallback
+            store.object(forKey: key) as? Int ?? fallback
         }
         func double(_ key: String, _ fallback: Double) -> Double {
-            defaults.object(forKey: key) as? Double ?? fallback
+            store.object(forKey: key) as? Double ?? fallback
         }
 
         appearance = AppearanceMode(rawValue: string("appearance")) ?? .system
@@ -368,7 +369,7 @@ final class SettingsStore {
 
         incognito = bool("incognito", false)
         rememberSearchHistory = bool("rememberSearchHistory", true)
-        searchHistory = defaults.stringArray(forKey: "searchHistory") ?? ["影视飓风", "iPhone 评测", "原神"]
+        searchHistory = store.stringArray(forKey: "searchHistory") ?? ["影视飓风", "iPhone 评测", "原神"]
         searchSuggestion = bool("searchSuggestion", true)
         enableHotKey = bool("enableHotKey", true)
         enableSearchRcmd = bool("enableSearchRcmd", true)
@@ -381,12 +382,12 @@ final class SettingsStore {
         downloadAudioQuality = string("downloadAudioQuality").isEmpty ? "highest" : string("downloadAudioQuality")
         downloadPathLabel = string("downloadPathLabel").isEmpty ? "App 文稿 / Downloads" : string("downloadPathLabel")
 
-        skipSegments = Set(defaults.stringArray(forKey: "skipSegments") ?? [SkipSegment.sponsor.rawValue])
+        skipSegments = Set(store.stringArray(forKey: "skipSegments") ?? [SkipSegment.sponsor.rawValue])
         customCDN = string("customCDN")
         skipServer = string("skipServer")
         enableSponsorBlock = bool("enableSponsorBlock", true)
 
-        let savedTabs = defaults.stringArray(forKey: "enabledTabs") ?? []
+        let savedTabs = store.stringArray(forKey: "enabledTabs") ?? []
         enabledTabs = Set(savedTabs.isEmpty ? AppTab.allKeys : savedTabs)
         centerTabs = bool("centerTabs", true)
         dockSize = string("dockSize").isEmpty ? "medium" : string("dockSize")
