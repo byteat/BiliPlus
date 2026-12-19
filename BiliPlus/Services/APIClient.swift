@@ -86,7 +86,7 @@ final class APIClient {
 
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
-        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 MiniBiliGlass/1.0", forHTTPHeaderField: "User-Agent")
+        request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 BiliPlus/1.0", forHTTPHeaderField: "User-Agent")
         request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Referer")
         request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
         if let cookie = CredentialStore.current?.cookie {

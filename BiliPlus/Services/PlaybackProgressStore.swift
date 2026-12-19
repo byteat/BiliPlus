@@ -9,7 +9,7 @@ struct PlaybackProgress: Codable, Hashable {
 /// 已下载视频的播放进度持久化。每次播放中定期写入，画中画恢复或再次打开时读取。
 @MainActor
 enum PlaybackProgressStore {
-    private static let storageKey = "biliglass.playback.progress"
+    private static let storageKey = "biliplus.playback.progress"
 
     private static var cache: [String: PlaybackProgress] = {
         guard let data = UserDefaults.standard.data(forKey: storageKey),

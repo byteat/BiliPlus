@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build BiliGlass (Xcode 27)
+    name: Build BiliPlus (Xcode 27)
     runs-on: xcode-27
     timeout-minutes: 30
 
@@ -36,13 +36,13 @@ jobs:
         run: xcodegen generate
 
       - name: Show available schemes
-        run: xcodebuild -list -project BiliGlass.xcodeproj
+        run: xcodebuild -list -project BiliPlus.xcodeproj
 
       - name: Build for iOS Simulator (unsigned)
         run: |
           xcodebuild \
-            -project BiliGlass.xcodeproj \
-            -scheme BiliGlass \
+            -project BiliPlus.xcodeproj \
+            -scheme BiliPlus \
             -configuration Release \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
@@ -53,16 +53,16 @@ jobs:
       - name: Upload built app (simulator)
         uses: actions/upload-artifact@v4
         with:
-          name: BiliGlass-iOS-Simulator
-          path: DerivedData/Build/Products/Release-iphonesimulator/BiliGlass.app
+          name: BiliPlus-iOS-Simulator
+          path: DerivedData/Build/Products/Release-iphonesimulator/BiliPlus.app
           if-no-files-found: error
 
       # 真机 arm64 未签名构建，供 AltStore / Sideloadly 等工具自签安装
       - name: Build for iOS Device (unsigned)
         run: |
           xcodebuild \
-            -project BiliGlass.xcodeproj \
-            -scheme BiliGlass \
+            -project BiliPlus.xcodeproj \
+            -scheme BiliPlus \
             -configuration Release \
             -sdk iphoneos \
             -destination 'generic/platform=iOS' \
@@ -74,22 +74,22 @@ jobs:
 
       - name: Package unsigned IPA
         run: |
-          APP_PATH="DerivedData/Build/Products/Release-iphoneos/BiliGlass.app"
+          APP_PATH="DerivedData/Build/Products/Release-iphoneos/BiliPlus.app"
           test -d "$APP_PATH"
-          lipo -info "$APP_PATH/BiliGlass"
+          lipo -info "$APP_PATH/BiliPlus"
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist"
-          rm -rf Payload BiliGlass-unsigned.ipa
+          rm -rf Payload BiliPlus-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP_PATH" Payload/
-          zip -r -q BiliGlass-unsigned.ipa Payload
-          unzip -l BiliGlass-unsigned.ipa | tail -10
-          ls -lh BiliGlass-unsigned.ipa
+          zip -r -q BiliPlus-unsigned.ipa Payload
+          unzip -l BiliPlus-unsigned.ipa | tail -10
+          ls -lh BiliPlus-unsigned.ipa
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: BiliGlass-unsigned-ipa
-          path: BiliGlass-unsigned.ipa
+          name: BiliPlus-unsigned-ipa
+          path: BiliPlus-unsigned.ipa
           if-no-files-found: error
 
       - name: Upload build log on failure

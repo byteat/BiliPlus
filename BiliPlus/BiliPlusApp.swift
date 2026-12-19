@@ -3,7 +3,7 @@ import UIKit
 import AVFoundation
 
 @main
-struct BiliGlassApp: App {
+struct BiliPlusApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {

@@ -1,4 +1,4 @@
-name: BiliGlass
+name: BiliPlus
 options:
   deploymentTarget:
     iOS: "26.0"
@@ -6,16 +6,16 @@ options:
   groupSortPosition: top
 
 targets:
-  BiliGlass:
+  BiliPlus:
     type: application
     platform: iOS
     sources:
-      - path: BiliGlass
+      - path: BiliPlus
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.biliglass
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.biliplus
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: 玻璃B站
+        INFOPLIST_KEY_CFBundleDisplayName: BiliPlus
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
@@ -32,10 +32,10 @@ targets:
         CURRENT_PROJECT_VERSION: 1
 
 schemes:
-  BiliGlass:
+  BiliPlus:
     build:
       targets:
-        BiliGlass: all
+        BiliPlus: all
     run:
       config: Debug
     archive:

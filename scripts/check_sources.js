@@ -9,7 +9,7 @@ const fs = require('fs');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..');
-const SRC = path.join(ROOT, 'BiliGlass');
+const SRC = path.join(ROOT, 'BiliPlus');
 
 function walk(dir, out = []) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -86,11 +86,11 @@ for (const file of files) {
 }
 
 const projectYml = path.join(ROOT, 'project.yml');
-if (fs.existsSync(projectYml) && !fs.readFileSync(projectYml, 'utf8').includes('path: BiliGlass')) {
-  console.error('✗ project.yml 没有包含 BiliGlass 源码目录');
+if (fs.existsSync(projectYml) && !fs.readFileSync(projectYml, 'utf8').includes('path: BiliPlus')) {
+  console.error('✗ project.yml 没有包含 BiliPlus 源码目录');
   ok = false;
 }
-const pbxPath = path.join(ROOT, 'BiliGlass.xcodeproj', 'project.pbxproj');
+const pbxPath = path.join(ROOT, 'BiliPlus.xcodeproj', 'project.pbxproj');
 if (fs.existsSync(pbxPath)) {
   const pbx = fs.readFileSync(pbxPath, 'utf8');
   for (const file of files) {

@@ -1,4 +1,4 @@
-# BiliGlass — 液态玻璃风格的原生 iOS 客户端（独立实现）
+# BiliPlus — 液态玻璃风格的原生 iOS 客户端（独立实现）
 
 一个用 **SwiftUI + iOS 26 Liquid Glass** 从零实现的学习项目。功能设计参考了 MiniBili 官网公开的信息（功能清单、更新日志、截图），**不是 MiniBili 的源码，也不与其作者或哔哩哔哩官方有关**。
 
@@ -22,28 +22,28 @@
 
 - **macOS + Xcode 27**（iOS 26+ SDK，Liquid Glass API 需要）
 - **iOS 26.0+** 真机或模拟器；无需 CocoaPods / SPM 第三方依赖
-- **XcodeGen**（生成 `BiliGlass.xcodeproj`）：`brew install xcodegen`
+- **XcodeGen**（生成 `BiliPlus.xcodeproj`）：`brew install xcodegen`
 
 ## 编译步骤
 
 1. 生成工程并打开：
    ```bash
    xcodegen generate
-   open BiliGlass.xcodeproj
+   open BiliPlus.xcodeproj
    ```
-2. 选择目标 `BiliGlass`，选一台 iOS 26 模拟器先跑通（模拟器不需要签名）。
-3. 真机：在 Target → Signing & Capabilities 选择自己的 Apple ID / Team，改 Bundle ID（`com.example.biliglass`）。
+2. 选择目标 `BiliPlus`，选一台 iOS 26 模拟器先跑通（模拟器不需要签名）。
+3. 真机：在 Target → Signing & Capabilities 选择自己的 Apple ID / Team，改 Bundle ID（`com.example.biliplus`）。
 4. `⌘R` 运行。
 
 > 当前环境（iOS 上的 DSH）没有 Swift 编译器，源码已通过 GitHub Actions 的 Xcode 27 构建验证。
 
-新增/删除 Swift 文件后，重新执行 `xcodegen generate` 即可（`project.yml` 会自动收录 `BiliGlass/` 下所有源码和资源）。
+新增/删除 Swift 文件后，重新执行 `xcodegen generate` 即可（`project.yml` 会自动收录 `BiliPlus/` 下所有源码和资源）。
 
 ## 目录结构
 
 ```
-BiliGlass/
-├── BiliGlassApp.swift              # @main、音频会话（听视频/画中画）
+BiliPlus/
+├── BiliPlusApp.swift              # @main、音频会话（听视频/画中画）
 ├── Models/                         # Video / Comment / User / Download
 ├── Services/                       # 网络、钥匙串、设置、账号、播放器、下载、演示数据
 ├── Navigation/Route.swift          # 导航路由
@@ -65,8 +65,8 @@ templates/ios-build.yml             # GitHub Actions 打包模板（见下）
 
 工作流使用 `runs-on: xcode-27`（GitHub 托管的 Xcode 27 镜像）：
 
-- 模拟器免签名编译，上传 `BiliGlass-iOS-Simulator` artifact
-- 真机 arm64 免签名编译，打包成标准 `Payload/BiliGlass.app` 的未签名 IPA，上传 `BiliGlass-unsigned-ipa` artifact，可用 AltStore / Sideloadly 等工具自签安装
+- 模拟器免签名编译，上传 `BiliPlus-iOS-Simulator` artifact
+- 真机 arm64 免签名编译，打包成标准 `Payload/BiliPlus.app` 的未签名 IPA，上传 `BiliPlus-unsigned-ipa` artifact，可用 AltStore / Sideloadly 等工具自签安装
 - 若要做 TestFlight 包，需把签名证书、Provisioning Profile、App Store Connect API 密钥放进 Secrets，并按模板注释启用签名步骤
 
 公开仓库可用免费 runner，私有仓库按分钟计费。

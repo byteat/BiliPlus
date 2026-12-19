@@ -96,7 +96,7 @@ enum DemoData {
 
         let published = Date().addingTimeInterval(-Double(daysAgo) * 86400)
         let faceURL = "https://i.pravatar.cc/120?img=\(seed + 10)"
-        let coverURL = "https://picsum.photos/seed/biliglass\(seed)/640/360"
+        let coverURL = "https://picsum.photos/seed/biliplus\(seed)/640/360"
         let stats = VideoStats(
             view: views,
             danmaku: danmaku,

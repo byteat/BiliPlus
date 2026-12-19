@@ -38,8 +38,8 @@ jobs:
       - name: Build (simulator, unsigned)
         run: |
           xcodebuild \
-            -project BiliGlass.xcodeproj \
-            -scheme BiliGlass \
+            -project BiliPlus.xcodeproj \
+            -scheme BiliPlus \
             -configuration Release \
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
@@ -66,22 +66,22 @@ jobs:
       #     echo "$BUILD_PROVISION_PROFILE_BASE64" | base64 --decode > "$HOME/Library/MobileDevice/Provisioning Profiles/profile.mobileprovision"
       # - name: Archive & export
       #   run: |
-      #     xcodebuild -project BiliGlass.xcodeproj -scheme BiliGlass \
-      #       -configuration Release -archivePath build/BiliGlass.xcarchive \
+      #     xcodebuild -project BiliPlus.xcodeproj -scheme BiliPlus \
+      #       -configuration Release -archivePath build/BiliPlus.xcarchive \
       #       -destination 'generic/platform=iOS' archive
-      #     xcodebuild -exportArchive -archivePath build/BiliGlass.xcarchive \
+      #     xcodebuild -exportArchive -archivePath build/BiliPlus.xcarchive \
       #       -exportOptionsPlist exportOptions.plist -exportPath build/export
       # - name: Upload to TestFlight
       #   run: |
       #     echo "$APP_STORE_CONNECT_API_KEY_BASE64" | base64 --decode > api.p8
-      #     xcrun altool --upload-app -f build/export/BiliGlass.ipa \
+      #     xcrun altool --upload-app -f build/export/BiliPlus.ipa \
       #       --apiKey "$API_KEY_ID" --apiIssuer "$ISSUER_ID"
 
       - name: Upload built app (simulator)
         uses: actions/upload-artifact@v4
         with:
-          name: BiliGlass-iOS-Simulator
-          path: DerivedData/Build/Products/Release-iphonesimulator/BiliGlass.app
+          name: BiliPlus-iOS-Simulator
+          path: DerivedData/Build/Products/Release-iphonesimulator/BiliPlus.app
           if-no-files-found: error
 
       - name: Upload build log

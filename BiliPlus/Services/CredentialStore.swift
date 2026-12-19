@@ -3,7 +3,7 @@ import Security
 
 /// 登录凭证只保存在系统钥匙串中，App 不上传任何数据到自有服务器。
 enum CredentialStore {
-    private static let service = "com.biliglass.credential"
+    private static let service = "com.biliplus.credential"
     private static let account = "primary"
 
     static private(set) var current: BiliCredential? = {
