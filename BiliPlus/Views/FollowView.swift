@@ -10,6 +10,8 @@ struct FollowView: View {
     @State private var hasMore = false
     @State private var isLoading = true
     @State private var isLoadingMore = false
+    @State private var notice = ""
+    @State private var showNotice = false
 
     private var confirmBinding: Binding<Bool> {
         let pending = $followConfirmation
@@ -80,6 +82,11 @@ struct FollowView: View {
             Text(followConfirmation?.willFollow == true
                  ? "关注后可以在动态页看到 TA 的最新投稿。"
                  : "取消关注后将不再收到 TA 的动态更新。")
+        }
+        .alert("提示", isPresented: $showNotice) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(notice)
         }
     }
 
@@ -211,10 +218,24 @@ struct FollowView: View {
                         count: item.likes + (liked ? 1 : 0),
                         active: liked
                     ) {
-                        if liked {
-                            likedIDs.remove(item.id)
-                        } else {
-                            likedIDs.insert(item.id)
+                        guard AccountStore.shared.isSignedIn else {
+                            notice = "请先登录后点赞"
+                            showNotice = true
+                            return
+                        }
+                        let target = !liked
+                        Task {
+                            let result = await BiliService.shared.thumbDynamic(dynamicID: item.id, like: target)
+                            if result.ok {
+                                if target {
+                                    likedIDs.insert(item.id)
+                                } else {
+                                    likedIDs.remove(item.id)
+                                }
+                            } else {
+                                notice = result.message
+                                showNotice = true
+                            }
                         }
                     }
                     actionButton(system: "bubble.left", count: item.comments, active: false) {}

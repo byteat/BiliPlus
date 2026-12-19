@@ -1,11 +1,15 @@
 import SwiftUI
+import UIKit
 
 /// 动态详情：完整内容 + 视频/图片 + 动态评论（type=17）
 struct DynamicDetailView: View {
     let item: DynamicItem
 
     @State private var liked = false
+    @State private var likeBusy = false
     @State private var dynamicID = 0
+    @State private var notice = ""
+    @State private var showNotice = false
 
     var body: some View {
         ScrollView {
@@ -74,10 +78,14 @@ struct DynamicDetailView: View {
                                 title: compactNumber(item.likes + (liked ? 1 : 0)),
                                 active: liked
                             ) {
-                                liked.toggle()
+                                toggleLike()
                             }
                             statButton(system: "bubble.left", title: compactNumber(item.comments), active: false) {}
-                            statButton(system: "square.and.arrow.up", title: compactNumber(item.shares), active: false) {}
+                            statButton(system: "square.and.arrow.up", title: compactNumber(item.shares), active: false) {
+                                UIPasteboard.general.string = "https://t.bilibili.com/\(item.id)"
+                                notice = "动态链接已复制"
+                                showNotice = true
+                            }
                         }
                     }
                     .padding(14)
@@ -97,7 +105,35 @@ struct DynamicDetailView: View {
         .navigationTitle("动态详情")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
-            dynamicID = Int(item.id) ?? 0
+            dynamicID = DynamicDetailHelper.numericID(from: item.id)
+        }
+        .alert("提示", isPresented: $showNotice) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(notice)
+        }
+    }
+
+    private func toggleLike() {
+        guard !likeBusy else { return }
+        guard AccountStore.shared.isSignedIn else {
+            notice = "请先登录后点赞"
+            showNotice = true
+            return
+        }
+        likeBusy = true
+        let target = !liked
+        Task {
+            let result = await BiliService.shared.thumbDynamic(dynamicID: item.id, like: target)
+            if result.ok {
+                liked = target
+                notice = result.message
+                showNotice = true
+            } else {
+                notice = result.message
+                showNotice = true
+            }
+            likeBusy = false
         }
     }
 
@@ -118,5 +154,14 @@ struct DynamicDetailView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+
+enum DynamicDetailHelper {
+    static func numericID(from raw: String) -> Int {
+        if let value = Int(raw) { return value }
+        let digits = raw.filter { $0.isNumber }
+        return Int(digits) ?? 0
     }
 }

@@ -106,6 +106,21 @@ extension BiliService {
         return result.ok ? .success(favorite ? "已加入收藏" : "已取消收藏") : result
     }
 
+    /// 动态点赞 / 取消点赞
+    func thumbDynamic(dynamicID: String, like: Bool) async -> ActionResult {
+        guard !dynamicID.isEmpty else { return .failure("缺少动态 ID") }
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        let result = await performAction(
+            "/x/dynamic/feed/dyn/thumb",
+            form: [
+                "dyn_id_str": dynamicID,
+                "up": like ? "1" : "2",
+                "spmid": "333.1365.0.0",
+            ]
+        )
+        return result.ok ? .success(like ? "已点赞" : "已取消点赞") : result
+    }
+
     func followUser(mid: Int, follow: Bool) async -> ActionResult {
         guard mid > 0 else { return .failure("缺少用户 ID") }
         let result = await performAction(
