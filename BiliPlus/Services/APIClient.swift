@@ -35,6 +35,15 @@ struct NavWbi: Decodable {
     }
 }
 
+struct SpiData: Decodable {
+    let buvid3: String?
+    let buvid4: String?
+    private enum CodingKeys: String, CodingKey {
+        case buvid3 = "b_3"
+        case buvid4 = "b_4"
+    }
+}
+
 /// 搜索接口返回的视频结构与常规接口不同，单独解码后归一化为 Video
 struct SearchVideo: Decodable {
     let bvid: String?
@@ -90,17 +99,44 @@ final class APIClient {
 
     private static let userAgent =
         "Mozilla/5.0 (iPhone; CPU iPhone OS 27_0 like Mac OS X) AppleWebKit/605.1.15 BiliPlus/1.2"
-    static let playbackHeaders: [String: String] = [
-        "User-Agent": userAgent,
-        "Referer": "https://www.bilibili.com/",
-        "Origin": "https://www.bilibili.com",
-    ]
+
+    private static let buvid3Key = "biliplus.buvid3"
+    private static let buvid4Key = "biliplus.buvid4"
+    private static let nutKey = "biliplus.b_nut"
+
+    private var deviceCookie: String?
+
+    /// 匿名访问与播放器请求共用的设备 Cookie（buvid3/buvid4/b_nut）。
+    static var deviceCookieHeader: String {
+        let defaults = UserDefaults.standard
+        guard let b3 = defaults.string(forKey: buvid3Key), !b3.isEmpty else { return "" }
+        let b4 = defaults.string(forKey: buvid4Key) ?? ""
+        var nut = defaults.double(forKey: nutKey)
+        if nut <= 0 {
+            nut = Date().timeIntervalSince1970
+            defaults.set(nut, forKey: nutKey)
+        }
+        return "buvid3=\(b3); buvid4=\(b4); CURRENT_FNVAL=4048; b_nut=\(Int(nut))"
+    }
+
+    /// AVURLAsset / 下载器使用的请求头，包含设备 Cookie 与 UA/Referer。
+    static var playbackHeaders: [String: String] {
+        var headers: [String: String] = [
+            "User-Agent": userAgent,
+            "Referer": "https://www.bilibili.com/",
+            "Origin": "https://www.bilibili.com",
+        ]
+        let device = deviceCookieHeader
+        if !device.isEmpty { headers["Cookie"] = device }
+        return headers
+    }
 
     func envelope<T: Decodable>(
         _ path: String,
         query: [String: String] = [:],
         host: String = "https://api.bilibili.com",
         signed: Bool = false,
+        bootstrapDevice: Bool = true,
         as type: T.Type
     ) async throws -> APIEnvelope<T> {
         var finalQuery = query
@@ -120,8 +156,15 @@ final class APIClient {
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Referer")
         request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
-        if let cookie = CredentialStore.current?.cookie {
-            request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        if bootstrapDevice {
+            let device = await ensureDeviceCookie()
+            var combined = device
+            if let loginCookie = CredentialStore.current?.cookie {
+                combined = combined.isEmpty ? loginCookie : combined + "; " + loginCookie
+            }
+            if !combined.isEmpty { request.setValue(combined, forHTTPHeaderField: "Cookie") }
+        } else if let loginCookie = CredentialStore.current?.cookie {
+            request.setValue(loginCookie, forHTTPHeaderField: "Cookie")
         }
 
         let (data, response) = try await session.data(for: request)
@@ -133,6 +176,42 @@ final class APIClient {
         } catch {
             throw APIError.decoding(error.localizedDescription)
         }
+    }
+
+    // MARK: - 设备标识
+
+    private func ensureDeviceCookie() async -> String {
+        if let deviceCookie, !deviceCookie.isEmpty { return deviceCookie }
+        let saved = Self.deviceCookieHeader
+        if !saved.isEmpty {
+            deviceCookie = saved
+            return saved
+        }
+
+        // 先写入一个本地随机值作为兜底，再向 B 站换取真实 buvid
+        let defaults = UserDefaults.standard
+        let fallback3 = UUID().uuidString + "infoc"
+        let fallback4 = UUID().uuidString + "infoc"
+        defaults.set(fallback3, forKey: Self.buvid3Key)
+        defaults.set(fallback4, forKey: Self.buvid4Key)
+        defaults.set(Date().timeIntervalSince1970, forKey: Self.nutKey)
+        deviceCookie = Self.deviceCookieHeader
+
+        do {
+            let spi = try await envelope(
+                "/x/frontend/finger/spi",
+                bootstrapDevice: false,
+                as: SpiData.self
+            )
+            if let b3 = spi.data?.buvid3, !b3.isEmpty {
+                defaults.set(b3, forKey: Self.buvid3Key)
+                defaults.set(spi.data?.buvid4 ?? "", forKey: Self.buvid4Key)
+                deviceCookie = Self.deviceCookieHeader
+            }
+        } catch {
+            // 保留随机兜底值
+        }
+        return deviceCookie ?? Self.deviceCookieHeader
     }
 
     // MARK: - WBI 密钥（按天缓存）
