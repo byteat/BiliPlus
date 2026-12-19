@@ -4,14 +4,50 @@ struct BiliCredential: Codable, Hashable {
     let sessdata: String
     let biliJCT: String
     let mid: Int
-    let name: String
+    var name: String
+    var dedeUserIDCkMd5: String?
+    var sid: String?
+
+    init(
+        sessdata: String,
+        biliJCT: String,
+        mid: Int,
+        name: String,
+        dedeUserIDCkMd5: String? = nil,
+        sid: String? = nil
+    ) {
+        self.sessdata = sessdata
+        self.biliJCT = biliJCT
+        self.mid = mid
+        self.name = name
+        self.dedeUserIDCkMd5 = dedeUserIDCkMd5
+        self.sid = sid
+    }
 
     var cookie: String {
-        "SESSDATA=\(sessdata); bili_jct=\(biliJCT); DedeUserID=\(mid)"
+        var parts = [
+            "SESSDATA=\(sessdata)",
+            "bili_jct=\(biliJCT)",
+            "DedeUserID=\(mid)",
+        ]
+        if let dedeUserIDCkMd5, !dedeUserIDCkMd5.isEmpty {
+            parts.append("DedeUserID__ckMd5=\(dedeUserIDCkMd5)")
+        }
+        if let sid, !sid.isEmpty {
+            parts.append("sid=\(sid)")
+        }
+        return parts.joined(separator: "; ")
     }
 }
 
-struct AccountProfile: Identifiable, Hashable {
+struct FavoriteFolder: Identifiable, Hashable {
+    let id: Int
+    let title: String
+    let mediaCount: Int
+    let coverURL: String
+}
+
+struct AccountProfile: Identifiable, Hashable, Codable {
     let mid: Int
     let name: String
     let avatar: String

@@ -8,22 +8,87 @@ final class AccountStore {
     var profile: AccountProfile = .guest
     var history: [HistoryEntry] = []
 
+    private let profileKey = "biliplus.profile"
+
     var isSignedIn: Bool { CredentialStore.current != nil }
 
-    /// 演示登录：真实 App 应在此处调用短信/扫码接口并保存返回的 SESSDATA
-    func signIn(name: String = "玻璃观察者", mid: Int = 12345678) {
+    private init() {
+        if let credential = CredentialStore.current {
+            if let data = UserDefaults.standard.data(forKey: profileKey),
+               let cached = try? JSONDecoder().decode(AccountProfile.self, from: data),
+               cached.mid == credential.mid {
+                profile = cached
+            } else {
+                profile = AccountProfile(
+                    mid: credential.mid,
+                    name: credential.name.isEmpty ? "B 站用户" : credential.name,
+                    avatar: "",
+                    level: 0, coins: 0, followers: 0, following: 0
+                )
+            }
+        }
+    }
+
+    /// 扫码登录成功后保存 Cookie，并拉取真实账号资料与历史。
+    func signIn(cookie: String) async -> Bool {
+        var values: [String: String] = [:]
+        for pair in cookie.split(separator: ";") {
+            let trimmed = pair.trimmingCharacters(in: .whitespaces)
+            guard let index = trimmed.firstIndex(of: "=") else { continue }
+            let key = String(trimmed[..<index])
+            let value = String(trimmed[trimmed.index(after: index)...])
+            values[key] = value
+        }
+        guard let sessdata = values["SESSDATA"], !sessdata.isEmpty,
+              let csrf = values["bili_jct"], !csrf.isEmpty,
+              let midString = values["DedeUserID"],
+              let mid = Int(midString)
+        else { return false }
+
         let credential = BiliCredential(
-            sessdata: "demo-sessdata-\(mid)",
-            biliJCT: "demo-bili-jct",
+            sessdata: sessdata,
+            biliJCT: csrf,
             mid: mid,
-            name: name
+            name: "",
+            dedeUserIDCkMd5: values["DedeUserID__ckMd5"],
+            sid: values["sid"]
         )
         CredentialStore.save(credential)
-        profile = AccountProfile(
-            mid: mid, name: name, avatar: "",
-            level: 6, coins: 214, followers: 1280, following: 342
-        )
-        seedHistory()
+        await refreshProfile()
+        await refreshHistory()
+        return true
+    }
+
+    func refreshProfile() async {
+        guard isSignedIn else { return }
+        if let fresh = await BiliService.shared.fetchProfile() {
+            profile = fresh
+            if let data = try? JSONEncoder().encode(fresh) {
+                UserDefaults.standard.set(data, forKey: profileKey)
+            }
+            if var credential = CredentialStore.current, credential.name != fresh.name {
+                credential.name = fresh.name
+                CredentialStore.save(credential)
+            }
+        }
+    }
+
+    func refreshHistory() async {
+        guard isSignedIn else { return }
+        let remote = await BiliService.shared.historyEntries()
+        guard !remote.isEmpty else { return }
+        let remoteIDs = Set(remote.map(\.id))
+        let localOnly = history.filter { !remoteIDs.contains($0.id) }
+        history = remote + localOnly
+    }
+
+    /// App 启动 / 进入我的页时调用
+    func bootstrap() async {
+        guard isSignedIn else { return }
+        if profile.mid == 0 || profile.name.isEmpty || profile.name == "B 站用户" {
+            await refreshProfile()
+        }
+        await refreshHistory()
     }
 
     /// 官网 1068 修复：退出登录或换账号后不再残留上一账号的收藏、动态、推荐
@@ -31,6 +96,7 @@ final class AccountStore {
         CredentialStore.clear()
         profile = .guest
         history.removeAll()
+        UserDefaults.standard.removeObject(forKey: profileKey)
         SearchCache.clear()
     }
 
@@ -42,22 +108,11 @@ final class AccountStore {
                 id: video.id,
                 video: video,
                 watchedAt: Date(),
-                progress: progress,
-                duration: Double(video.duration)
+                progress: min(max(progress, 0), 1),
+                duration: Double(max(video.duration, 1))
             ),
             at: 0
         )
-    }
-
-    private func seedHistory() {
-        let videos = DemoData.videos
-        let calendar = Calendar.current
-        history = [
-            HistoryEntry(id: videos[0].id, video: videos[0], watchedAt: Date(), progress: 0.34, duration: Double(videos[0].duration)),
-            HistoryEntry(id: videos[1].id, video: videos[1], watchedAt: Date(), progress: 0.82, duration: Double(videos[1].duration)),
-            HistoryEntry(id: videos[2].id, video: videos[2], watchedAt: calendar.date(byAdding: .day, value: -1, to: Date())!, progress: 0.12, duration: Double(videos[2].duration)),
-            HistoryEntry(id: videos[4].id, video: videos[4], watchedAt: calendar.date(byAdding: .day, value: -4, to: Date())!, progress: 0.56, duration: Double(videos[4].duration)),
-        ]
     }
 }
 

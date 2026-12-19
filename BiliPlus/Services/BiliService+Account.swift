@@ -1,0 +1,456 @@
+import Foundation
+
+struct QRLoginSession {
+    let url: String
+    let key: String
+}
+
+enum QRLoginResult {
+    case waiting
+    case scanned
+    case succeeded(cookie: String)
+    case expired
+    case failed(String)
+}
+
+struct FavoritePage {
+    let title: String
+    let videos: [Video]
+    let hasMore: Bool
+    let total: Int
+}
+
+// MARK: - 响应模型
+
+private struct QRGenerateData: Decodable {
+    let url: String?
+    let qrcodeKey: String?
+    private enum CodingKeys: String, CodingKey {
+        case url
+        case qrcodeKey = "qrcode_key"
+    }
+}
+
+private struct QRPollData: Decodable {
+    let url: String?
+    let code: Int?
+    let message: String?
+}
+
+private struct NavProfileData: Decodable {
+    struct LevelInfo: Decodable {
+        let currentLevel: Int?
+        private enum CodingKeys: String, CodingKey { case currentLevel = "current_level" }
+    }
+    let isLogin: Bool?
+    let mid: Int?
+    let uname: String?
+    let face: String?
+    let money: Double?
+    let levelInfo: LevelInfo?
+    private enum CodingKeys: String, CodingKey {
+        case isLogin, mid, uname, face, money, levelInfo
+    }
+}
+
+private struct RelationData: Decodable {
+    let follower: Int?
+    let following: Int?
+}
+
+private struct WatchLaterData: Decodable {
+    struct Item: Decodable {
+        struct Owner: Decodable {
+            let mid: Int?
+            let name: String?
+            let face: String?
+        }
+        struct Stat: Decodable {
+            let view: Int?
+            let danmaku: Int?
+        }
+        let bvid: String?
+        let aid: Int?
+        let cid: Int?
+        let title: String?
+        let pic: String?
+        let duration: Int?
+        let progress: Int?
+        let pubdate: Int?
+        let owner: Owner?
+        let stat: Stat?
+    }
+    let list: [Item]?
+}
+
+private struct FavFoldersData: Decodable {
+    struct Item: Decodable {
+        let id: Int?
+        let title: String?
+        let mediaCount: Int?
+        let cover: String?
+        private enum CodingKeys: String, CodingKey {
+            case id, title, cover
+            case mediaCount = "media_count"
+        }
+    }
+    let list: [Item]?
+}
+
+private struct FavResourceData: Decodable {
+    struct Info: Decodable {
+        let title: String?
+        let mediaCount: Int?
+        private enum CodingKeys: String, CodingKey {
+            case title
+            case mediaCount = "media_count"
+        }
+    }
+    struct Media: Decodable {
+        struct Upper: Decodable { let name: String? }
+        struct CountInfo: Decodable {
+            let play: Int?
+            let danmaku: Int?
+        }
+        let id: Int?
+        let bvid: String?
+        let title: String?
+        let cover: String?
+        let duration: Int?
+        let upper: Upper?
+        let cntInfo: CountInfo?
+        private enum CodingKeys: String, CodingKey {
+            case id, bvid, title, cover, duration, upper
+            case cntInfo = "cnt_info"
+        }
+    }
+    let info: Info?
+    let medias: [Media]?
+    let hasMore: Bool?
+    private enum CodingKeys: String, CodingKey {
+        case info, medias
+        case hasMore = "has_more"
+    }
+}
+
+private struct HistoryData: Decodable {
+    struct Item: Decodable {
+        let title: String?
+        let cover: String?
+        let bvid: String?
+        let aid: Int?
+        let cid: Int?
+        let progress: Int?
+        let duration: Int?
+        let viewAt: Int?
+        let authorName: String?
+        let authorMid: Int?
+        let authorFace: String?
+        private enum CodingKeys: String, CodingKey {
+            case title, cover, bvid, aid, cid, progress, duration
+            case viewAt = "view_at"
+            case authorName = "author_name"
+            case authorMid = "author_mid"
+            case authorFace = "author_face"
+        }
+    }
+    let list: [Item]?
+}
+
+// MARK: - 扫码登录
+
+extension BiliService {
+    func qrLoginGenerate() async -> QRLoginSession? {
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/passport-login/web/qrcode/generate",
+                query: ["source": "main-fe-header"],
+                host: "https://passport.bilibili.com",
+                bootstrapDevice: false,
+                as: QRGenerateData.self
+            )
+            guard envelope.code == 0,
+                  let data = envelope.data,
+                  let url = data.url,
+                  let key = data.qrcodeKey,
+                  !key.isEmpty
+            else { return nil }
+            return QRLoginSession(url: url, key: key)
+        } catch {
+            return nil
+        }
+    }
+
+    func qrLoginPoll(key: String) async -> QRLoginResult {
+        do {
+            let (envelope, http) = try await APIClient.shared.envelopeWithResponse(
+                "/x/passport-login/web/qrcode/poll",
+                query: ["qrcode_key": key, "source": "main-fe-header"],
+                host: "https://passport.bilibili.com",
+                bootstrapDevice: false,
+                as: QRPollData.self
+            )
+            guard envelope.code == 0, let data = envelope.data else {
+                return .failed(envelope.message ?? "登录状态查询失败")
+            }
+            switch data.code ?? -1 {
+            case 0:
+                let cookie = Self.extractLoginCookie(response: http, redirectURL: data.url)
+                return cookie.isEmpty ? .failed("登录成功但未获取到凭证") : .succeeded(cookie: cookie)
+            case 86101:
+                return .waiting
+            case 86090:
+                return .scanned
+            case 86038:
+                return .expired
+            default:
+                return .failed(data.message ?? "登录失败")
+            }
+        } catch {
+            return .failed("网络错误，请稍后重试")
+        }
+    }
+
+    private static func extractLoginCookie(response: HTTPURLResponse, redirectURL: String?) -> String {
+        let wanted: [String] = ["SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid"]
+        var values: [String: String] = [:]
+
+        var fields: [String: String] = [:]
+        for (key, value) in response.allHeaderFields {
+            if let key = key as? String, let value = value as? String {
+                fields[key] = value
+            }
+        }
+        let url = response.url ?? URL(string: "https://passport.bilibili.com")!
+        for cookie in HTTPCookie.cookies(withResponseHeaderFields: fields, for: url) {
+            if wanted.contains(cookie.name) {
+                values[cookie.name] = cookie.value
+            }
+        }
+
+        if values["SESSDATA"] == nil,
+           let redirectURL,
+           let components = URLComponents(string: redirectURL),
+           let items = components.queryItems {
+            for item in items where wanted.contains(item.name) {
+                values[item.name] = item.value ?? ""
+            }
+        }
+
+        return wanted.compactMap { name in
+            guard let value = values[name], !value.isEmpty else { return nil }
+            return "\(name)=\(value)"
+        }.joined(separator: "; ")
+    }
+}
+
+// MARK: - 账号资料 / 历史 / 稍后再看 / 收藏
+
+extension BiliService {
+    func fetchProfile() async -> AccountProfile? {
+        guard let credential = CredentialStore.current else { return nil }
+        var mid = credential.mid
+        var name = credential.name
+        var avatar = ""
+        var level = 0
+        var coins = 0
+
+        do {
+            let nav = try await APIClient.shared.envelope(
+                "/x/web-interface/nav",
+                as: NavProfileData.self
+            )
+            if let data = nav.data {
+                if let id = data.mid, id > 0 { mid = id }
+                if let uname = data.uname, !uname.isEmpty { name = uname }
+                avatar = data.face ?? ""
+                level = data.levelInfo?.currentLevel ?? 0
+                coins = Int(data.money ?? 0)
+            }
+        } catch {
+            // 保留凭证里的基础信息
+        }
+
+        var followers = 0
+        var following = 0
+        if mid > 0 {
+            do {
+                let relation = try await APIClient.shared.envelope(
+                    "/x/relation/stat",
+                    query: ["vmid": "\(mid)"],
+                    as: RelationData.self
+                )
+                followers = relation.data?.follower ?? 0
+                following = relation.data?.following ?? 0
+            } catch {
+                // ignore
+            }
+        }
+
+        if name.isEmpty { name = "B 站用户" }
+        return AccountProfile(
+            mid: mid,
+            name: name,
+            avatar: avatar,
+            level: level,
+            coins: coins,
+            followers: followers,
+            following: following
+        )
+    }
+
+    func watchLaterVideos() async -> [Video] {
+        guard CredentialStore.current != nil else { return [] }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/v2/history/toview/web",
+                as: WatchLaterData.self
+            )
+            guard envelope.code == 0, let list = envelope.data?.list else { return [] }
+            return list.compactMap { item in
+                guard let bvid = item.bvid, !bvid.isEmpty else { return nil }
+                return Video(
+                    bvid: bvid,
+                    aid: item.aid ?? 0,
+                    cid: item.cid ?? 0,
+                    title: (item.title ?? "未命名视频").strippingBiliHTML,
+                    coverURL: item.pic ?? "",
+                    duration: item.duration ?? 0,
+                    publishedAt: item.pubdate.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+                    uploader: Uploader(
+                        id: item.owner?.mid ?? 0,
+                        name: item.owner?.name ?? "",
+                        face: item.owner?.face ?? ""
+                    ),
+                    stats: VideoStats(
+                        view: item.stat?.view ?? 0,
+                        danmaku: item.stat?.danmaku ?? 0
+                    )
+                )
+            }
+        } catch {
+            return []
+        }
+    }
+
+    func favoriteFolders(mid: Int) async -> [FavoriteFolder] {
+        guard mid > 0, CredentialStore.current != nil else { return [] }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/v3/fav/folder/created/list-all",
+                query: ["up_mid": "\(mid)"],
+                as: FavFoldersData.self
+            )
+            guard envelope.code == 0, let list = envelope.data?.list else { return [] }
+            return list.compactMap { item in
+                guard let id = item.id else { return nil }
+                return FavoriteFolder(
+                    id: id,
+                    title: item.title ?? "收藏夹",
+                    mediaCount: item.mediaCount ?? 0,
+                    coverURL: item.cover ?? ""
+                )
+            }
+        } catch {
+            return []
+        }
+    }
+
+    func favoriteVideos(mediaID: Int, page: Int = 1) async -> FavoritePage {
+        guard CredentialStore.current != nil else {
+            return FavoritePage(title: "收藏夹", videos: [], hasMore: false, total: 0)
+        }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/v3/fav/resource/list",
+                query: [
+                    "media_id": "\(mediaID)",
+                    "pn": "\(max(1, page))",
+                    "ps": "20",
+                    "platform": "web",
+                    "order": "mtime",
+                    "type": "0",
+                    "tid": "0",
+                    "keyword": "",
+                ],
+                as: FavResourceData.self
+            )
+            guard envelope.code == 0, let data = envelope.data else {
+                return FavoritePage(title: "收藏夹", videos: [], hasMore: false, total: 0)
+            }
+            let videos = (data.medias ?? []).compactMap { media -> Video? in
+                guard let bvid = media.bvid, !bvid.isEmpty else { return nil }
+                return Video(
+                    bvid: bvid,
+                    aid: media.id ?? 0,
+                    title: (media.title ?? "已失效视频").strippingBiliHTML,
+                    coverURL: media.cover ?? "",
+                    duration: media.duration ?? 0,
+                    uploader: Uploader(name: media.upper?.name ?? ""),
+                    stats: VideoStats(
+                        view: media.cntInfo?.play ?? 0,
+                        danmaku: media.cntInfo?.danmaku ?? 0
+                    )
+                )
+            }
+            return FavoritePage(
+                title: data.info?.title ?? "收藏夹",
+                videos: videos,
+                hasMore: data.hasMore ?? false,
+                total: data.info?.mediaCount ?? videos.count
+            )
+        } catch {
+            return FavoritePage(title: "收藏夹", videos: [], hasMore: false, total: 0)
+        }
+    }
+
+    func historyEntries() async -> [HistoryEntry] {
+        guard CredentialStore.current != nil else { return [] }
+        let query = ["type": "archive", "ps": "20", "max": "0", "view_at": "0"]
+
+        var data: HistoryData?
+        if let envelope = try? await APIClient.shared.envelope(
+            "/x/web-interface/history/cursor",
+            query: query,
+            signed: true,
+            as: HistoryData.self
+        ), envelope.code == 0 {
+            data = envelope.data
+        }
+        if data == nil,
+           let envelope = try? await APIClient.shared.envelope(
+            "/x/web-interface/history/cursor",
+            query: query,
+            as: HistoryData.self
+           ), envelope.code == 0 {
+            data = envelope.data
+        }
+        guard let list = data?.list else { return [] }
+
+        return list.compactMap { item in
+            guard let bvid = item.bvid, !bvid.isEmpty else { return nil }
+            let duration = max(item.duration ?? 0, 1)
+            let progress = max(0, min(item.progress ?? 0, duration))
+            let video = Video(
+                bvid: bvid,
+                aid: item.aid ?? 0,
+                cid: item.cid ?? 0,
+                title: (item.title ?? "未命名视频").strippingBiliHTML,
+                coverURL: item.cover ?? "",
+                duration: duration,
+                uploader: Uploader(
+                    id: item.authorMid ?? 0,
+                    name: item.authorName ?? "",
+                    face: item.authorFace ?? ""
+                )
+            )
+            return HistoryEntry(
+                id: bvid,
+                video: video,
+                watchedAt: Date(timeIntervalSince1970: TimeInterval(item.viewAt ?? 0)),
+                progress: Double(progress) / Double(duration),
+                duration: Double(duration)
+            )
+        }
+    }
+}

@@ -1,12 +1,42 @@
 import SwiftUI
 
-/// 搜索结果的排序方式（右上角筛选按钮）。
+/// 搜索排序（对应 B 站 order 参数）。
 private enum SearchSort: String, CaseIterable, Identifiable {
-    case relevance = "综合"
-    case views = "播放量"
-    case danmaku = "弹幕数"
+    case relevance = "totalrank"
+    case newest = "pubdate"
+    case views = "click"
+    case danmaku = "dm"
+    case favorites = "stow"
 
     var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .relevance: return "综合排序"
+        case .newest: return "最新发布"
+        case .views: return "最多播放"
+        case .danmaku: return "最多弹幕"
+        case .favorites: return "最多收藏"
+        }
+    }
+}
+
+private enum SearchDuration: String, CaseIterable, Identifiable {
+    case all = "0"
+    case short = "1"
+    case medium = "2"
+    case long = "3"
+    case extraLong = "4"
+
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .all: return "全部时长"
+        case .short: return "10 分钟以下"
+        case .medium: return "10–30 分钟"
+        case .long: return "30–60 分钟"
+        case .extraLong: return "60 分钟以上"
+        }
+    }
 }
 
 struct SearchView: View {
@@ -16,6 +46,8 @@ struct SearchView: View {
     @State private var hasSearched = false
     @State private var editingHistory = false
     @State private var sort: SearchSort = .relevance
+    @State private var durationFilter: SearchDuration = .all
+    @State private var isSearching = false
 
     private var history: [String] {
         SettingsStore.shared.searchHistory
@@ -30,16 +62,7 @@ struct SearchView: View {
         }
     }
 
-    private var sortedResults: [Video] {
-        switch sort {
-        case .relevance:
-            return results
-        case .views:
-            return results.sorted { $0.stats.view > $1.stats.view }
-        case .danmaku:
-            return results.sorted { $0.stats.danmaku > $1.stats.danmaku }
-        }
-    }
+    private var sortedResults: [Video] { results }
 
     var body: some View {
         ScrollView {
@@ -62,6 +85,15 @@ struct SearchView: View {
             .padding(.horizontal, 14)
             .padding(.top, 8)
             .padding(.bottom, 12)
+        }
+        .onChange(of: sort) { _, _ in
+            if hasSearched { performSearch(remember: false) }
+        }
+        .onChange(of: durationFilter) { _, _ in
+            if hasSearched { performSearch(remember: false) }
+        }
+        .onChange(of: kind) { _, _ in
+            if hasSearched { performSearch(remember: false) }
         }
         .background(WallpaperBackground())
         .navigationTitle("搜索")
@@ -110,17 +142,24 @@ struct SearchView: View {
 
     private var filterMenu: some View {
         Menu {
-            Picker("结果排序", selection: $sort) {
+            Picker("排序", selection: $sort) {
                 ForEach(SearchSort.allCases) { option in
-                    Text(option.rawValue).tag(option)
+                    Text(option.label).tag(option)
+                }
+            }
+            Picker("时长", selection: $durationFilter) {
+                ForEach(SearchDuration.allCases) { option in
+                    Text(option.label).tag(option)
                 }
             }
         } label: {
             Image(systemName: "line.3.horizontal.decrease.circle")
                 .font(.system(size: 18, weight: .semibold))
-                .frame(width: 34, height: 34)
+                .frame(width: 36, height: 36)
+                .contentShape(Circle())
         }
         .appGlass(.circle)
+        .accessibilityLabel("筛选")
     }
 
     // MARK: - 历史与结果
@@ -190,13 +229,22 @@ struct SearchView: View {
 
     private var resultsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: "搜索结果 · \(sortedResults.count)")
+            HStack {
+                SectionHeader(title: "搜索结果 · \(sortedResults.count)")
+                if isSearching {
+                    ProgressView().controlSize(.small)
+                }
+            }
 
-            if sortedResults.isEmpty {
+            if isSearching && sortedResults.isEmpty {
+                ProgressView("正在搜索…")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 50)
+            } else if sortedResults.isEmpty {
                 EmptyStateView(
                     symbol: "magnifyingglass",
                     title: "没有找到相关内容",
-                    message: "换个关键词或搜索分类再试试"
+                    message: "换个关键词或筛选条件再试试"
                 )
                 .padding(.top, 40)
             } else {
@@ -213,16 +261,25 @@ struct SearchView: View {
     // MARK: - 数据
 
     @MainActor
-    private func performSearch() {
+    private func performSearch(remember: Bool = true) {
         let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         keyword = trimmed
-        SettingsStore.shared.addSearch(trimmed)
+        if remember { SettingsStore.shared.addSearch(trimmed) }
         hasSearched = true
-        sort = .relevance
+        isSearching = true
+        let order = sort.rawValue
+        let duration = durationFilter.rawValue
+        let currentKind = kind
         Task {
-            let found = await BiliService.shared.search(keyword: trimmed, kind: kind)
+            let found = await BiliService.shared.search(
+                keyword: trimmed,
+                kind: currentKind,
+                order: order,
+                duration: duration
+            )
             results = found
+            isSearching = false
         }
     }
 }

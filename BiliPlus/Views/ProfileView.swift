@@ -69,6 +69,9 @@ struct ProfileView: View {
         .fullScreenCover(isPresented: $showLogin) {
             LoginView()
         }
+        .task {
+            await AccountStore.shared.bootstrap()
+        }
     }
 
     private var profileCard: some View {
@@ -190,6 +193,12 @@ struct HistoryView: View {
                     withAnimation { editing.toggle() }
                 }
             }
+        }
+        .task {
+            await AccountStore.shared.bootstrap()
+        }
+        .refreshable {
+            await AccountStore.shared.refreshHistory()
         }
     }
 

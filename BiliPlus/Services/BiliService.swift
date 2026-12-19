@@ -41,22 +41,49 @@ final class BiliService {
         return videos.shuffled()
     }
 
-    func search(keyword: String, kind: SearchKind) async -> [Video] {
+    func search(
+        keyword: String,
+        kind: SearchKind,
+        order: String = "totalrank",
+        duration: String = "0",
+        page: Int = 1
+    ) async -> [Video] {
         guard !keyword.isEmpty else { return [] }
+        let searchType: String
+        switch kind {
+        case .video: searchType = "video"
+        case .bangumi: searchType = "media_bangumi"
+        case .movie: searchType = "media_ft"
+        case .user: searchType = "bili_user"
+        case .live: searchType = "live"
+        case .article: searchType = "article"
+        }
         do {
             let envelope = try await APIClient.shared.envelope(
-                "/x/web-interface/search/type",
-                query: ["search_type": "video", "keyword": keyword, "page": "1"],
+                "/x/web-interface/wbi/search/type",
+                query: [
+                    "search_type": searchType,
+                    "keyword": keyword,
+                    "page": "\(max(1, page))",
+                    "page_size": "20",
+                    "order": order,
+                    "duration": duration,
+                    "platform": "pc",
+                    "web_location": "1430654",
+                ],
                 signed: true,
                 as: SearchResultEnvelope.self
             )
-            guard envelope.code == 0, let results = envelope.data?.result, !results.isEmpty else {
-                return DemoData.videos.filter { $0.title.localizedCaseInsensitiveContains(keyword) }
+            if envelope.code == 0, let results = envelope.data?.result, !results.isEmpty {
+                return results.map { $0.asVideo }
             }
-            return results.map { $0.asVideo }
         } catch {
+            // fall through to fallback
+        }
+        if kind == .video || kind == .bangumi || kind == .movie {
             return DemoData.videos.filter { $0.title.localizedCaseInsensitiveContains(keyword) }
         }
+        return []
     }
 
     func video(bvid: String) async -> Video? {

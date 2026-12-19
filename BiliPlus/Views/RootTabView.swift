@@ -134,9 +134,11 @@ struct RootTabView: View {
         case .history:
             HistoryView()
         case .watchLater:
-            CollectionView(title: "稍后再看", videos: Array(DemoData.videos[3...7]))
+            WatchLaterView()
         case .favorites:
-            CollectionView(title: "我的收藏", videos: Array(DemoData.videos[1...5]))
+            FavoritesView()
+        case .favoriteFolder(let id, let title):
+            FavoriteVideosView(mediaID: id, title: title)
         }
     }
 }

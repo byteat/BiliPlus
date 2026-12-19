@@ -101,6 +101,11 @@ struct PlayerView: View {
         }
         .onDisappear {
             PlayerStore.shared.saveProgress()
+            let duration = max(PlayerStore.shared.duration, 1)
+            AccountStore.shared.record(
+                video,
+                progress: PlayerStore.shared.position / duration
+            )
             teardownPlayer()
         }
         .onChange(of: PlayerStore.shared.isPlaying) { _, playing in

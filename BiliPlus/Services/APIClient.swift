@@ -131,14 +131,13 @@ final class APIClient {
         return headers
     }
 
-    func envelope<T: Decodable>(
+    private func makeRequest(
         _ path: String,
-        query: [String: String] = [:],
-        host: String = "https://api.bilibili.com",
-        signed: Bool = false,
-        bootstrapDevice: Bool = true,
-        as type: T.Type
-    ) async throws -> APIEnvelope<T> {
+        query: [String: String],
+        host: String,
+        signed: Bool,
+        bootstrapDevice: Bool
+    ) async throws -> URLRequest {
         var finalQuery = query
         if signed {
             let key = try await mixinKey()
@@ -166,13 +165,50 @@ final class APIClient {
         } else if let loginCookie = CredentialStore.current?.cookie {
             request.setValue(loginCookie, forHTTPHeaderField: "Cookie")
         }
+        return request
+    }
 
+    func envelope<T: Decodable>(
+        _ path: String,
+        query: [String: String] = [:],
+        host: String = "https://api.bilibili.com",
+        signed: Bool = false,
+        bootstrapDevice: Bool = true,
+        as type: T.Type
+    ) async throws -> APIEnvelope<T> {
+        let (envelope, _) = try await envelopeWithResponse(
+            path,
+            query: query,
+            host: host,
+            signed: signed,
+            bootstrapDevice: bootstrapDevice,
+            as: type
+        )
+        return envelope
+    }
+
+    func envelopeWithResponse<T: Decodable>(
+        _ path: String,
+        query: [String: String] = [:],
+        host: String = "https://api.bilibili.com",
+        signed: Bool = false,
+        bootstrapDevice: Bool = true,
+        as type: T.Type
+    ) async throws -> (APIEnvelope<T>, HTTPURLResponse) {
+        let request = try await makeRequest(
+            path,
+            query: query,
+            host: host,
+            signed: signed,
+            bootstrapDevice: bootstrapDevice
+        )
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
         }
         do {
-            return try decoder.decode(APIEnvelope<T>.self, from: data)
+            let decoded = try decoder.decode(APIEnvelope<T>.self, from: data)
+            return (decoded, http)
         } catch {
             throw APIError.decoding(error.localizedDescription)
         }
