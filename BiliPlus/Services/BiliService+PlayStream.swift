@@ -66,7 +66,6 @@ private struct WbiPlayURLData: Decodable {
         struct Video: Decodable {
             let id: Int?
             let baseUrl: String?
-            let baseUrlSnake: String?
             let backupUrl: [String]?
             let bandwidth: Int?
             let codecs: String?
@@ -74,7 +73,6 @@ private struct WbiPlayURLData: Decodable {
             let width: Int?
             let height: Int?
             let frameRate: Int?
-            let frameRateSnake: Int?
 
             private enum CodingKeys: String, CodingKey {
                 case id, bandwidth, codecs, codecid, width, height
@@ -104,7 +102,6 @@ private struct WbiPlayURLData: Decodable {
         struct Audio: Decodable {
             let id: Int?
             let baseUrl: String?
-            let baseUrlSnake: String?
             let bandwidth: Int?
             let codecs: String?
 
