@@ -1,0 +1,7 @@
+research/
+downloads/
+dsh-pa/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+.DS_Store

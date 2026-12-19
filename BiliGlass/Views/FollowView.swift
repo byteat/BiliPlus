@@ -1,0 +1,215 @@
+import SwiftUI
+
+struct FollowView: View {
+    @State private var kind: DynamicItem.Kind = .comprehensive
+    @State private var items: [DynamicItem] = []
+    @State private var followedAuthors: Set<String> = []
+    @State private var likedIDs: Set<String> = []
+    @State private var followConfirmation: (author: String, willFollow: Bool)?
+
+    private var confirmBinding: Binding<Bool> {
+        let pending = $followConfirmation
+        return Binding(
+            get: { pending.wrappedValue != nil },
+            set: { presented in
+                if !presented { pending.wrappedValue = nil }
+            }
+        )
+    }
+
+    /// 「综合」显示全部动态，其余按对应类型筛选。
+    private var visibleItems: [DynamicItem] {
+        kind == .comprehensive ? items : items.filter { $0.kind == kind }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                SegmentedPills(
+                    items: DynamicItem.Kind.allCases,
+                    label: { $0.rawValue },
+                    selection: $kind
+                )
+
+                if visibleItems.isEmpty {
+                    EmptyStateView(
+                        symbol: "flower",
+                        title: "这里还没有动态",
+                        message: "关注喜欢的 UP 主后，最新动态会出现在这里"
+                    )
+                } else {
+                    LazyVStack(spacing: 14) {
+                        ForEach(visibleItems) { item in
+                            dynamicCard(item)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+        .background(WallpaperBackground())
+        .navigationTitle("关注")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        // 官网 1072：关注 / 取消关注必须先二次确认
+        .confirmationDialog(
+            followConfirmation?.willFollow == true ? "关注这个 UP 主？" : "取消关注这个 UP 主？",
+            isPresented: confirmBinding,
+            titleVisibility: .visible
+        ) {
+            if followConfirmation?.willFollow == true {
+                Button("关注") { applyFollowDecision() }
+            } else {
+                Button("取消关注", role: .destructive) { applyFollowDecision() }
+            }
+            Button("再想想", role: .cancel) { followConfirmation = nil }
+        } message: {
+            Text(followConfirmation?.willFollow == true
+                 ? "关注后可以在动态页看到 TA 的最新投稿。"
+                 : "取消关注后将不再收到 TA 的动态更新。")
+        }
+    }
+
+    // MARK: - 动态卡片
+
+    private func dynamicCard(_ item: DynamicItem) -> some View {
+        let following = followedAuthors.contains(item.author)
+        let liked = likedIDs.contains(item.id)
+
+        return GlassCard(cornerRadius: 18) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    AsyncAvatar(url: item.avatar, size: 40)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(item.author)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Text(item.timeText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Button {
+                        followConfirmation = (author: item.author, willFollow: !following)
+                    } label: {
+                        Text(following ? "已关注" : "+ 关注")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(following ? .secondary : .primary)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.plain)
+                    .appGlass(.capsule)
+                }
+
+                Text(item.text)
+                    .font(.body)
+                    .lineLimit(4)
+
+                threeImageGrid(item)
+
+                if let video = item.video {
+                    NavigationLink(value: Route.video(video)) {
+                        HStack(spacing: 10) {
+                            CoverImage(url: video.coverURL, cornerRadius: 8)
+                                .frame(width: 86, height: 56)
+                                .clipped()
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(video.title)
+                                    .font(.caption.weight(.medium))
+                                    .lineLimit(2)
+                                Text(video.uploader.name)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "chevron.right")
+                                .font(.caption)
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(8)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Divider().opacity(0.4)
+
+                HStack(spacing: 0) {
+                    actionButton(
+                        system: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
+                        count: item.likes + (liked ? 1 : 0),
+                        active: liked
+                    ) {
+                        if liked {
+                            likedIDs.remove(item.id)
+                        } else {
+                            likedIDs.insert(item.id)
+                        }
+                    }
+                    actionButton(system: "bubble.left", count: item.comments, active: false) {}
+                    actionButton(system: "square.and.arrow.up", count: item.shares, active: false) {}
+                }
+            }
+            .padding(14)
+        }
+    }
+
+    /// 三图网格占位：没有图片地址时用渐变占位块补齐三格。
+    private func threeImageGrid(_ item: DynamicItem) -> some View {
+        HStack(spacing: 6) {
+            ForEach(0..<3, id: \.self) { index in
+                CoverImage(
+                    url: index < item.imageURLs.count ? item.imageURLs[index] : "",
+                    cornerRadius: 8
+                )
+                .frame(maxWidth: .infinity)
+                .aspectRatio(1, contentMode: .fill)
+                .clipped()
+            }
+        }
+    }
+
+    private func actionButton(
+        system: String,
+        count: Int,
+        active: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: system)
+                    .font(.system(size: 15, weight: .medium))
+                Text(compactNumber(count))
+                    .font(.caption)
+            }
+            .foregroundStyle(active ? SettingsStore.shared.accent.color : .secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - 数据
+
+    @MainActor
+    private func load() async {
+        let loaded = await BiliService.shared.dynamics()
+        items = loaded
+        followedAuthors = Set(loaded.filter { $0.followed }.map { $0.author })
+    }
+
+    @MainActor
+    private func applyFollowDecision() {
+        guard let pending = followConfirmation else { return }
+        if pending.willFollow {
+            followedAuthors.insert(pending.author)
+        } else {
+            followedAuthors.remove(pending.author)
+        }
+        followConfirmation = nil
+    }
+}

@@ -1,0 +1,139 @@
+import SwiftUI
+import UIKit
+
+/// 弹幕层：TimelineView 驱动从右向左飘动，点击弹出操作小面板（官网 1065）
+struct DanmakuOverlay: View {
+    private struct DanmakuLine: Identifiable, Hashable {
+        let id = UUID()
+        let text: String
+        let sender: String
+        let lane: Int
+        let phase: Double
+        let speed: Double
+    }
+
+    @State private var selected: DanmakuLine?
+    @State private var liked: Set<UUID> = []
+    @State private var blockedSenders: Set<String> = []
+    @State private var hidden: Set<UUID> = []
+    @State private var reported: Set<UUID> = []
+
+    private let lines: [DanmakuLine] = DemoData.danmakuTexts.enumerated().map { index, text in
+        DanmakuLine(
+            text: text,
+            sender: "观众\(index + 1)",
+            lane: index % 5,
+            phase: Double(index) * 0.23,
+            speed: 60 + Double(index % 4) * 10
+        )
+    }
+
+    private var isVisible: Bool {
+        SettingsStore.shared.danmakuEnabled && PlayerStore.shared.showDanmaku
+    }
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            if isVisible {
+                TimelineView(.animation) { timeline in
+                    GeometryReader { geo in
+                        ForEach(lines) { line in
+                            if !hidden.contains(line.id), !blockedSenders.contains(line.sender) {
+                                danmakuText(
+                                    line,
+                                    in: geo.size,
+                                    at: timeline.date.timeIntervalSinceReferenceDate
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if let selected {
+                actionPanel(for: selected)
+            }
+        }
+        .animation(.snappy, value: selected?.id)
+    }
+
+    @ViewBuilder
+    private func danmakuText(_ line: DanmakuLine, in size: CGSize, at time: Double) -> some View {
+        let estimatedWidth: CGFloat = max(80, CGFloat(line.text.count * 16))
+        let travel = size.width + estimatedWidth
+        let progress = ((time * line.speed / Double(travel)) + line.phase)
+            .truncatingRemainder(dividingBy: 1)
+        let x = size.width - progress * travel
+
+        Text(line.text)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.85), radius: 2, y: 1)
+            .offset(x: x, y: 8 + CGFloat(line.lane) * 28)
+            .onTapGesture {
+                if SettingsStore.shared.danmakuTapEnabled {
+                    selected = line
+                }
+            }
+    }
+
+    @ViewBuilder
+    private func actionPanel(for line: DanmakuLine) -> some View {
+        GlassCard(cornerRadius: 18) {
+            VStack(spacing: 8) {
+                Text(reported.contains(line.id) ? "\(line.text)（已举报）" : line.text)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+
+                HStack(spacing: 6) {
+                    panelButton("点赞", systemImage: liked.contains(line.id)
+                                ? "hand.thumbsup.fill" : "hand.thumbsup") {
+                        liked.insert(line.id)
+                        selected = nil
+                    }
+                    panelButton("复制", systemImage: "doc.on.doc") {
+                        UIPasteboard.general.string = line.text
+                        selected = nil
+                    }
+                    panelButton("屏蔽", systemImage: "hand.raised") {
+                        blockedSenders.insert(line.sender)
+                        selected = nil
+                    }
+                    panelButton("举报", systemImage: "flag") {
+                        reported.insert(line.id)
+                        selected = nil
+                    }
+                    panelButton("撤回", systemImage: "arrow.uturn.backward") {
+                        hidden.insert(line.id)
+                        selected = nil
+                    }
+                }
+
+                Button("关闭") { selected = nil }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(10)
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private func panelButton(_ title: String, systemImage: String,
+                             action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 16))
+                Text(title)
+                    .font(.caption2)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .appGlass(.capsule)
+    }
+}

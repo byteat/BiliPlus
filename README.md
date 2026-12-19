@@ -1,0 +1,68 @@
+# BiliGlass — 液态玻璃风格的原生 iOS 客户端（独立实现）
+
+一个用 **SwiftUI + iOS 26 Liquid Glass** 从零实现的学习项目。功能设计参考了 MiniBili 官网公开的信息（功能清单、更新日志、截图），**不是 MiniBili 的源码，也不与其作者或哔哩哔哩官方有关**。
+
+## 能做什么
+
+- 首页推荐 / 热门 / 直播 / 影视，双列或单列玻璃视频卡片，系统壁纸背景
+- 底部标签可在「设置 › 布局与导航」中开关，导航栏宽度随开启的标签数量自适应（至少保留一个）
+- 动态（综合 / 视频 / 追番）、分区浏览、UP 主空间
+- 搜索：类型胶囊、筛选、搜索历史（可编辑删除）、空结果仍保留类型栏
+- 视频详情：播放器 + 弹幕浮层、详情/评论分段、点赞投币收藏分享、分 P 列表
+- 评论：热/新排序、楼中楼、**超过 8 行自动折叠**、写评论
+- 我的：登录（短信/扫码界面）、历史记录按今天/昨天/更早分组并显示进度、稍后再看、收藏、下载
+- 设置：主题色、玻璃样式（标准/清澈/染色/无）、浅色与深色分别设壁纸、卡片样式、语言、隐身模式、播放行为、空降助手片段类型、自定义 CDN、搜索历史等，**改设置即时预览**
+- 悬浮 Mini 播放器 / 经典播放器（控制栏显示视频标题）、长按倍速、双指画面比例、滑动调音量
+- 已下载视频边播边存进度；再次打开或从画中画恢复时接着上次进度播放，不从开头重播
+- 网络不可用时自动回退到本地演示数据，界面始终可交互
+
+详细核查与实现映射见 [RESEARCH.md](RESEARCH.md)。
+
+## 编译要求
+
+- **macOS + Xcode 26**（iOS 26 SDK，Liquid Glass API 需要）
+- **iOS 26.0+** 真机或模拟器；无需 CocoaPods / SPM 第三方依赖
+
+## 编译步骤
+
+1. 用 Xcode 打开 `BiliGlass.xcodeproj`。
+2. 选择目标 `BiliGlass`，选一台 iOS 26 模拟器先跑通（模拟器不需要签名）。
+3. 真机：在 Target → Signing & Capabilities 选择自己的 Apple ID / Team，改 Bundle ID（`com.example.biliglass`）。
+4. `⌘R` 运行。
+
+> 当前环境（iOS 上的 DSH）没有 Swift 编译器，源码已经按 iOS 26 SDK 编写但**未在此处编译**。若有编译错误，把错误贴回来即可逐条修。
+
+新增/删除 Swift 文件后，重新生成工程文件：
+
+```bash
+node scripts/generate_xcodeproj.js
+```
+
+## 目录结构
+
+```
+BiliGlass/
+├── BiliGlassApp.swift              # @main、音频会话（听视频/画中画）
+├── Models/                         # Video / Comment / User / Download
+├── Services/                       # 网络、钥匙串、设置、账号、播放器、下载、演示数据
+├── Navigation/Route.swift          # 导航路由
+├── Views/                          # 全部界面（含 Liquid Glass 封装）
+└── Assets.xcassets/                # App 图标与主题色
+scripts/generate_xcodeproj.js       # pbxproj 生成器
+templates/ios-build.yml             # GitHub Actions 打包模板（见下）
+```
+
+## 网络与数据
+
+- 公开接口：`api.bilibili.com/x/web-interface/popular`、`search/type`、`view`、`x/v2/reply`。
+- 请求头带 UA / Referer；若已在 App 内登录，会从 Keychain 读取 SESSDATA 作为 Cookie。
+- **不上传任何数据到自有服务器**；动态等需要登录/WBI 签名的接口在演示版直接返回本地样例。
+- 演示登录只在本地生成凭证并写入 Keychain，不向 B 站发请求。
+
+## GitHub Actions 打包
+
+`templates/ios-build.yml` 是一个可复制的模板：使用 `macos-latest`，`xcodebuild -sdk iphonesimulator` 做免签名编译验证；若要做 TestFlight 包，需把签名证书、Provisioning Profile、App Store Connect API 密钥放进 Secrets，并按模板注释启用签名步骤。公开仓库可用免费 macOS runner，私有仓库按分钟计费。
+
+## 免责声明
+
+仅供学习与个人使用。与哔哩哔哩官方、MiniBili 及其作者无关；未使用其商标、图标、源码或私有接口。第三方客户端的账号风险请自行评估。

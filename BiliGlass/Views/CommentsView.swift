@@ -1,0 +1,237 @@
+import SwiftUI
+
+/// 评论区：热/新排序、长文折叠、楼中楼、本地追加评论（官网 1072）
+struct CommentsView: View {
+    let aid: Int
+
+    @State private var sort: CommentSort = .hot
+    @State private var comments: [Comment] = []
+    @State private var localComments: [Comment] = []
+    @State private var expandedText: Set<Int64> = []
+    @State private var expandedReplies: Set<Int64> = []
+    @State private var liked: Set<Int64> = []
+    @State private var replyTo: Comment?
+    @State private var draft = ""
+
+    private var allComments: [Comment] { localComments + comments }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("评论 \(allComments.count)")
+                    .font(.headline)
+                Spacer()
+                SegmentedPills(items: CommentSort.allCases, label: { $0.label }, selection: $sort)
+            }
+
+            if allComments.isEmpty {
+                EmptyStateView(
+                    symbol: "bubble.left.and.bubble.right",
+                    title: "还没有评论",
+                    message: "来抢第一条沙发吧～"
+                )
+            } else {
+                ForEach(allComments) { comment in
+                    commentCard(comment)
+                }
+            }
+
+            composer
+        }
+        .task(id: sort) {
+            await load()
+        }
+    }
+
+    @MainActor
+    private func load() async {
+        comments = await BiliService.shared.comments(aid: aid, sort: sort)
+    }
+
+    // MARK: 评论卡片
+
+    @ViewBuilder
+    private func commentCard(_ comment: Comment) -> some View {
+        let isLong = comment.content.count > 120 || comment.content.filter { $0 == "\n" }.count >= 2
+        let isExpanded = expandedText.contains(comment.id)
+        let isLiked = liked.contains(comment.id)
+
+        GlassCard(cornerRadius: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    AsyncAvatar(url: comment.avatar, size: 34)
+                    HStack(spacing: 6) {
+                        Text(comment.author)
+                            .font(.subheadline.weight(.semibold))
+                        PillLabel("LV\(comment.level)", symbol: "diamond.fill")
+                        if comment.isUploader {
+                            PillLabel("UP", symbol: "crown.fill")
+                        }
+                        if comment.isPinned {
+                            PillLabel("置顶", symbol: "pin.fill")
+                        }
+                    }
+                    Spacer()
+                }
+
+                Text(comment.content)
+                    .font(.footnote)
+                    .lineLimit(isExpanded ? nil : 8)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if isLong {
+                    Button {
+                        withAnimation { toggleText(comment.id) }
+                    } label: {
+                        Text(isExpanded ? "收起" : "展开全文（超过 8 行）")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(SettingsStore.shared.accent.color)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if !comment.imageURLs.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(comment.imageURLs, id: \.self) { url in
+                                CoverImage(url: url, cornerRadius: 8)
+                                    .frame(width: 84, height: 84)
+                            }
+                        }
+                    }
+                    .scrollClipDisabled()
+                }
+
+                HStack(spacing: 12) {
+                    Text(comment.timeText)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    if !comment.location.isEmpty {
+                        Text(comment.location)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if !comment.replies.isEmpty {
+                        Button {
+                            withAnimation { toggleReplies(comment.id) }
+                        } label: {
+                            Text(expandedReplies.contains(comment.id)
+                                 ? "收起回复" : "查看\(comment.replies.count)条回复")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    Button {
+                        replyTo = comment
+                    } label: {
+                        Text("回复").font(.caption2)
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        toggleLike(comment.id)
+                    } label: {
+                        Label("\(comment.likes + (isLiked ? 1 : 0))",
+                              systemImage: isLiked ? "heart.fill" : "heart")
+                            .font(.caption2)
+                            .foregroundStyle(isLiked ? .pink : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                if expandedReplies.contains(comment.id) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(comment.replies) { reply in
+                            replyRow(reply)
+                        }
+                    }
+                    .padding(.leading, 12)
+                    .padding(.top, 2)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func replyRow(_ reply: Comment) -> some View {
+        HStack(alignment: .top, spacing: 6) {
+            AsyncAvatar(url: reply.avatar, size: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(reply.author)
+                        .font(.caption2.weight(.semibold))
+                    if reply.isUploader {
+                        PillLabel("UP", symbol: "crown.fill")
+                    }
+                }
+                Text(reply.content)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: 输入栏
+
+    private var composer: some View {
+        HStack(spacing: 8) {
+            if let replyTo {
+                Button {
+                    self.replyTo = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                Text("回复 \(replyTo.author)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            TextField(replyTo == nil ? "写下评论…" : "写下回复…", text: $draft)
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+
+            Button("发送") { sendComment() }
+                .buttonStyle(.glass)
+                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        .padding(6)
+        .appGlass(.capsule)
+    }
+
+    private func sendComment() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let finalText = replyTo == nil ? text : "@\(replyTo!.author) \(text)"
+        let newComment = Comment(
+            id: Int64(Date().timeIntervalSince1970 * 1_000_000),
+            author: "我",
+            avatar: "",
+            level: 6,
+            content: finalText,
+            timeText: "刚刚",
+            location: "本地"
+        )
+        localComments.insert(newComment, at: 0)
+        draft = ""
+        replyTo = nil
+    }
+
+    private func toggleText(_ id: Int64) {
+        if expandedText.contains(id) { expandedText.remove(id) } else { expandedText.insert(id) }
+    }
+
+    private func toggleReplies(_ id: Int64) {
+        if expandedReplies.contains(id) { expandedReplies.remove(id) } else { expandedReplies.insert(id) }
+    }
+
+    private func toggleLike(_ id: Int64) {
+        if liked.contains(id) { liked.remove(id) } else { liked.insert(id) }
+    }
+}
