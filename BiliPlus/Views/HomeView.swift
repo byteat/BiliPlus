@@ -4,6 +4,7 @@ import SwiftUI
 enum HomeFeed: String, CaseIterable, Identifiable {
     case recommend = "推荐"
     case popular = "热门"
+    case ranking = "排行"
     case live = "直播"
     case movie = "影视"
 
@@ -74,6 +75,8 @@ struct HomeView: View {
             } else {
                 videoGrid(videos)
             }
+        case .ranking:
+            RankingFeedView()
         case .live:
             liveList
         case .movie:
@@ -147,7 +150,7 @@ struct HomeView: View {
             videos = await BiliService.shared.recommended()
         case .popular:
             videos = await BiliService.shared.popular()
-        case .live, .movie:
+        case .ranking, .live, .movie:
             break
         }
     }

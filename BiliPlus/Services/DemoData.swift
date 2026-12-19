@@ -109,7 +109,7 @@ enum DemoData {
             favorite: views / 25,
             share: views / 80
         )
-        let uploader = Uploader(id: uploaderID, name: author, face: faceURL)
+        let uploader = Uploader(id: 0, name: author, face: faceURL)
         let desc = "这是一段用于演示的简介：\(tag)。\n本 App 为独立实现的 SwiftUI 学习项目，演示数据来自本地样例，视频封面为占位图。"
 
         return Video(

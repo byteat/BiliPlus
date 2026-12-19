@@ -48,6 +48,7 @@ struct SpiData: Decodable {
 struct SearchVideo: Decodable {
     let bvid: String?
     let aid: Int?
+    let mid: Int?
     let title: String?
     let pic: String?
     let author: String?
@@ -58,7 +59,7 @@ struct SearchVideo: Decodable {
     let pubdate: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case bvid, aid, title, pic, author, play, review, pubdate
+        case bvid, aid, mid, title, pic, author, play, review, pubdate
         case videoReview = "video_review"
         case duration
     }
@@ -71,7 +72,7 @@ struct SearchVideo: Decodable {
             coverURL: pic ?? "",
             duration: Self.seconds(from: duration ?? ""),
             publishedAt: pubdate.map { Date(timeIntervalSince1970: TimeInterval($0)) },
-            uploader: Uploader(name: author ?? ""),
+            uploader: Uploader(id: mid ?? 0, name: author ?? ""),
             stats: VideoStats(
                 view: play ?? 0,
                 danmaku: videoReview ?? 0,

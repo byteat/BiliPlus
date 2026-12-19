@@ -208,33 +208,170 @@ private struct MiniPlayerBar: View {
 struct UserProfileView: View {
     let uploader: Uploader
 
-    private var uploads: [Video] {
-        DemoData.videos.filter { $0.uploader.name == uploader.name }
+    @State private var profile: UploaderProfile?
+    @State private var videos: [Video] = []
+    @State private var page = 1
+    @State private var hasMore = false
+    @State private var total = 0
+    @State private var isLoading = true
+    @State private var isLoadingMore = false
+
+    private var gridColumns: [GridItem] {
+        switch SettingsStore.shared.cardStyle {
+        case .double: return [GridItem(.flexible()), GridItem(.flexible())]
+        case .single, .compactSingle: return [GridItem(.flexible())]
+        }
     }
 
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
+                header
+
+                if isLoading && videos.isEmpty {
+                    ProgressView("正在加载投稿…")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 50)
+                } else if videos.isEmpty {
+                    EmptyStateView(
+                        symbol: "video.slash",
+                        title: "暂无投稿",
+                        message: "这个 UP 主还没有公开视频"
+                    )
+                    .padding(.top, 30)
+                } else {
+                    LazyVGrid(columns: gridColumns, spacing: 14) {
+                        ForEach(videos) { video in
+                            VideoCard(video: video)
+                        }
+                    }
+
+                    if hasMore {
+                        Button {
+                            Task { await loadMore() }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isLoadingMore { ProgressView().controlSize(.small) }
+                                Text(isLoadingMore ? "加载中…" : "加载更多投稿")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                        }
+                        .buttonStyle(.glass)
+                        .disabled(isLoadingMore)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+        .background(WallpaperBackground())
+        .navigationTitle(displayName)
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: uploader.id) { await load(reset: true) }
+        .refreshable { await load(reset: true) }
+    }
+
+    private var displayName: String {
+        profile?.name ?? uploader.name
+    }
+
+    private var header: some View {
+        GlassCard(cornerRadius: 20) {
+            VStack(spacing: 12) {
                 HStack(spacing: 14) {
-                    AsyncAvatar(url: uploader.face, size: 64)
+                    AsyncAvatar(url: profile?.face ?? uploader.face, size: 68)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(uploader.name).font(.title3.bold())
-                        Text("UP 主 · \(uploads.count) 个投稿").font(.caption).foregroundStyle(.secondary)
+                        Text(displayName)
+                            .font(.title3.bold())
+                            .lineLimit(1)
+                        HStack(spacing: 6) {
+                            if let level = profile?.level, level > 0 {
+                                PillLabel("LV\(level)", symbol: "diamond.fill")
+                            }
+                            if let p = profile, p.mid > 0 {
+                                PillLabel("UID \(p.mid)")
+                            }
+                        }
                     }
                     Spacer()
                 }
-                .padding()
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
 
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 14) {
-                    ForEach(uploads) { video in VideoCard(video: video) }
+                if let sign = profile?.sign, !sign.isEmpty {
+                    Text(sign)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .lineLimit(3)
+                }
+
+                if let p = profile, p.mid > 0 {
+                    HStack {
+                        stat("投稿", "\(total)")
+                        stat("粉丝", compactNumber(p.follower))
+                        stat("关注", compactNumber(p.following))
+                    }
                 }
             }
-            .padding()
+            .padding(16)
         }
-        .background(WallpaperBackground())
-        .navigationTitle(uploader.name)
-        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func stat(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.headline)
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @MainActor
+    private func load(reset: Bool) async {
+        if uploader.id <= 0 || uploader.name.isEmpty {
+            profile = UploaderProfile(
+                mid: uploader.id, name: uploader.name, face: uploader.face,
+                sign: "", level: 0, follower: 0, following: 0
+            )
+            videos = DemoData.videos.filter { $0.uploader.name == uploader.name }
+            total = videos.count
+            hasMore = false
+            isLoading = false
+            return
+        }
+
+        if reset {
+            page = 1
+            isLoading = true
+            videos = []
+        } else {
+            isLoadingMore = true
+        }
+        defer {
+            isLoading = false
+            isLoadingMore = false
+        }
+
+        if reset {
+            profile = await BiliService.shared.memberProfile(mid: uploader.id, fallback: uploader)
+        }
+        let result = await BiliService.shared.memberVideos(mid: uploader.id, page: page, uploader: uploader)
+        if reset {
+            videos = result.videos
+            total = result.total
+        } else {
+            let existing = Set(videos.map(\.id))
+            videos.append(contentsOf: result.videos.filter { !existing.contains($0.id) })
+            total = result.total
+        }
+        hasMore = result.hasMore
+    }
+
+    @MainActor
+    private func loadMore() async {
+        guard !isLoadingMore, hasMore else { return }
+        page += 1
+        await load(reset: false)
     }
 }
 
