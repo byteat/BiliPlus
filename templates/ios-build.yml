@@ -1,6 +1,6 @@
 # 复制到目标仓库的 .github/workflows/ios-build.yml
 # 用法：
-#   A) 免签名编译验证（默认开启）：直接 push 即可，验证源码能否在 Xcode 26 下编译。
+#   A) 免签名编译验证（默认开启）：直接 push 即可，验证源码能否在 Xcode 27 下编译，并产出未签名 IPA。
 #   B) TestFlight 包：把证书/描述文件/API 密钥加入仓库 Secrets，然后取消文件末尾签名步骤的注释。
 name: iOS Build
 
@@ -12,7 +12,7 @@ on:
 jobs:
   build:
     name: Build iOS app
-    runs-on: macos-latest          # GitHub 托管的 macOS runner（Xcode 26）
+    runs-on: xcode-27             # GitHub 托管的 Xcode 27 镜像
     timeout-minutes: 30
 
     steps:
@@ -20,11 +20,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Select Xcode 26
-        run: sudo xcode-select -s /Applications/Xcode_26.app || true
-
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Select Xcode 27
+        run: |
+          if [ -d /Applications/Xcode_27.1.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.1.app
+          fi
+          xcode-select -p
+          xcodebuild -version
 
       - name: Install XcodeGen
         run: brew install xcodegen

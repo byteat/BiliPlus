@@ -13,18 +13,18 @@ concurrency:
 
 jobs:
   build:
-    name: Build BiliGlass (iOS 26)
-    runs-on: macos-latest
+    name: Build BiliGlass (Xcode 27)
+    runs-on: xcode-27
     timeout-minutes: 30
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 26
+      - name: Select Xcode 27
         run: |
-          if [ -d /Applications/Xcode_26.app ]; then
-            sudo xcode-select -s /Applications/Xcode_26.app
+          if [ -d /Applications/Xcode_27.1.app ]; then
+            sudo xcode-select -s /Applications/Xcode_27.1.app
           fi
           xcode-select -p
           xcodebuild -version
@@ -55,6 +55,41 @@ jobs:
         with:
           name: BiliGlass-iOS-Simulator
           path: DerivedData/Build/Products/Release-iphonesimulator/BiliGlass.app
+          if-no-files-found: error
+
+      # 真机 arm64 未签名构建，供 AltStore / Sideloadly 等工具自签安装
+      - name: Build for iOS Device (unsigned)
+        run: |
+          xcodebuild \
+            -project BiliGlass.xcodeproj \
+            -scheme BiliGlass \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        run: |
+          APP_PATH="DerivedData/Build/Products/Release-iphoneos/BiliGlass.app"
+          test -d "$APP_PATH"
+          lipo -info "$APP_PATH/BiliGlass"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP_PATH/Info.plist"
+          rm -rf Payload BiliGlass-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -q BiliGlass-unsigned.ipa Payload
+          unzip -l BiliGlass-unsigned.ipa | tail -10
+          ls -lh BiliGlass-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: BiliGlass-unsigned-ipa
+          path: BiliGlass-unsigned.ipa
           if-no-files-found: error
 
       - name: Upload build log on failure

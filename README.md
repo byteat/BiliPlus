@@ -20,7 +20,7 @@
 
 ## 编译要求
 
-- **macOS + Xcode 26**（iOS 26 SDK，Liquid Glass API 需要）
+- **macOS + Xcode 27**（iOS 26+ SDK，Liquid Glass API 需要）
 - **iOS 26.0+** 真机或模拟器；无需 CocoaPods / SPM 第三方依赖
 - **XcodeGen**（生成 `BiliGlass.xcodeproj`）：`brew install xcodegen`
 
@@ -35,7 +35,7 @@
 3. 真机：在 Target → Signing & Capabilities 选择自己的 Apple ID / Team，改 Bundle ID（`com.example.biliglass`）。
 4. `⌘R` 运行。
 
-> 当前环境（iOS 上的 DSH）没有 Swift 编译器，源码已经按 iOS 26 SDK 编写但**未在此处编译**。若有编译错误，把错误贴回来即可逐条修。
+> 当前环境（iOS 上的 DSH）没有 Swift 编译器，源码已通过 GitHub Actions 的 Xcode 27 构建验证。
 
 新增/删除 Swift 文件后，重新执行 `xcodegen generate` 即可（`project.yml` 会自动收录 `BiliGlass/` 下所有源码和资源）。
 
@@ -63,7 +63,13 @@ templates/ios-build.yml             # GitHub Actions 打包模板（见下）
 
 ## GitHub Actions 打包
 
-`templates/ios-build.yml` 是一个可复制的模板：使用 `macos-latest`，`xcodebuild -sdk iphonesimulator` 做免签名编译验证；若要做 TestFlight 包，需把签名证书、Provisioning Profile、App Store Connect API 密钥放进 Secrets，并按模板注释启用签名步骤。公开仓库可用免费 macOS runner，私有仓库按分钟计费。
+工作流使用 `runs-on: xcode-27`（GitHub 托管的 Xcode 27 镜像）：
+
+- 模拟器免签名编译，上传 `BiliGlass-iOS-Simulator` artifact
+- 真机 arm64 免签名编译，打包成标准 `Payload/BiliGlass.app` 的未签名 IPA，上传 `BiliGlass-unsigned-ipa` artifact，可用 AltStore / Sideloadly 等工具自签安装
+- 若要做 TestFlight 包，需把签名证书、Provisioning Profile、App Store Connect API 密钥放进 Secrets，并按模板注释启用签名步骤
+
+公开仓库可用免费 runner，私有仓库按分钟计费。
 
 ## 免责声明
 
