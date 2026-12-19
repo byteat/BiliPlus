@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum AppTab: Int, Identifiable, CaseIterable {
-    case home, follow, category, mine
+    case home, follow, category, mine, search
 
     static var allCases: [AppTab] { [.home, .follow, .category, .mine] }
     static var allKeys: [String] { allCases.map(\.key) }
@@ -14,6 +14,7 @@ enum AppTab: Int, Identifiable, CaseIterable {
         case .follow: return "关注"
         case .category: return "分区"
         case .mine: return "我的"
+        case .search: return "搜索"
         }
     }
     var symbol: String {
@@ -22,6 +23,7 @@ enum AppTab: Int, Identifiable, CaseIterable {
         case .follow: return "flower.fill"
         case .category: return "square.grid.2x2.fill"
         case .mine: return "person.crop.circle.fill"
+        case .search: return "magnifyingglass"
         }
     }
 }
@@ -29,7 +31,6 @@ enum AppTab: Int, Identifiable, CaseIterable {
 struct RootTabView: View {
     @State private var selection: AppTab = .home
     @State private var path = NavigationPath()
-    @State private var showSearch = false
 
     /// 只展示设置里开启的标签
     private var visibleTabs: [AppTab] {
@@ -37,90 +38,69 @@ struct RootTabView: View {
         return tabs.isEmpty ? [.home] : tabs
     }
 
-    /// 标签越少，单个标签越宽；底栏整体宽度随标签数量变化
-    private var tabWidth: CGFloat {
-        min(78, max(52, 260 / CGFloat(visibleTabs.count)))
+    @ViewBuilder
+    private func tabContent(for tab: AppTab) -> some View {
+        tabRoot(for: tab)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let video = PlayerStore.shared.current, PlayerStore.shared.isMini {
+                    MiniPlayerBar(video: video) {
+                        PlayerStore.shared.expand()
+                        path.append(Route.video(video))
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+                }
+            }
     }
 
     @ViewBuilder
-    private func tabContent(for tab: AppTab) -> some View {
+    private func tabRoot(for tab: AppTab) -> some View {
         switch tab {
         case .home: HomeView()
         case .follow: FollowView()
         case .category: CategoryView()
         case .mine: ProfileView()
+        case .search: SearchView()
         }
     }
 
     var body: some View {
         NavigationStack(path: $path) {
-            ZStack(alignment: .bottom) {
-                WallpaperBackground()
-
-                TabView(selection: $selection) {
-                    ForEach(visibleTabs) { tab in
-                        tabContent(for: tab)
-                            .tag(tab)
+            TabView(selection: $selection) {
+                if SettingsStore.shared.isTabEnabled(.home) {
+                    Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
+                        tabContent(for: .home)
                     }
                 }
-                .toolbar(.hidden, for: .tabBar)
-                .padding(.bottom, 96)
-
-                VStack(spacing: 10) {
-                    if let video = PlayerStore.shared.current, PlayerStore.shared.isMini {
-                        MiniPlayerBar(video: video) {
-                            PlayerStore.shared.expand()
-                            path.append(Route.video(video))
-                        }
-                        .padding(.horizontal, 16)
+                if SettingsStore.shared.isTabEnabled(.follow) {
+                    Tab(AppTab.follow.title, systemImage: AppTab.follow.symbol, value: AppTab.follow) {
+                        tabContent(for: .follow)
                     }
-
-                    GlassEffectContainer(spacing: 18) {
-                        HStack(spacing: 4) {
-                            ForEach(visibleTabs) { tab in
-                                Button {
-                                    withAnimation(.snappy) { selection = tab }
-                                } label: {
-                                    VStack(spacing: 3) {
-                                        Image(systemName: tab.symbol)
-                                            .font(.system(size: 21, weight: .semibold))
-                                        Text(tab.title)
-                                            .font(.caption2.weight(.medium))
-                                    }
-                                    .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : .secondary)
-                                    .frame(width: tabWidth)
-                                    .padding(.vertical, 9)
-                                }
-                                .buttonStyle(.plain)
-                                .appGlass(.capsule)
-                            }
-
-                            Button {
-                                showSearch = true
-                            } label: {
-                                Image(systemName: "magnifyingglass")
-                                    .font(.system(size: 22, weight: .semibold))
-                                    .frame(width: 46, height: 46)
-                            }
-                            .buttonStyle(.plain)
-                            .appGlass(.circle)
-                        }
-                        .padding(.horizontal, visibleTabs.count <= 2 ? 16 : 10)
-                    }
-                    .animation(.snappy, value: visibleTabs.map(\.key))
                 }
-                .padding(.bottom, 12)
+                if SettingsStore.shared.isTabEnabled(.category) {
+                    Tab(AppTab.category.title, systemImage: AppTab.category.symbol, value: AppTab.category) {
+                        tabContent(for: .category)
+                    }
+                }
+                if SettingsStore.shared.isTabEnabled(.mine) {
+                    Tab(AppTab.mine.title, systemImage: AppTab.mine.symbol, value: AppTab.mine) {
+                        tabContent(for: .mine)
+                    }
+                }
+                Tab("搜索", systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
+                    tabContent(for: .search)
+                }
             }
+            .tint(SettingsStore.shared.accent.color)
             .navigationDestination(for: Route.self) { route in
                 destination(for: route)
             }
         }
-        .fullScreenCover(isPresented: $showSearch) {
-            SearchView()
-        }
         .onChange(of: SettingsStore.shared.enabledTabs) { _, _ in
             // 关闭当前所在标签时自动回到第一个仍然开启的标签
-            if !visibleTabs.contains(selection) { selection = visibleTabs[0] }
+            if selection != .search, !visibleTabs.contains(selection) {
+                selection = visibleTabs[0]
+            }
         }
     }
 
@@ -158,29 +138,55 @@ private struct MiniPlayerBar: View {
     let expand: () -> Void
 
     var body: some View {
-        GlassCard(cornerRadius: 20) {
-            HStack(spacing: 12) {
-                CoverImage(url: video.coverURL, cornerRadius: 10)
-                    .frame(width: 56, height: 42)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(video.title).font(.caption.weight(.semibold)).lineLimit(1)
-                    Text(video.uploader.name).font(.caption2).foregroundStyle(.secondary)
-                }
-                Spacer()
-                Button { PlayerStore.shared.toggle() } label: {
-                    Image(systemName: PlayerStore.shared.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                        .font(.title2)
-                }
-                .buttonStyle(.plain)
-                Button { PlayerStore.shared.close() } label: {
-                    Image(systemName: "xmark").font(.caption.weight(.bold))
-                }
-                .buttonStyle(.plain)
+        HStack(spacing: 12) {
+            CoverImage(url: video.coverURL, cornerRadius: 8)
+                .frame(width: 52, height: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(video.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                Text(video.uploader.name)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
-            .padding(10)
-            .contentShape(Rectangle())
-            .onTapGesture(perform: expand)
+            Spacer(minLength: 4)
+            Button {
+                PlayerStore.shared.toggle()
+            } label: {
+                Image(systemName: PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(PlayerStore.shared.isPlaying ? "暂停" : "播放")
+
+            Button {
+                PlayerStore.shared.close()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .semibold))
+                    .frame(width: 32, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭迷你播放器")
         }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(
+            .ultraThinMaterial,
+            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(.white.opacity(0.22), lineWidth: 0.5)
+        )
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: expand)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }

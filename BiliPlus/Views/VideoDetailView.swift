@@ -13,7 +13,6 @@ struct VideoDetailView: View {
     @State private var tab: DetailTab = .detail
     @State private var fetched: Video?
     @State private var selectedPageID: Int?
-    @State private var quality = "1080P"
     @State private var liked = false
     @State private var disliked = false
     @State private var coined = false
@@ -66,62 +65,12 @@ struct VideoDetailView: View {
         }
     }
 
-    // MARK: 播放器与玻璃控制胶囊
+    // MARK: 播放器
 
     private var playerSection: some View {
-        ZStack(alignment: .topTrailing) {
-            PlayerView()
-                .aspectRatio(16 / 9, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            DanmakuOverlay()
-                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            GlassEffectContainer(spacing: 10) {
-                HStack(spacing: 8) {
-                    Menu {
-                        ForEach(["1080P 高清", "720P", "480P", "360P"], id: \.self) { option in
-                            Button(option) {
-                                quality = option
-                                toast = "已切换至 \(option)"
-                            }
-                        }
-                    } label: {
-                        Text(quality).font(.caption2.weight(.semibold))
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.plain)
-                    .appGlass(.capsule)
-
-                    Button {
-                        PlayerStore.shared.showDanmaku.toggle()
-                        toast = PlayerStore.shared.showDanmaku ? "弹幕已开启" : "弹幕已关闭"
-                    } label: {
-                        Image(systemName: PlayerStore.shared.showDanmaku
-                              ? "bubble.left.and.bubble.right.fill"
-                              : "bubble.left.and.bubble.right")
-                        .font(.subheadline)
-                        .padding(.horizontal, 9).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.plain)
-                    .appGlass(.capsule)
-
-                    Menu {
-                        Button("画中画") { PlayerStore.shared.pipRequested = true }
-                        Button("稍后再看") { toast = "已添加到稍后再看" }
-                        Button("不感兴趣") { toast = "已减少此类推荐" }
-                        Button("举报", role: .destructive) { toast = "已收到举报，感谢反馈" }
-                    } label: {
-                        Image(systemName: "ellipsis")
-                            .font(.subheadline)
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                    }
-                    .buttonStyle(.plain)
-                    .appGlass(.capsule)
-                }
-                .padding(10)
-            }
-        }
+        PlayerView(video: displayed)
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     // MARK: 详情
@@ -187,7 +136,7 @@ struct VideoDetailView: View {
                     if disliked { liked = false }
                     toast = disliked ? "已点踩" : "已取消点踩"
                 }
-                actionButton("投币", systemImage: coined ? "coin.fill" : "coin", active: coined) {
+                actionButton("投币", systemImage: coined ? "bitcoinsign.circle.fill" : "bitcoinsign.circle", active: coined) {
                     coined.toggle()
                     toast = coined ? "投币成功" : "已取消投币"
                 }
@@ -225,7 +174,7 @@ struct VideoDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Text(displayed.description)
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary.opacity(0.85))
                     .lineLimit(descriptionExpanded ? nil : 3)
 
                 if displayed.description.count > 60 {

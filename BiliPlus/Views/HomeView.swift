@@ -31,32 +31,28 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                GlassEffectContainer(spacing: 8) {
+            VStack(spacing: 14) {
+                HStack(spacing: 8) {
                     SegmentedPills(items: HomeFeed.allCases, label: { $0.rawValue }, selection: $feed)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    NavigationLink(value: Route.settings) {
+                        Image(systemName: "gearshape.fill")
+                            .font(.system(size: 17, weight: .semibold))
+                            .frame(width: 38, height: 38)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .appGlass(.circle)
+                    .accessibilityLabel("设置")
                 }
 
                 feedContent
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
         }
         .background(WallpaperBackground())
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Text("哔哩哔哩")
-                    .font(.title3.bold())
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink(value: Route.settings) {
-                    Image(systemName: "gearshape.fill")
-                        .font(.system(size: 17, weight: .semibold))
-                        .frame(width: 34, height: 34)
-                }
-                .buttonStyle(.plain)
-                .appGlass(.circle)
-            }
-        }
         .task(id: feed) {
             await load()
         }

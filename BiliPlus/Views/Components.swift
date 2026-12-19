@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum GlassShape {
     case capsule
@@ -72,31 +73,43 @@ struct SegmentedPills<T: Hashable & Identifiable>: View {
 struct CoverImage: View {
     let url: String
     var cornerRadius: CGFloat = 12
+    @State private var image: UIImage?
 
     var body: some View {
         Group {
-            if let link = URL(string: url), !url.isEmpty {
-                AsyncImage(url: link) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image.resizable().scaledToFill()
-                    default:
-                        placeholder
-                    }
-                }
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
             } else {
                 placeholder
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .clipped()
+        .task(id: url) {
+            image = nil
+            image = await RemoteImageLoader.shared.image(for: url)
+        }
     }
 
     private var placeholder: some View {
-        LinearGradient(
-            colors: [SettingsStore.shared.accent.color.opacity(0.55), .purple.opacity(0.35)],
-            startPoint: .topLeading, endPoint: .bottomTrailing
-        )
-        .overlay(Image(systemName: "play.rectangle.fill").font(.title).foregroundStyle(.white.opacity(0.7)))
+        let seed = abs(url.unicodeScalars.reduce(0) { $0 + Int($1.value) })
+        let palettes: [[Color]] = [
+            [.blue.opacity(0.75), .indigo.opacity(0.55)],
+            [.purple.opacity(0.7), .pink.opacity(0.45)],
+            [.teal.opacity(0.7), .blue.opacity(0.5)],
+            [.orange.opacity(0.65), .pink.opacity(0.45)],
+        ]
+        let colors = palettes[seed % palettes.count]
+        return ZStack {
+            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
+            Image(systemName: "play.rectangle.fill")
+                .font(.title2)
+                .foregroundStyle(.white.opacity(0.85))
+                .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
+        }
     }
 }
 
@@ -104,22 +117,25 @@ struct AsyncAvatar: View {
     let url: String
     let size: CGFloat
     var symbol: String = "person.crop.circle.fill"
+    @State private var image: UIImage?
 
     var body: some View {
         Group {
-            if let link = URL(string: url), !url.isEmpty {
-                AsyncImage(url: link) { phase in
-                    switch phase {
-                    case .success(let image): image.resizable().scaledToFill()
-                    default: fallback
-                    }
-                }
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
             } else {
                 fallback
             }
         }
         .frame(width: size, height: size)
         .clipShape(Circle())
+        .clipped()
+        .task(id: url) {
+            image = nil
+            image = await RemoteImageLoader.shared.image(for: url)
+        }
     }
 
     private var fallback: some View {
@@ -127,6 +143,7 @@ struct AsyncAvatar: View {
             SettingsStore.shared.accent.color.opacity(0.25)
             Image(systemName: symbol).foregroundStyle(SettingsStore.shared.accent.color)
         }
+        .frame(width: size, height: size)
     }
 }
 

@@ -10,8 +10,6 @@ private enum SearchSort: String, CaseIterable, Identifiable {
 }
 
 struct SearchView: View {
-    @Environment(\.dismiss) private var dismiss
-
     @State private var keyword = ""
     @State private var kind: SearchKind = .video
     @State private var results: [Video] = []
@@ -44,37 +42,33 @@ struct SearchView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    searchBar
+        ScrollView {
+            VStack(spacing: 14) {
+                searchBar
 
-                    // 官网 1072 bugfix：即使没有结果，顶部分类胶囊也必须保留。
-                    SegmentedPills(
-                        items: SearchKind.allCases,
-                        label: { $0.rawValue },
-                        selection: $kind
-                    )
+                // 官网 1072 bugfix：即使没有结果，顶部分类胶囊也必须保留。
+                SegmentedPills(
+                    items: SearchKind.allCases,
+                    label: { $0.rawValue },
+                    selection: $kind
+                )
 
-                    if hasSearched {
-                        resultsSection
-                    } else {
-                        historySection
-                    }
+                if hasSearched {
+                    resultsSection
+                } else {
+                    historySection
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
             }
-            .background(WallpaperBackground())
-            .navigationTitle("搜索")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    filterMenu
-                }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 12)
+        }
+        .background(WallpaperBackground())
+        .navigationTitle("搜索")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                filterMenu
             }
         }
     }

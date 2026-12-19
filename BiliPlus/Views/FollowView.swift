@@ -107,7 +107,9 @@ struct FollowView: View {
                     .font(.body)
                     .lineLimit(4)
 
-                threeImageGrid(item)
+                if !item.imageURLs.isEmpty {
+                    threeImageGrid(item)
+                }
 
                 if let video = item.video {
                     NavigationLink(value: Route.video(video)) {
