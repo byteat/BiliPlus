@@ -64,7 +64,9 @@ struct PlayerView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             // 3. 弹幕层（在控件之下）
-            DanmakuOverlay(items: danmakuItems)
+            if !streamError {
+                DanmakuOverlay(items: danmakuItems)
+            }
 
             // 4. 点击空白处显示/隐藏控件
             Color.clear

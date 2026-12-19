@@ -115,7 +115,14 @@ struct VideoDetailView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .appGlass(.rounded)
+            .background(
+                Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
+            )
 
             actionButtons
             descriptionCard
@@ -301,8 +308,15 @@ struct VideoDetailView: View {
                     .padding(.vertical, 10)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .appGlass(.rounded)
+                .buttonStyle(PressableButtonStyle())
+                .background(
+                    Color(uiColor: .secondarySystemGroupedBackground),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
+                )
             }
         }
     }

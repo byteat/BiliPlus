@@ -113,7 +113,7 @@ struct DanmakuOverlay: View {
             .shadow(color: .black.opacity(0.85), radius: 2, y: 1)
             .lineLimit(1)
             .fixedSize()
-            .offset(x: x, y: 6 + CGFloat(line.lane) * CGFloat(fontSize * lineHeight))
+            .offset(x: x, y: 46 + CGFloat(line.lane) * CGFloat(fontSize * lineHeight))
             .onTapGesture {
                 if SettingsStore.shared.danmakuTapEnabled {
                     selected = line

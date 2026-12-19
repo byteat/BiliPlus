@@ -48,6 +48,8 @@ struct SearchView: View {
     @State private var sort: SearchSort = .relevance
     @State private var durationFilter: SearchDuration = .all
     @State private var isSearching = false
+    @State private var trending: [String] = []
+    @State private var suggestions: [String] = []
 
     private var history: [String] {
         SettingsStore.shared.searchHistory
@@ -79,7 +81,13 @@ struct SearchView: View {
                 if hasSearched {
                     resultsSection
                 } else {
+                    if SettingsStore.shared.searchSuggestion, !suggestions.isEmpty, !keyword.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        suggestionSection
+                    }
                     historySection
+                    if SettingsStore.shared.enableHotKey, !trending.isEmpty {
+                        trendingSection
+                    }
                 }
             }
             .padding(.horizontal, 14)
@@ -94,6 +102,30 @@ struct SearchView: View {
         }
         .onChange(of: kind) { _, _ in
             if hasSearched { performSearch(remember: false) }
+        }
+        .onChange(of: keyword) { _, newValue in
+            guard !hasSearched, SettingsStore.shared.searchSuggestion else {
+                suggestions = []
+                return
+            }
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else {
+                suggestions = []
+                return
+            }
+            Task {
+                try? await Task.sleep(for: .milliseconds(280))
+                if Task.isCancelled { return }
+                let list = await BiliService.shared.searchSuggestions(keyword: trimmed)
+                if keyword.trimmingCharacters(in: .whitespacesAndNewlines) == trimmed {
+                    suggestions = list
+                }
+            }
+        }
+        .task {
+            if trending.isEmpty {
+                trending = await BiliService.shared.trendingKeywords()
+            }
         }
         .background(WallpaperBackground())
         .navigationTitle("搜索")
@@ -219,12 +251,87 @@ struct SearchView: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .appGlass(.capsule)
+                        .background(
+                            Color(uiColor: .secondarySystemGroupedBackground),
+                            in: Capsule()
+                        )
+                        .overlay(Capsule().stroke(Color.primary.opacity(0.05), lineWidth: 0.5))
                     }
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var suggestionSection: some View {
+        GlassCard(cornerRadius: 16) {
+            VStack(spacing: 0) {
+                ForEach(Array(suggestions.prefix(8).enumerated()), id: \.offset) { index, suggestion in
+                    Button {
+                        keyword = suggestion
+                        performSearch()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(suggestion)
+                                .font(.subheadline)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    if index < min(suggestions.count, 8) - 1 {
+                        Divider().padding(.leading, 36)
+                    }
+                }
+            }
+        }
+    }
+
+    private var trendingSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "热搜")
+            GlassCard(cornerRadius: 16) {
+                VStack(spacing: 0) {
+                    ForEach(Array(trending.prefix(20).enumerated()), id: \.offset) { index, word in
+                        Button {
+                            keyword = word
+                            performSearch()
+                        } label: {
+                            HStack(spacing: 12) {
+                                Text("\(index + 1)")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(index < 3 ? SettingsStore.shared.accent.color : .secondary)
+                                    .frame(width: 24, alignment: .leading)
+                                Text(word)
+                                    .font(.subheadline)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Spacer()
+                                if index < 3 {
+                                    Image(systemName: "flame.fill")
+                                        .font(.caption)
+                                        .foregroundStyle(.orange)
+                                }
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if index < min(trending.count, 20) - 1 {
+                            Divider().padding(.leading, 48)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private var resultsSection: some View {
