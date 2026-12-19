@@ -28,8 +28,7 @@ struct HomeView: View {
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
         case .double:
-            let spacing: CGFloat = 12
-            return [GridItem(.flexible(), spacing: spacing), GridItem(.flexible(), spacing: spacing)]
+            return [GridItem(.adaptive(minimum: 165), spacing: 12)]
         case .single, .compactSingle:
             return [GridItem(.flexible())]
         }

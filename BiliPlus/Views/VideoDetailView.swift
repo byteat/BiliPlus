@@ -229,7 +229,7 @@ struct VideoDetailView: View {
     private var relatedSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "相关推荐")
-            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 16) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 12)], spacing: 16) {
                 ForEach(related) { video in
                     VideoCard(video: video)
                 }

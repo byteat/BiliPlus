@@ -64,7 +64,7 @@ struct SearchView: View {
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
         case .double:
-            return [GridItem(.flexible()), GridItem(.flexible())]
+            return [GridItem(.adaptive(minimum: 165), spacing: 12)]
         case .single, .compactSingle:
             return [GridItem(.flexible())]
         }

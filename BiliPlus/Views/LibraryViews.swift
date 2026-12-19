@@ -31,7 +31,7 @@ struct WatchLaterView: View {
 
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
-        case .double: return [GridItem(.flexible()), GridItem(.flexible())]
+        case .double: return [GridItem(.adaptive(minimum: 165), spacing: 12)]
         case .single, .compactSingle: return [GridItem(.flexible())]
         }
     }
@@ -169,7 +169,7 @@ struct FavoriteVideosView: View {
 
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
-        case .double: return [GridItem(.flexible()), GridItem(.flexible())]
+        case .double: return [GridItem(.adaptive(minimum: 165), spacing: 12)]
         case .single, .compactSingle: return [GridItem(.flexible())]
         }
     }

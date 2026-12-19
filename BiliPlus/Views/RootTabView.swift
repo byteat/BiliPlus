@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 enum AppTab: Int, Identifiable, CaseIterable {
     case home, follow, category, mine, search
@@ -262,7 +263,7 @@ struct UserProfileView: View {
 
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
-        case .double: return [GridItem(.flexible()), GridItem(.flexible())]
+        case .double: return [GridItem(.adaptive(minimum: 165), spacing: 12)]
         case .single, .compactSingle: return [GridItem(.flexible())]
         }
     }
