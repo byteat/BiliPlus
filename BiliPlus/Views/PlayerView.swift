@@ -23,12 +23,26 @@ struct PlayerView: View {
     @State private var fill = true
     @State private var lastVolumeDrag: CGFloat = 0
     @State private var lastProgressSave: Date = .distantPast
-    @State private var quality = "720P"
+    @State private var selectedQuality = 80
+    @State private var qualities: [PlayQuality] = [
+        PlayQuality(qn: 80, label: "1080P"),
+        PlayQuality(qn: 64, label: "720P"),
+        PlayQuality(qn: 32, label: "480P"),
+        PlayQuality(qn: 16, label: "360P"),
+    ]
     @State private var isLoadingStream = false
     @State private var streamError = false
 
     private var currentCID: Int {
         PlayerStore.shared.selectedPageID ?? video.cid
+    }
+
+    private var currentQualityLabel: String {
+        qualities.first { $0.qn == selectedQuality }?.label ?? "1080P"
+    }
+
+    private var streamTaskKey: String {
+        "\(currentCID)-\(selectedQuality)"
     }
 
     var body: some View {
@@ -96,7 +110,7 @@ struct PlayerView: View {
         }
         .clipped()
         .onAppear { setupPlayer() }
-        .task(id: currentCID) {
+        .task(id: streamTaskKey) {
             await loadStream(cid: currentCID)
         }
         .onDisappear {
@@ -183,12 +197,20 @@ struct PlayerView: View {
             Spacer(minLength: 4)
 
             Menu {
-                ForEach(["720P 高清", "480P 清晰", "360P 流畅"], id: \.self) { option in
-                    Button(option) { quality = String(option.prefix(4)) }
+                ForEach(qualities) { option in
+                    Button {
+                        selectedQuality = option.qn
+                    } label: {
+                        if option.qn == selectedQuality {
+                            Label(option.label, systemImage: "checkmark")
+                        } else {
+                            Text(option.label)
+                        }
+                    }
                 }
             } label: {
                 HStack(spacing: 3) {
-                    Text(quality)
+                    Text(currentQualityLabel)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 8, weight: .bold))
                 }
@@ -371,40 +393,107 @@ struct PlayerView: View {
         PlayerStore.shared.position = saved
     }
 
-    /// 获取真实播放流（优先本地已下载文件），并恢复到上次播放位置。
+    /// 获取真实播放流（DASH 合轨，失败回退合流 MP4；优先本地已下载文件），并恢复播放位置。
     private func loadStream(cid: Int) async {
         isLoadingStream = true
         streamError = false
         defer { isLoadingStream = false }
 
-        var url: URL?
+        let resumePosition = PlayerStore.shared.position > 1 ? PlayerStore.shared.position : 0
+        var item: AVPlayerItem?
+
         if let local = DownloadManager.shared.localURL(for: video) {
-            url = local
-        } else {
-            url = await BiliService.shared.muxedPlayURL(for: video, cid: cid > 0 ? cid : nil)
+            item = makeAssetItem(url: local)
+        } else if let stream = await BiliService.shared.playStream(
+            for: video,
+            cid: cid > 0 ? cid : nil,
+            preferredQuality: selectedQuality
+        ) {
+            if !stream.qualities.isEmpty { qualities = stream.qualities }
+            if stream.duration > 0 { PlayerStore.shared.duration = stream.duration }
+
+            if let videoTrack = stream.bestVideoTrack(preferring: selectedQuality) {
+                if let audioTrack = stream.audioTrack(),
+                   let composition = await makeComposition(
+                    videoURL: videoTrack.url,
+                    audioURL: audioTrack.url
+                   ) {
+                    item = AVPlayerItem(asset: composition)
+                } else {
+                    item = makeAssetItem(url: videoTrack.url)
+                }
+            } else if let muxed = stream.muxedURL {
+                item = makeAssetItem(url: muxed)
+            }
         }
+
         guard !Task.isCancelled else { return }
-        guard let url else {
+        guard let item else {
             streamError = true
             return
         }
 
+        player.replaceCurrentItem(with: item)
+        player.volume = Float(PlayerStore.shared.volume)
+
+        let saved = PlayerStore.shared.resumableSeconds(for: video)
+        let target = resumePosition > 0 ? resumePosition : saved
+        if target > 0 {
+            _ = await player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+            PlayerStore.shared.position = target
+        }
+        player.rate = PlayerStore.shared.isPlaying ? Float(PlayerStore.shared.speed) : 0
+    }
+
+    private func makeAssetItem(url: URL) -> AVPlayerItem {
         let asset = AVURLAsset(
             url: url,
             options: ["AVURLAssetHTTPHeaderFieldsKey": APIClient.playbackHeaders]
         )
-        let item = AVPlayerItem(asset: asset)
-        player.replaceCurrentItem(with: item)
-        player.volume = Float(PlayerStore.shared.volume)
+        return AVPlayerItem(asset: asset)
+    }
 
-        if let current = PlayerStore.shared.current {
-            let saved = PlayerStore.shared.resumableSeconds(for: current)
-            if saved > 0 {
-                _ = await player.seek(to: CMTime(seconds: saved, preferredTimescale: 600))
-                PlayerStore.shared.position = saved
+    private func makeComposition(videoURL: URL, audioURL: URL) async -> AVMutableComposition? {
+        let composition = AVMutableComposition()
+        let videoAsset = AVURLAsset(
+            url: videoURL,
+            options: ["AVURLAssetHTTPHeaderFieldsKey": APIClient.playbackHeaders]
+        )
+        let audioAsset = AVURLAsset(
+            url: audioURL,
+            options: ["AVURLAssetHTTPHeaderFieldsKey": APIClient.playbackHeaders]
+        )
+        do {
+            guard let sourceVideo = try await videoAsset.loadTracks(withMediaType: .video).first else {
+                return nil
             }
+            let videoDuration = try await videoAsset.load(.duration)
+            let compVideo = composition.addMutableTrack(
+                withMediaType: .video,
+                preferredTrackID: kCMPersistentTrackID_Invalid
+            )
+            try compVideo?.insertTimeRange(
+                CMTimeRange(start: .zero, duration: videoDuration),
+                of: sourceVideo,
+                at: .zero
+            )
+
+            if let sourceAudio = try await audioAsset.loadTracks(withMediaType: .audio).first {
+                let audioDuration = try await audioAsset.load(.duration)
+                let compAudio = composition.addMutableTrack(
+                    withMediaType: .audio,
+                    preferredTrackID: kCMPersistentTrackID_Invalid
+                )
+                let range = CMTimeRange(
+                    start: .zero,
+                    duration: CMTimeMinimum(videoDuration, audioDuration)
+                )
+                try compAudio?.insertTimeRange(range, of: sourceAudio, at: .zero)
+            }
+            return composition
+        } catch {
+            return nil
         }
-        player.rate = PlayerStore.shared.isPlaying ? Float(PlayerStore.shared.speed) : 0
     }
 
     private func setupPlayer() {

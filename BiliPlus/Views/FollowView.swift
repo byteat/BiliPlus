@@ -6,6 +6,10 @@ struct FollowView: View {
     @State private var followedAuthors: Set<String> = []
     @State private var likedIDs: Set<String> = []
     @State private var followConfirmation: (author: String, willFollow: Bool)?
+    @State private var nextOffset = ""
+    @State private var hasMore = false
+    @State private var isLoading = true
+    @State private var isLoadingMore = false
 
     private var confirmBinding: Binding<Bool> {
         let pending = $followConfirmation
@@ -17,42 +21,29 @@ struct FollowView: View {
         )
     }
 
-    /// 「综合」显示全部动态，其余按对应类型筛选。
+    /// 「综合」显示全部动态，其余按类型筛选。
     private var visibleItems: [DynamicItem] {
-        kind == .comprehensive ? items : items.filter { $0.kind == kind }
+        switch kind {
+        case .comprehensive: return items
+        case .video: return items.filter { $0.video != nil }
+        case .bangumi: return items.filter { $0.kind == .bangumi }
+        }
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 14) {
-                SegmentedPills(
-                    items: DynamicItem.Kind.allCases,
-                    label: { $0.rawValue },
-                    selection: $kind
-                )
-
-                if visibleItems.isEmpty {
-                    EmptyStateView(
-                        symbol: "flower",
-                        title: "这里还没有动态",
-                        message: "关注喜欢的 UP 主后，最新动态会出现在这里"
-                    )
-                } else {
-                    LazyVStack(spacing: 14) {
-                        ForEach(visibleItems) { item in
-                            dynamicCard(item)
-                        }
-                    }
+        Group {
+            if !AccountStore.shared.isSignedIn {
+                ScrollView {
+                    SignInRequiredView(message: "登录后查看关注 UP 主的动态")
+                        .padding(.horizontal, 20)
                 }
+                .background(WallpaperBackground())
+            } else {
+                feed
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
         }
-        .background(WallpaperBackground())
         .navigationTitle("关注")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        // 官网 1072：关注 / 取消关注必须先二次确认
         .confirmationDialog(
             followConfirmation?.willFollow == true ? "关注这个 UP 主？" : "取消关注这个 UP 主？",
             isPresented: confirmBinding,
@@ -69,6 +60,58 @@ struct FollowView: View {
                  ? "关注后可以在动态页看到 TA 的最新投稿。"
                  : "取消关注后将不再收到 TA 的动态更新。")
         }
+    }
+
+    private var feed: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                SegmentedPills(
+                    items: DynamicItem.Kind.allCases,
+                    label: { $0.rawValue },
+                    selection: $kind
+                )
+
+                if isLoading && items.isEmpty {
+                    ProgressView("正在加载动态…")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 60)
+                } else if visibleItems.isEmpty {
+                    EmptyStateView(
+                        symbol: "flower",
+                        title: "这里还没有动态",
+                        message: "关注喜欢的 UP 主后，最新动态会出现在这里"
+                    )
+                } else {
+                    LazyVStack(spacing: 14) {
+                        ForEach(visibleItems) { item in
+                            dynamicCard(item)
+                        }
+                    }
+
+                    if hasMore {
+                        Button {
+                            Task { await loadMore() }
+                        } label: {
+                            HStack(spacing: 6) {
+                                if isLoadingMore { ProgressView().controlSize(.small) }
+                                Text(isLoadingMore ? "加载中…" : "加载更多动态")
+                                    .font(.caption.weight(.medium))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                        }
+                        .buttonStyle(.plain)
+                        .appGlass(.capsule)
+                        .disabled(isLoadingMore)
+                    }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+        }
+        .background(WallpaperBackground())
+        .task { await load(reset: true) }
+        .refreshable { await load(reset: true) }
     }
 
     // MARK: - 动态卡片
@@ -99,13 +142,15 @@ struct FollowView: View {
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .appGlass(.capsule)
                 }
 
-                Text(item.text)
-                    .font(.body)
-                    .lineLimit(4)
+                if !item.text.isEmpty {
+                    Text(item.text)
+                        .font(.body)
+                        .lineLimit(6)
+                }
 
                 if !item.imageURLs.isEmpty {
                     threeImageGrid(item)
@@ -115,8 +160,7 @@ struct FollowView: View {
                     NavigationLink(value: Route.video(video)) {
                         HStack(spacing: 10) {
                             CoverImage(url: video.coverURL, cornerRadius: 8)
-                                .frame(width: 86, height: 56)
-                                .clipped()
+                                .frame(width: 96, height: 60)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(video.title)
                                     .font(.caption.weight(.medium))
@@ -134,7 +178,7 @@ struct FollowView: View {
                         .padding(8)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                 }
 
                 Divider().opacity(0.4)
@@ -159,17 +203,14 @@ struct FollowView: View {
         }
     }
 
-    /// 三图网格占位：没有图片地址时用渐变占位块补齐三格。
     private func threeImageGrid(_ item: DynamicItem) -> some View {
-        HStack(spacing: 6) {
-            ForEach(0..<3, id: \.self) { index in
-                CoverImage(
-                    url: index < item.imageURLs.count ? item.imageURLs[index] : "",
-                    cornerRadius: 8
-                )
-                .frame(maxWidth: .infinity)
-                .aspectRatio(1, contentMode: .fill)
-                .clipped()
+        let count = min(item.imageURLs.count, 3)
+        return HStack(spacing: 6) {
+            ForEach(0..<count, id: \.self) { index in
+                CoverImage(url: item.imageURLs[index], cornerRadius: 8)
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(1, contentMode: .fill)
+                    .clipped()
             }
         }
     }
@@ -198,10 +239,36 @@ struct FollowView: View {
     // MARK: - 数据
 
     @MainActor
-    private func load() async {
-        let loaded = await BiliService.shared.dynamics()
-        items = loaded
-        followedAuthors = Set(loaded.filter { $0.followed }.map { $0.author })
+    private func load(reset: Bool) async {
+        if reset {
+            isLoading = true
+            nextOffset = ""
+            items = []
+            hasMore = false
+        } else {
+            isLoadingMore = true
+        }
+        defer {
+            isLoading = false
+            isLoadingMore = false
+        }
+
+        let page = await BiliService.shared.dynamicsFeed(offset: reset ? "" : nextOffset)
+        if reset {
+            items = page.items
+            followedAuthors = Set(page.items.map(\.author))
+        } else {
+            let existing = Set(items.map(\.id))
+            items.append(contentsOf: page.items.filter { !existing.contains($0.id) })
+        }
+        nextOffset = page.offset
+        hasMore = page.hasMore && !page.offset.isEmpty
+    }
+
+    @MainActor
+    private func loadMore() async {
+        guard !isLoadingMore, hasMore else { return }
+        await load(reset: false)
     }
 
     @MainActor

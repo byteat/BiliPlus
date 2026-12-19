@@ -1,0 +1,283 @@
+import Foundation
+
+struct PlayQuality: Identifiable, Hashable {
+    let qn: Int
+    let label: String
+    var id: Int { qn }
+}
+
+struct DashVideoTrack: Hashable {
+    let qn: Int
+    let url: URL
+    let codecid: Int
+    let codecs: String
+    let width: Int
+    let height: Int
+    let bandwidth: Int
+    let frameRate: Int
+}
+
+struct DashAudioTrack: Hashable {
+    let id: Int
+    let url: URL
+    let codecs: String
+    let bandwidth: Int
+}
+
+struct PlayStream {
+    let muxedURL: URL?
+    let videoTracks: [DashVideoTrack]
+    let audioTracks: [DashAudioTrack]
+    let qualities: [PlayQuality]
+    let duration: Double
+
+    func bestVideoTrack(preferring qn: Int) -> DashVideoTrack? {
+        guard !videoTracks.isEmpty else { return nil }
+        let filtered = videoTracks.filter { $0.qn <= qn }
+        let pool = filtered.isEmpty ? videoTracks : filtered
+        guard let bestQuality = pool.map(\.qn).max() else { return nil }
+        let sameQuality = pool.filter { $0.qn == bestQuality }
+        return sameQuality.sorted { lhs, rhs in
+            let lp = Self.codecPriority(lhs.codecid)
+            let rp = Self.codecPriority(rhs.codecid)
+            if lp != rp { return lp < rp }
+            return lhs.bandwidth > rhs.bandwidth
+        }.first
+    }
+
+    func audioTrack() -> DashAudioTrack? {
+        audioTracks.max { $0.bandwidth < $1.bandwidth }
+    }
+
+    private static func codecPriority(_ codecid: Int) -> Int {
+        switch codecid {
+        case 7: return 0   // H.264 / AVC：兼容性最好
+        case 12: return 1  // HEVC
+        case 13: return 2  // AV1
+        default: return 3
+        }
+    }
+}
+
+// MARK: - 响应模型
+
+private struct WbiPlayURLData: Decodable {
+    struct Dash: Decodable {
+        struct Video: Decodable {
+            let id: Int?
+            let baseUrl: String?
+            let baseUrlSnake: String?
+            let backupUrl: [String]?
+            let bandwidth: Int?
+            let codecs: String?
+            let codecid: Int?
+            let width: Int?
+            let height: Int?
+            let frameRate: Int?
+            let frameRateSnake: Int?
+
+            private enum CodingKeys: String, CodingKey {
+                case id, bandwidth, codecs, codecid, width, height
+                case baseUrl
+                case baseUrlSnake = "base_url"
+                case backupUrl = "backup_url"
+                case frameRate
+                case frameRateSnake = "frame_rate"
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = try? c.decodeIfPresent(Int.self, forKey: .id)
+                baseUrl = (try? c.decodeIfPresent(String.self, forKey: .baseUrl))
+                    ?? (try? c.decodeIfPresent(String.self, forKey: .baseUrlSnake))
+                backupUrl = try? c.decodeIfPresent([String].self, forKey: .backupUrl)
+                bandwidth = try? c.decodeIfPresent(Int.self, forKey: .bandwidth)
+                codecs = try? c.decodeIfPresent(String.self, forKey: .codecs)
+                codecid = try? c.decodeIfPresent(Int.self, forKey: .codecid)
+                width = try? c.decodeIfPresent(Int.self, forKey: .width)
+                height = try? c.decodeIfPresent(Int.self, forKey: .height)
+                frameRate = (try? c.decodeIfPresent(Int.self, forKey: .frameRate))
+                    ?? (try? c.decodeIfPresent(Int.self, forKey: .frameRateSnake))
+            }
+        }
+
+        struct Audio: Decodable {
+            let id: Int?
+            let baseUrl: String?
+            let baseUrlSnake: String?
+            let bandwidth: Int?
+            let codecs: String?
+
+            private enum CodingKeys: String, CodingKey {
+                case id, bandwidth, codecs
+                case baseUrl
+                case baseUrlSnake = "base_url"
+            }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                id = try? c.decodeIfPresent(Int.self, forKey: .id)
+                baseUrl = (try? c.decodeIfPresent(String.self, forKey: .baseUrl))
+                    ?? (try? c.decodeIfPresent(String.self, forKey: .baseUrlSnake))
+                bandwidth = try? c.decodeIfPresent(Int.self, forKey: .bandwidth)
+                codecs = try? c.decodeIfPresent(String.self, forKey: .codecs)
+            }
+        }
+
+        let duration: Double?
+        let video: [Video]?
+        let audio: [Audio]?
+    }
+
+    struct Durl: Decodable { let url: String? }
+
+    struct Format: Decodable {
+        let quality: Int?
+        let newDescription: String?
+        let displayDesc: String?
+        private enum CodingKeys: String, CodingKey {
+            case quality
+            case newDescription = "new_description"
+            case displayDesc = "display_desc"
+        }
+    }
+
+    let quality: Int?
+    let timelength: Double?
+    let dash: Dash?
+    let durl: [Durl]?
+    let supportFormats: [Format]?
+    private enum CodingKeys: String, CodingKey {
+        case quality, timelength, dash, durl
+        case supportFormats = "support_formats"
+    }
+}
+
+extension BiliService {
+    /// 获取 DASH 音视频轨与可用清晰度（WBI 签名），失败时回退到合流 MP4。
+    func playStream(for video: Video, cid: Int?, preferredQuality: Int = 80) async -> PlayStream? {
+        var targetCID = cid ?? video.cid
+        if targetCID <= 0, !video.bvid.isEmpty,
+           let detail = await self.video(bvid: video.bvid) {
+            targetCID = detail.cid > 0 ? detail.cid : (detail.pages.first?.cid ?? 0)
+        }
+        guard targetCID > 0 else { return nil }
+
+        var query: [String: String] = [
+            "cid": "\(targetCID)",
+            "qn": "120",
+            "fnval": "4048",
+            "fnver": "0",
+            "fourk": "1",
+            "try_look": "1",
+        ]
+        if !video.bvid.isEmpty {
+            query["bvid"] = video.bvid
+        } else if video.aid > 0 {
+            query["avid"] = "\(video.aid)"
+        }
+
+        if let envelope = try? await APIClient.shared.envelope(
+            "/x/player/wbi/playurl",
+            query: query,
+            signed: true,
+            as: WbiPlayURLData.self
+        ), envelope.code == 0, let data = envelope.data {
+            let videos: [DashVideoTrack] = (data.dash?.video ?? []).compactMap { item in
+                guard let raw = item.baseUrl ?? item.backupUrl?.first,
+                      let url = Self.resolvedHTTPSURL(raw) else { return nil }
+                return DashVideoTrack(
+                    qn: item.id ?? 0,
+                    url: url,
+                    codecid: item.codecid ?? 0,
+                    codecs: item.codecs ?? "",
+                    width: item.width ?? 0,
+                    height: item.height ?? 0,
+                    bandwidth: item.bandwidth ?? 0,
+                    frameRate: item.frameRate ?? 0
+                )
+            }
+            let audios: [DashAudioTrack] = (data.dash?.audio ?? []).compactMap { item in
+                guard let raw = item.baseUrl, let url = Self.resolvedHTTPSURL(raw) else { return nil }
+                return DashAudioTrack(
+                    id: item.id ?? 0,
+                    url: url,
+                    codecs: item.codecs ?? "",
+                    bandwidth: item.bandwidth ?? 0
+                )
+            }
+
+            var seen = Set<Int>()
+            var qualities: [PlayQuality] = []
+            for format in data.supportFormats ?? [] {
+                guard let qn = format.quality, seen.insert(qn).inserted else { continue }
+                let label = (format.newDescription?.isEmpty == false ? format.newDescription! : nil)
+                    ?? (format.displayDesc?.isEmpty == false ? format.displayDesc! : nil)
+                    ?? Self.qualityLabel(qn)
+                qualities.append(PlayQuality(qn: qn, label: label))
+            }
+            if qualities.isEmpty {
+                for qn in Set(videos.map(\.qn)).sorted(by: >) {
+                    qualities.append(PlayQuality(qn: qn, label: Self.qualityLabel(qn)))
+                }
+            }
+            qualities.sort { $0.qn > $1.qn }
+
+            let muxed = (data.durl ?? []).compactMap { $0.url.flatMap(Self.httpsURL) }.first
+            let duration = data.dash?.duration ?? ((data.timelength ?? 0) / 1000.0)
+            if !videos.isEmpty || muxed != nil {
+                return PlayStream(
+                    muxedURL: muxed,
+                    videoTracks: videos,
+                    audioTracks: audios,
+                    qualities: qualities,
+                    duration: duration
+                )
+            }
+        }
+
+        // 回退到合流 MP4
+        if let muxed = await muxedPlayURL(for: video, cid: targetCID) {
+            return PlayStream(
+                muxedURL: muxed,
+                videoTracks: [],
+                audioTracks: [],
+                qualities: [
+                    PlayQuality(qn: 64, label: "720P"),
+                    PlayQuality(qn: 32, label: "480P"),
+                    PlayQuality(qn: 16, label: "360P"),
+                ],
+                duration: Double(video.duration)
+            )
+        }
+        return nil
+    }
+
+    private static func qualityLabel(_ qn: Int) -> String {
+        switch qn {
+        case 6: return "240P"
+        case 16: return "360P"
+        case 32: return "480P"
+        case 64: return "720P"
+        case 74: return "720P60"
+        case 80: return "1080P"
+        case 112: return "1080P+"
+        case 116: return "1080P60"
+        case 120: return "4K"
+        case 125: return "HDR"
+        case 126: return "杜比视界"
+        case 127: return "8K"
+        default: return "\(qn)P"
+        }
+    }
+
+    private static func resolvedHTTPSURL(_ raw: String) -> URL? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        if text.hasPrefix("//") { text = "https:" + text }
+        if text.hasPrefix("http://") {
+            text = "https://" + String(text.dropFirst("http://".count))
+        }
+        return URL(string: text)
+    }
+}
