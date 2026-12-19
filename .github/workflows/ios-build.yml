@@ -57,6 +57,29 @@ jobs:
           path: DerivedData/Build/Products/Release-iphonesimulator/BiliPlus.app
           if-no-files-found: error
 
+      - name: Capture simulator screenshot
+        continue-on-error: true
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -E "iPhone 17 Pro|iPhone 17|iPhone 16 Pro|iPhone 16" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "selected device: $DEVICE"
+          if [ -z "$DEVICE" ]; then exit 0; fi
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b || true
+          xcrun simctl ui "$DEVICE" appearance light || true
+          xcrun simctl install "$DEVICE" DerivedData/Build/Products/Release-iphonesimulator/BiliPlus.app
+          xcrun simctl launch "$DEVICE" com.example.biliplus || true
+          sleep 8
+          xcrun simctl io "$DEVICE" screenshot home.png || true
+          xcrun simctl terminate "$DEVICE" com.example.biliplus || true
+
+      - name: Upload screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: BiliPlus-screenshot
+          path: home.png
+          if-no-files-found: ignore
+
       # 真机 arm64 未签名构建，供 AltStore / Sideloadly 等工具自签安装
       - name: Build for iOS Device (unsigned)
         run: |
