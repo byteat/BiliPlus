@@ -121,32 +121,73 @@ struct VideoDetailView: View {
         }
     }
 
+    private var downloadTask: DownloadTask? {
+        DownloadManager.shared.task(for: displayed)
+    }
+
+    private var downloadTitle: String {
+        guard let task = downloadTask else { return "下载" }
+        switch task.state {
+        case .finished: return "已下载"
+        case .downloading: return "\(Int(task.progress * 100))%"
+        case .paused: return "已暂停"
+        case .failed: return "重试"
+        case .waiting: return "等待"
+        }
+    }
+
+    private var downloadSymbol: String {
+        guard let task = downloadTask else { return "arrow.down.circle" }
+        switch task.state {
+        case .finished: return "checkmark.circle.fill"
+        case .downloading: return "arrow.down.circle.fill"
+        case .failed: return "arrow.clockwise.circle"
+        case .waiting, .paused: return "pause.circle"
+        }
+    }
+
     private var actionButtons: some View {
-        GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 8) {
-                actionButton("点赞", systemImage: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
-                             active: liked) {
-                    liked.toggle()
-                    if liked { disliked = false }
-                    toast = liked ? "已点赞" : "已取消点赞"
+        HStack(spacing: 6) {
+            actionButton("点赞", systemImage: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
+                         active: liked) {
+                liked.toggle()
+                if liked { disliked = false }
+                toast = liked ? "已点赞" : "已取消点赞"
+            }
+            actionButton("点踩", systemImage: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
+                         active: disliked) {
+                disliked.toggle()
+                if disliked { liked = false }
+                toast = disliked ? "已点踩" : "已取消点踩"
+            }
+            actionButton("投币", systemImage: coined ? "bitcoinsign.circle.fill" : "bitcoinsign.circle", active: coined) {
+                coined.toggle()
+                toast = coined ? "投币成功" : "已取消投币"
+            }
+            actionButton("收藏", systemImage: favorited ? "star.fill" : "star", active: favorited) {
+                favorited.toggle()
+                toast = favorited ? "已加入收藏" : "已取消收藏"
+            }
+            actionButton(downloadTitle, systemImage: downloadSymbol, active: downloadTask != nil) {
+                if let task = downloadTask {
+                    if task.state == .failed || task.state == .paused {
+                        DownloadManager.shared.pause(task.id)
+                        toast = "重新开始下载"
+                    } else if task.state == .finished {
+                        toast = "已下载，可离线播放"
+                    } else if task.state == .downloading {
+                        DownloadManager.shared.pause(task.id)
+                        toast = "已暂停下载"
+                    } else {
+                        toast = "已在下载队列中"
+                    }
+                } else {
+                    DownloadManager.shared.enqueue(displayed, quality: "720P")
+                    toast = "已开始下载 720P"
                 }
-                actionButton("点踩", systemImage: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
-                             active: disliked) {
-                    disliked.toggle()
-                    if disliked { liked = false }
-                    toast = disliked ? "已点踩" : "已取消点踩"
-                }
-                actionButton("投币", systemImage: coined ? "bitcoinsign.circle.fill" : "bitcoinsign.circle", active: coined) {
-                    coined.toggle()
-                    toast = coined ? "投币成功" : "已取消投币"
-                }
-                actionButton("收藏", systemImage: favorited ? "star.fill" : "star", active: favorited) {
-                    favorited.toggle()
-                    toast = favorited ? "已加入收藏" : "已取消收藏"
-                }
-                actionButton("分享", systemImage: "square.and.arrow.up", active: false) {
-                    toast = "视频链接已复制：bilibili.com/video/\(displayed.bvid)"
-                }
+            }
+            actionButton("分享", systemImage: "square.and.arrow.up", active: false) {
+                toast = "视频链接已复制：bilibili.com/video/\(displayed.bvid)"
             }
         }
     }

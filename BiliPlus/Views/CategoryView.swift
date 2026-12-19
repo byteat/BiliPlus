@@ -59,9 +59,12 @@ struct CategoryView: View {
     }
 }
 
-/// 分区详情：展示该分区下的视频网格，布局同样跟随卡片样式设置。
+/// 分区详情：从排行榜接口拉取该分区视频，失败时回退到演示数据。
 struct CategoryDetailView: View {
     let category: Category
+
+    @State private var videos: [Video] = []
+    @State private var isLoading = true
 
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
@@ -74,16 +77,20 @@ struct CategoryDetailView: View {
 
     var body: some View {
         ScrollView {
-            if category.videos.isEmpty {
+            if isLoading && videos.isEmpty {
+                ProgressView("正在加载\(category.name)分区…")
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 80)
+            } else if videos.isEmpty {
                 EmptyStateView(
                     symbol: "square.grid.2x2",
                     title: "该分区暂无视频",
-                    message: "换个分区看看吧"
+                    message: "下拉刷新或换个分区看看吧"
                 )
                 .padding(.top, 60)
             } else {
                 LazyVGrid(columns: gridColumns, spacing: 14) {
-                    ForEach(category.videos) { video in
+                    ForEach(videos) { video in
                         VideoCard(video: video)
                     }
                 }
@@ -94,5 +101,18 @@ struct CategoryDetailView: View {
         .background(WallpaperBackground())
         .navigationTitle(category.name)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: category.id) {
+            await load()
+        }
+        .refreshable {
+            await load()
+        }
+    }
+
+    @MainActor
+    private func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        videos = await BiliService.shared.rankingVideos(rid: category.id)
     }
 }

@@ -12,19 +12,28 @@ struct CommentsView: View {
     @State private var liked: Set<Int64> = []
     @State private var replyTo: Comment?
     @State private var draft = ""
+    @State private var total = 0
+    @State private var nextOffset = ""
+    @State private var isEnd = false
+    @State private var isLoading = true
+    @State private var isLoadingMore = false
 
     private var allComments: [Comment] { localComments + comments }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("评论 \(allComments.count)")
+                Text("评论 \(total > 0 ? total : allComments.count)")
                     .font(.headline)
                 Spacer()
                 SegmentedPills(items: CommentSort.allCases, label: { $0.label }, selection: $sort)
             }
 
-            if allComments.isEmpty {
+            if isLoading && allComments.isEmpty {
+                ProgressView("正在加载评论…")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+            } else if allComments.isEmpty {
                 EmptyStateView(
                     symbol: "bubble.left.and.bubble.right",
                     title: "还没有评论",
@@ -34,18 +43,69 @@ struct CommentsView: View {
                 ForEach(allComments) { comment in
                     commentCard(comment)
                 }
+
+                if !isEnd {
+                    Button {
+                        Task { await loadMore() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isLoadingMore {
+                                ProgressView().controlSize(.small)
+                            }
+                            Text(isLoadingMore ? "加载中…" : "加载更多评论")
+                                .font(.caption.weight(.medium))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.plain)
+                    .appGlass(.capsule)
+                    .disabled(isLoadingMore)
+                }
             }
 
             composer
         }
         .task(id: sort) {
-            await load()
+            await load(reset: true)
         }
     }
 
     @MainActor
-    private func load() async {
-        comments = await BiliService.shared.comments(aid: aid, sort: sort)
+    private func load(reset: Bool) async {
+        if reset {
+            isLoading = true
+            comments = []
+            total = 0
+            nextOffset = ""
+            isEnd = false
+            expandedText.removeAll()
+            expandedReplies.removeAll()
+        }
+        defer { isLoading = false }
+
+        let page = await BiliService.shared.comments(
+            aid: aid,
+            sort: sort,
+            offset: reset ? "" : nextOffset
+        )
+        if reset {
+            comments = page.comments
+        } else {
+            let existing = Set(comments.map(\.id))
+            comments.append(contentsOf: page.comments.filter { !existing.contains($0.id) })
+        }
+        total = page.total
+        nextOffset = page.nextOffset
+        isEnd = page.isEnd || page.nextOffset.isEmpty
+    }
+
+    @MainActor
+    private func loadMore() async {
+        guard !isLoadingMore, !isEnd else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        await load(reset: false)
     }
 
     // MARK: 评论卡片

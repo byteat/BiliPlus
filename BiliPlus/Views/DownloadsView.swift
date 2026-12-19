@@ -1,13 +1,13 @@
 import SwiftUI
 
-/// 下载管理：进行中任务进度/暂停/取消，已完成按视频分组（官网 1072）
+/// 下载管理：真实下载任务、进度、暂停/继续、取消，已完成可离线播放。
 struct DownloadsView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
-                if !DownloadManager.shared.activeTasks.isEmpty {
-                    SectionHeader(title: "进行中（\(DownloadManager.shared.activeTasks.count)）")
-                    ForEach(DownloadManager.shared.activeTasks) { task in
+                if !DownloadManager.shared.activeDownloads.isEmpty {
+                    SectionHeader(title: "进行中（\(DownloadManager.shared.activeDownloads.count)）")
+                    ForEach(DownloadManager.shared.activeDownloads) { task in
                         activeRow(task)
                     }
                 }
@@ -27,15 +27,9 @@ struct DownloadsView: View {
                     EmptyStateView(
                         symbol: "arrow.down.circle",
                         title: "暂无下载任务",
-                        message: "点击下方按钮添加演示任务，观察进度与队列推进"
+                        message: "在视频播放页点击「下载」即可离线缓存"
                     )
                 }
-
-                Button("添加演示下载") {
-                    let video = DemoData.videos[DownloadManager.shared.tasks.count % DemoData.videos.count]
-                    DownloadManager.shared.enqueue(video)
-                }
-                .buttonStyle(.glass)
             }
             .padding(16)
             .padding(.bottom, 40)
@@ -43,17 +37,6 @@ struct DownloadsView: View {
         .background(WallpaperBackground())
         .navigationTitle("下载管理")
         .navigationBarTitleDisplayMode(.inline)
-        .task {
-            await pumpDownloads()
-        }
-    }
-
-    @MainActor
-    private func pumpDownloads() async {
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(500))
-            DownloadManager.shared.tick()
-        }
     }
 
     @ViewBuilder
@@ -70,33 +53,72 @@ struct DownloadsView: View {
                         Text("\(task.quality) · \(stateLabel(task.state))")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
+                        if let error = task.errorMessage {
+                            Text(error)
+                                .font(.caption2)
+                                .foregroundStyle(.red)
+                                .lineLimit(2)
+                        }
                     }
                     Spacer()
                 }
 
-                ProgressView(value: task.progress)
-                    .tint(SettingsStore.shared.accent.color)
-
-                HStack {
-                    Text("\(Int(task.progress * 100))%")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button {
-                        DownloadManager.shared.pause(task.id)
-                    } label: {
-                        Label(task.state == .paused ? "继续" : "暂停",
-                              systemImage: task.state == .paused ? "play.fill" : "pause.fill")
+                if task.state == .downloading || task.state == .paused {
+                    ProgressView(value: task.progress)
+                        .tint(SettingsStore.shared.accent.color)
+                    HStack {
+                        Text("\(Int(task.progress * 100))%")
                             .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            DownloadManager.shared.pause(task.id)
+                        } label: {
+                            Label(task.state == .paused ? "继续" : "暂停",
+                                  systemImage: task.state == .paused ? "play.fill" : "pause.fill")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.glass)
+                        Button(role: .destructive) {
+                            DownloadManager.shared.cancel(task.id)
+                        } label: {
+                            Label("取消", systemImage: "xmark")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.glass)
                     }
-                    .buttonStyle(.glass)
-                    Button(role: .destructive) {
-                        DownloadManager.shared.cancel(task.id)
-                    } label: {
-                        Label("取消", systemImage: "xmark")
+                } else if task.state == .failed {
+                    HStack {
+                        Spacer()
+                        Button {
+                            DownloadManager.shared.pause(task.id)
+                        } label: {
+                            Label("重试", systemImage: "arrow.clockwise")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.glass)
+                        Button(role: .destructive) {
+                            DownloadManager.shared.cancel(task.id)
+                        } label: {
+                            Label("移除", systemImage: "xmark")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.glass)
+                    }
+                } else {
+                    HStack {
+                        ProgressView().controlSize(.small)
+                        Text("等待中…")
                             .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button(role: .destructive) {
+                            DownloadManager.shared.cancel(task.id)
+                        } label: {
+                            Text("取消").font(.caption2)
+                        }
+                        .buttonStyle(.glass)
                     }
-                    .buttonStyle(.glass)
                 }
             }
             .padding(12)
@@ -113,23 +135,30 @@ struct DownloadsView: View {
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                     Spacer()
-                    Text("\(group.tasks.count) 个分 P")
+                    Text("\(group.tasks.count) 个视频")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
                 ForEach(group.tasks) { task in
-                    HStack(spacing: 6) {
-                        Image(systemName: "film")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text(task.quality)
-                            .font(.caption2)
-                        Spacer()
-                        Image(systemName: "checkmark")
-                            .font(.caption2)
-                            .foregroundStyle(.green)
+                    NavigationLink(value: Route.video(task.video)) {
+                        HStack(spacing: 6) {
+                            Image(systemName: "play.circle.fill")
+                                .font(.caption2)
+                                .foregroundStyle(SettingsStore.shared.accent.color)
+                            Text(task.quality)
+                                .font(.caption2)
+                            Text("离线可播放")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
+                        .padding(.leading, 12)
+                        .contentShape(Rectangle())
                     }
-                    .padding(.leading, 12)
+                    .buttonStyle(.plain)
                 }
             }
             .padding(12)

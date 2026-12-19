@@ -23,10 +23,13 @@ struct PlayerView: View {
     @State private var fill = true
     @State private var lastVolumeDrag: CGFloat = 0
     @State private var lastProgressSave: Date = .distantPast
-    @State private var quality = "1080P"
+    @State private var quality = "720P"
+    @State private var isLoadingStream = false
+    @State private var streamError = false
 
-    /// 公开示例视频；加载失败或网络不可达时继续显示封面
-    private let sampleURL = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4"
+    private var currentCID: Int {
+        PlayerStore.shared.selectedPageID ?? video.cid
+    }
 
     var body: some View {
         ZStack {
@@ -55,7 +58,36 @@ struct PlayerView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
             }
 
-            // 6. 上下渐变遮罩 + 控件
+            // 6. 加载 / 失败状态
+            if isLoadingStream {
+                HStack(spacing: 8) {
+                    ProgressView().tint(.white)
+                    Text("正在获取视频…").font(.caption.weight(.medium))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
+                .background(.black.opacity(0.5), in: Capsule())
+                .allowsHitTesting(false)
+            } else if streamError {
+                Button {
+                    Task { await loadStream(cid: currentCID) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.clockwise")
+                        Text("视频源加载失败，点按重试")
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 9)
+                    .background(.black.opacity(0.55), in: Capsule())
+                    .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 0.5))
+                }
+                .buttonStyle(.plain)
+            }
+
+            // 7. 上下渐变遮罩 + 控件
             if showControls {
                 scrims
                 controls
@@ -64,6 +96,9 @@ struct PlayerView: View {
         }
         .clipped()
         .onAppear { setupPlayer() }
+        .task(id: currentCID) {
+            await loadStream(cid: currentCID)
+        }
         .onDisappear {
             PlayerStore.shared.saveProgress()
             teardownPlayer()
@@ -143,8 +178,8 @@ struct PlayerView: View {
             Spacer(minLength: 4)
 
             Menu {
-                ForEach(["1080P 高清", "720P", "480P", "360P"], id: \.self) { option in
-                    Button(option) { quality = option.hasPrefix("1080P") ? "1080P" : option }
+                ForEach(["720P 高清", "480P 清晰", "360P 流畅"], id: \.self) { option in
+                    Button(option) { quality = String(option.prefix(4)) }
                 }
             } label: {
                 HStack(spacing: 3) {
@@ -178,6 +213,9 @@ struct PlayerView: View {
 
             Menu {
                 Button("画中画") { PlayerStore.shared.pipRequested = true }
+                Button("下载视频") {
+                    DownloadManager.shared.enqueue(video, quality: "720P")
+                }
                 Button("稍后再看") {}
                 Button("不感兴趣") {}
                 Button("举报", role: .destructive) {}
@@ -328,10 +366,32 @@ struct PlayerView: View {
         PlayerStore.shared.position = saved
     }
 
-    private func setupPlayer() {
-        if player.currentItem == nil, let url = URL(string: sampleURL) {
-            player.replaceCurrentItem(with: AVPlayerItem(url: url))
+    /// 获取真实播放流（优先本地已下载文件），并恢复到上次播放位置。
+    private func loadStream(cid: Int) async {
+        isLoadingStream = true
+        streamError = false
+        defer { isLoadingStream = false }
+
+        var url: URL?
+        if let local = DownloadManager.shared.localURL(for: video) {
+            url = local
+        } else {
+            url = await BiliService.shared.muxedPlayURL(for: video, cid: cid > 0 ? cid : nil)
         }
+        guard !Task.isCancelled else { return }
+        guard let url else {
+            streamError = true
+            return
+        }
+
+        let asset = AVURLAsset(
+            url: url,
+            options: ["AVURLAssetHTTPHeaderFieldsKey": APIClient.playbackHeaders]
+        )
+        let item = AVPlayerItem(asset: asset)
+        player.replaceCurrentItem(with: item)
+        player.volume = Float(PlayerStore.shared.volume)
+
         if let current = PlayerStore.shared.current {
             let saved = PlayerStore.shared.resumableSeconds(for: current)
             if saved > 0 {
@@ -339,6 +399,10 @@ struct PlayerView: View {
                 PlayerStore.shared.position = saved
             }
         }
+        player.rate = PlayerStore.shared.isPlaying ? Float(PlayerStore.shared.speed) : 0
+    }
+
+    private func setupPlayer() {
         player.volume = Float(PlayerStore.shared.volume)
         player.rate = PlayerStore.shared.isPlaying ? Float(PlayerStore.shared.speed) : 0
 

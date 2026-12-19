@@ -51,19 +51,22 @@ enum DemoData {
                     imageURLs: [], video: videos[5], likes: 980, comments: 120, shares: 30, followed: true, kind: .video),
     ]
 
+    /// id 使用 B 站真实的 rid，分区详情页据此拉取该分区排行榜
     static let categories: [Category] = [
-        Category(id: 1, name: "动画", symbol: "sparkles", tint: "#FF7BA9", videos: Array(videos[2...4])),
-        Category(id: 2, name: "音乐", symbol: "music.note", tint: "#7C6BFF", videos: [videos[3]]),
-        Category(id: 3, name: "游戏", symbol: "gamecontroller.fill", tint: "#36C5A7", videos: [videos[4]]),
-        Category(id: 4, name: "知识", symbol: "book.closed.fill", tint: "#4A90E2", videos: [videos[5]]),
-        Category(id: 5, name: "科技", symbol: "cpu.fill", tint: "#5AC8FA", videos: [videos[0], videos[10]]),
-        Category(id: 6, name: "生活", symbol: "house.fill", tint: "#FF9F43", videos: [videos[7], videos[11]]),
-        Category(id: 7, name: "美食", symbol: "fork.knife", tint: "#FF6B6B", videos: [videos[7]]),
-        Category(id: 8, name: "旅行", symbol: "map.fill", tint: "#00B894", videos: [videos[6]]),
-        Category(id: 9, name: "摄影", symbol: "camera.fill", tint: "#A29BFE", videos: [videos[8]]),
-        Category(id: 10, name: "影视", symbol: "film.fill", tint: "#E17055", videos: [videos[0], videos[1]]),
-        Category(id: 11, name: "动物圈", symbol: "pawprint.fill", tint: "#FDCB6E", videos: [videos[11]]),
-        Category(id: 12, name: "鬼畜", symbol: "waveform.path.ecg", tint: "#6C5CE7", videos: [videos[3]]),
+        Category(id: 1005, name: "动画", symbol: "sparkles", tint: "#FF7BA9", videos: Array(videos[2...4])),
+        Category(id: 1003, name: "音乐", symbol: "music.note", tint: "#7C6BFF", videos: [videos[3]]),
+        Category(id: 1004, name: "舞蹈", symbol: "figure.dance", tint: "#FF6FB5", videos: [videos[6]]),
+        Category(id: 1008, name: "游戏", symbol: "gamecontroller.fill", tint: "#36C5A7", videos: [videos[4]]),
+        Category(id: 1010, name: "知识", symbol: "book.closed.fill", tint: "#4A90E2", videos: [videos[5]]),
+        Category(id: 1012, name: "科技", symbol: "cpu.fill", tint: "#5AC8FA", videos: [videos[0], videos[10]]),
+        Category(id: 1018, name: "运动", symbol: "figure.run", tint: "#00B894", videos: [videos[6]]),
+        Category(id: 1013, name: "汽车", symbol: "car.fill", tint: "#E17055", videos: [videos[8]]),
+        Category(id: 1020, name: "美食", symbol: "fork.knife", tint: "#FF9F43", videos: [videos[7]]),
+        Category(id: 1024, name: "动物", symbol: "pawprint.fill", tint: "#FDCB6E", videos: [videos[11]]),
+        Category(id: 1007, name: "鬼畜", symbol: "waveform.path.ecg", tint: "#6C5CE7", videos: [videos[3]]),
+        Category(id: 1014, name: "时尚", symbol: "tshirt.fill", tint: "#FD79A8", videos: [videos[7]]),
+        Category(id: 1002, name: "娱乐", symbol: "theatermasks.fill", tint: "#A29BFE", videos: [videos[1]]),
+        Category(id: 1001, name: "影视", symbol: "film.fill", tint: "#E17055", videos: [videos[0], videos[1]]),
     ]
 
     static let liveTitles = ["直播中：午夜聊天室", "游戏实况：新版本首通", "音乐电台：点歌环节", "手工直播：玻璃书屋进度"]

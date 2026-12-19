@@ -3,10 +3,11 @@ import Foundation
 struct Comment: Identifiable, Hashable, Decodable {
     let id: Int64
     let author: String
+    let authorMid: Int
     let avatar: String
     let level: Int
-    let isUploader: Bool
-    let isPinned: Bool
+    var isUploader: Bool
+    var isPinned: Bool
     let content: String
     let imageURLs: [String]
     let timeText: String
@@ -22,11 +23,20 @@ struct Comment: Identifiable, Hashable, Decodable {
     }
 
     private enum MemberKeys: String, CodingKey {
-        case name = "uname", avatar, level
+        case mid, name = "uname", avatar, level
+        case levelInfo = "level_info"
+    }
+
+    private enum LevelKeys: String, CodingKey {
+        case currentLevel = "current_level"
     }
 
     private enum ContentKeys: String, CodingKey {
-        case message, images
+        case message, images, pictures
+    }
+
+    private enum PictureKeys: String, CodingKey {
+        case imgSrc = "img_src"
     }
 
     private enum ControlKeys: String, CodingKey {
@@ -43,14 +53,35 @@ struct Comment: Identifiable, Hashable, Decodable {
         let member = try c.nestedContainer(keyedBy: MemberKeys.self, forKey: .member)
         author = try member.decodeIfPresent(String.self, forKey: .name) ?? "匿名用户"
         avatar = try member.decodeIfPresent(String.self, forKey: .avatar) ?? ""
-        level = try member.decodeIfPresent(Int.self, forKey: .level) ?? 0
+        if let midInt = try? member.decodeIfPresent(Int.self, forKey: .mid) {
+            authorMid = midInt
+        } else if let midString = try? member.decodeIfPresent(String.self, forKey: .mid) {
+            authorMid = Int(midString) ?? 0
+        } else {
+            authorMid = 0
+        }
+        var levelValue = try member.decodeIfPresent(Int.self, forKey: .level) ?? 0
+        if levelValue == 0,
+           let info = try? member.nestedContainer(keyedBy: LevelKeys.self, forKey: .levelInfo) {
+            levelValue = try info.decodeIfPresent(Int.self, forKey: .currentLevel) ?? 0
+        }
+        level = levelValue
 
         let body = try c.nestedContainer(keyedBy: ContentKeys.self, forKey: .content)
         content = try body.decodeIfPresent(String.self, forKey: .message) ?? ""
-        imageURLs = try body.decodeIfPresent([String].self, forKey: .images) ?? []
+        var images = try body.decodeIfPresent([String].self, forKey: .images) ?? []
+        if images.isEmpty,
+           let pictures = try? body.decodeIfPresent([Picture], forKey: .pictures) {
+            images = pictures.map(\.imgSrc)
+        }
+        imageURLs = images
 
         if let timestamp = try c.decodeIfPresent(TimeInterval.self, forKey: .ctime), timestamp > 0 {
-            let days = Calendar.current.dateComponents([.day], from: Date(timeIntervalSince1970: timestamp), to: Date()).day ?? 0
+            let days = Calendar.current.dateComponents(
+                [.day],
+                from: Date(timeIntervalSince1970: timestamp),
+                to: Date()
+            ).day ?? 0
             timeText = days <= 0 ? "今天" : days == 1 ? "昨天" : "\(days) 天前"
         } else {
             timeText = ""
@@ -64,9 +95,15 @@ struct Comment: Identifiable, Hashable, Decodable {
         isPinned = content.hasPrefix("置顶") || location == "置顶"
     }
 
+    private struct Picture: Decodable {
+        let imgSrc: String
+        private enum CodingKeys: String, CodingKey { case imgSrc = "img_src" }
+    }
+
     init(
         id: Int64,
         author: String,
+        authorMid: Int = 0,
         avatar: String = "",
         level: Int = 5,
         isUploader: Bool = false,
@@ -80,6 +117,7 @@ struct Comment: Identifiable, Hashable, Decodable {
     ) {
         self.id = id
         self.author = author
+        self.authorMid = authorMid
         self.avatar = avatar
         self.level = level
         self.isUploader = isUploader
@@ -90,5 +128,47 @@ struct Comment: Identifiable, Hashable, Decodable {
         self.location = location
         self.likes = likes
         self.replies = replies
+    }
+}
+
+// MARK: - /x/v2/reply/wbi/main 响应
+
+struct CommentPage {
+    let comments: [Comment]
+    let nextOffset: String
+    let isEnd: Bool
+    let total: Int
+}
+
+struct ReplyMainData: Decodable {
+    let replies: [Comment]?
+    let topReplies: [Comment]?
+    let cursor: Cursor?
+    let upper: Upper?
+
+    private enum CodingKeys: String, CodingKey {
+        case replies, cursor, upper
+        case topReplies = "top_replies"
+    }
+
+    struct Cursor: Decodable {
+        let isEnd: Bool?
+        let allCount: Int?
+        let paginationReply: Pagination?
+        private enum CodingKeys: String, CodingKey {
+            case isEnd = "is_end"
+            case allCount = "all_count"
+            case paginationReply = "pagination_reply"
+        }
+        struct Pagination: Decodable {
+            let nextOffset: String?
+            private enum CodingKeys: String, CodingKey {
+                case nextOffset = "next_offset"
+            }
+        }
+    }
+
+    struct Upper: Decodable {
+        let mid: Int?
     }
 }

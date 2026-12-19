@@ -1,5 +1,19 @@
 import Foundation
 
+struct PlayURLData: Decodable {
+    let quality: Int?
+    let durl: [Durl]?
+
+    struct Durl: Decodable {
+        let url: String?
+        let backupUrl: [String]?
+        private enum CodingKeys: String, CodingKey {
+            case url
+            case backupUrl = "backup_url"
+        }
+    }
+}
+
 /// 直接访问 B 站公开接口；失败时回退到本地演示数据，保证界面永远可用。
 @MainActor
 final class BiliService {
@@ -24,7 +38,7 @@ final class BiliService {
 
     func recommended() async -> [Video] {
         let videos = await popular()
-        return videos.enumerated().map { $0.element }.shuffled()
+        return videos.shuffled()
     }
 
     func search(keyword: String, kind: SearchKind) async -> [Video] {
@@ -33,6 +47,7 @@ final class BiliService {
             let envelope = try await APIClient.shared.envelope(
                 "/x/web-interface/search/type",
                 query: ["search_type": "video", "keyword": keyword, "page": "1"],
+                signed: true,
                 as: SearchResultEnvelope.self
             )
             guard envelope.code == 0, let results = envelope.data?.result, !results.isEmpty else {
@@ -45,6 +60,7 @@ final class BiliService {
     }
 
     func video(bvid: String) async -> Video? {
+        guard !bvid.isEmpty else { return nil }
         do {
             let envelope = try await APIClient.shared.envelope(
                 "/x/web-interface/view",
@@ -57,30 +73,143 @@ final class BiliService {
         }
     }
 
-    func comments(aid: Int, sort: CommentSort) async -> [Comment] {
-        let key = "\(aid)-\(sort.rawValue)"
-        if let cached = SearchCache.comments[key] { return cached }
+    /// 获取合流 MP4 播放地址（platform=html5，最高 720P），供 AVPlayer 直接播放。
+    func muxedPlayURL(for video: Video, cid: Int? = nil) async -> URL? {
+        var targetCID = cid ?? video.cid
+        if targetCID <= 0, !video.bvid.isEmpty,
+           let detail = await video(bvid: video.bvid) {
+            targetCID = detail.cid > 0 ? detail.cid : (detail.pages.first?.cid ?? 0)
+        }
+        guard targetCID > 0 else { return nil }
+
+        var query: [String: String] = [
+            "cid": "\(targetCID)",
+            "qn": "64",
+            "platform": "html5",
+            "high_quality": "1",
+        ]
+        if !video.bvid.isEmpty {
+            query["bvid"] = video.bvid
+        } else if video.aid > 0 {
+            query["avid"] = "\(video.aid)"
+        }
+
         do {
             let envelope = try await APIClient.shared.envelope(
-                "/x/v2/reply",
-                query: [
-                    "pn": "1", "ps": "20", "type": "1",
-                    "oid": "\(aid)", "sort": "\(sort.rawValue)",
-                ],
-                as: ReplyList.self
+                "/x/player/playurl",
+                query: query,
+                as: PlayURLData.self
             )
-            guard envelope.code == 0, let replies = envelope.data?.replies, !replies.isEmpty else {
-                return DemoData.comments
+            guard envelope.code == 0, let raw = envelope.data?.durl?.first?.url else {
+                return nil
             }
-            SearchCache.comments[key] = replies
-            return replies
+            return Self.httpsURL(raw)
         } catch {
-            return DemoData.comments
+            return nil
         }
     }
 
+    private static func httpsURL(_ raw: String) -> URL? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if text.hasPrefix("//") { text = "https:" + text }
+        if text.hasPrefix("http://") {
+            text = "https://" + String(text.dropFirst("http://".count))
+        }
+        return URL(string: text)
+    }
+
+    /// 评论主接口（WBI 签名，支持热/新排序与翻页）。
+    func comments(aid: Int, sort: CommentSort, offset: String = "") async -> CommentPage {
+        let pagination = "{\"offset\":\"\(offset)\"}"
+        let mode = sort == .hot ? "3" : "2"
+        let query: [String: String] = [
+            "oid": "\(aid)",
+            "type": "1",
+            "mode": mode,
+            "plat": "1",
+            "web_location": "1315871",
+            "pagination_str": pagination,
+        ]
+
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/v2/reply/wbi/main",
+                query: query,
+                signed: true,
+                as: ReplyMainData.self
+            )
+            if envelope.code == 0, let data = envelope.data {
+                return Self.commentPage(from: data, offset: offset)
+            }
+        } catch {
+            // 签名接口失败时尝试旧的公开接口
+        }
+
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/v2/reply/main",
+                query: query,
+                as: ReplyMainData.self
+            )
+            if envelope.code == 0, let data = envelope.data {
+                return Self.commentPage(from: data, offset: offset)
+            }
+        } catch {
+            // fall through
+        }
+
+        if offset.isEmpty {
+            return CommentPage(comments: DemoData.comments, nextOffset: "", isEnd: true, total: DemoData.comments.count)
+        }
+        return CommentPage(comments: [], nextOffset: "", isEnd: true, total: 0)
+    }
+
+    private static func commentPage(from data: ReplyMainData, offset: String) -> CommentPage {
+        let uploaderMid = data.upper?.mid
+        var result: [Comment] = []
+
+        func prepare(_ item: Comment, pinned: Bool) -> Comment {
+            var copy = item
+            copy.isPinned = copy.isPinned || pinned
+            if let uploaderMid, copy.authorMid == uploaderMid {
+                copy.isUploader = true
+            }
+            return copy
+        }
+
+        if offset.isEmpty, let top = data.topReplies {
+            result.append(contentsOf: top.map { prepare($0, pinned: true) })
+        }
+        if let replies = data.replies {
+            result.append(contentsOf: replies.map { prepare($0, pinned: false) })
+        }
+
+        var seen = Set<Int64>()
+        result = result.filter { seen.insert($0.id).inserted }
+        let next = data.cursor?.paginationReply?.nextOffset ?? ""
+        let isEnd = data.cursor?.isEnd ?? next.isEmpty
+        let total = data.cursor?.allCount ?? result.count
+        return CommentPage(comments: result, nextOffset: isEnd ? "" : next, isEnd: isEnd, total: total)
+    }
+
+    /// 分区排行榜：每个分区返回约 100 条视频。
+    func rankingVideos(rid: Int) async -> [Video] {
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/ranking/v2",
+                query: ["rid": "\(rid)", "type": "all"],
+                as: PopularList.self
+            )
+            if envelope.code == 0, let list = envelope.data?.list, !list.isEmpty {
+                return list
+            }
+        } catch {
+            // fall through
+        }
+        return DemoData.categories.first { $0.id == rid }?.videos ?? DemoData.videos
+    }
+
     func dynamics() async -> [DynamicItem] {
-        // 动态接口需要登录态与 WBI 签名，演示版直接返回本地样例
         SearchCache.dynamics = DemoData.dynamics
         return DemoData.dynamics
     }

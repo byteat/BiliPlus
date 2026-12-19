@@ -11,13 +11,27 @@ struct DownloadTask: Identifiable, Hashable {
     var state: State
     var quality: String
     let createdAt: Date
+    var localURL: URL?
+    var totalBytes: Int64
+    var errorMessage: String?
 
-    init(video: Video, quality: String = "1080P") {
-        id = video.id + "-" + UUID().uuidString.prefix(6)
+    init(
+        video: Video,
+        quality: String = "720P",
+        id: String? = nil,
+        state: State = .waiting,
+        progress: Double = 0,
+        localURL: URL? = nil,
+        createdAt: Date = Date(),
+        totalBytes: Int64 = 0
+    ) {
+        self.id = id ?? video.id
         self.video = video
-        progress = 0
-        state = .waiting
+        self.progress = progress
+        self.state = state
         self.quality = quality
-        createdAt = Date()
+        self.createdAt = createdAt
+        self.localURL = localURL
+        self.totalBytes = totalBytes
     }
 }

@@ -68,27 +68,37 @@ struct RootTabView: View {
         NavigationStack(path: $path) {
             TabView(selection: $selection) {
                 if SettingsStore.shared.isTabEnabled(.home) {
-                    Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
+                    Tab(value: AppTab.home) {
                         tabContent(for: .home)
+                    } label: {
+                        Label(AppTab.home.title, systemImage: AppTab.home.symbol)
                     }
                 }
                 if SettingsStore.shared.isTabEnabled(.follow) {
-                    Tab(AppTab.follow.title, systemImage: AppTab.follow.symbol, value: AppTab.follow) {
+                    Tab(value: AppTab.follow) {
                         tabContent(for: .follow)
+                    } label: {
+                        Label(AppTab.follow.title, systemImage: AppTab.follow.symbol)
                     }
                 }
                 if SettingsStore.shared.isTabEnabled(.category) {
-                    Tab(AppTab.category.title, systemImage: AppTab.category.symbol, value: AppTab.category) {
+                    Tab(value: AppTab.category) {
                         tabContent(for: .category)
+                    } label: {
+                        Label(AppTab.category.title, systemImage: AppTab.category.symbol)
                     }
                 }
                 if SettingsStore.shared.isTabEnabled(.mine) {
-                    Tab(AppTab.mine.title, systemImage: AppTab.mine.symbol, value: AppTab.mine) {
+                    Tab(value: AppTab.mine) {
                         tabContent(for: .mine)
+                    } label: {
+                        Label(AppTab.mine.title, systemImage: AppTab.mine.symbol)
                     }
                 }
-                Tab("搜索", systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
+                Tab(value: AppTab.search, role: .search) {
                     tabContent(for: .search)
+                } label: {
+                    Label(AppTab.search.title, systemImage: AppTab.search.symbol)
                 }
             }
             .tint(SettingsStore.shared.accent.color)
