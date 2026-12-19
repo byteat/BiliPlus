@@ -179,10 +179,12 @@ private struct MsgReplyPayload: Decodable {
         let sourceContent: String?
         let targetReplyContent: String?
         let business: String?
+        let nativeUri: String?
         private enum CodingKeys: String, CodingKey {
             case sourceContent = "source_content"
             case targetReplyContent = "target_reply_content"
             case business
+            case nativeUri = "native_uri"
         }
     }
     struct Item: Decodable {
@@ -202,9 +204,11 @@ private struct MsgAtPayload: Decodable {
     struct Content: Decodable {
         let sourceContent: String?
         let business: String?
+        let nativeUri: String?
         private enum CodingKeys: String, CodingKey {
             case sourceContent = "source_content"
             case business
+            case nativeUri = "native_uri"
         }
     }
     struct Item: Decodable {
@@ -224,6 +228,11 @@ private struct MsgLikePayload: Decodable {
     struct Content: Decodable {
         let title: String?
         let business: String?
+        let nativeUri: String?
+        private enum CodingKeys: String, CodingKey {
+            case title, business
+            case nativeUri = "native_uri"
+        }
     }
     struct Item: Decodable {
         let id: Int?
@@ -260,7 +269,8 @@ extension BiliService {
                 text: text,
                 source: item.item?.business ?? "评论区",
                 timeText: Self.relativeTime(item.replyTime ?? 0),
-                kind: "回复"
+                kind: "回复",
+                targetURL: Self.webURL(from: item.item?.nativeUri)
             )
         }
     }
@@ -278,7 +288,8 @@ extension BiliService {
                 text: item.item?.sourceContent ?? "",
                 source: item.item?.business ?? "评论区",
                 timeText: Self.relativeTime(item.atTime ?? 0),
-                kind: "@我"
+                kind: "@我",
+                targetURL: Self.webURL(from: item.item?.nativeUri)
             )
         }
     }
@@ -299,7 +310,8 @@ extension BiliService {
                 text: item.item?.title ?? "赞了你的内容",
                 source: item.item?.business ?? "点赞",
                 timeText: Self.relativeTime(item.likeTime ?? 0),
-                kind: "点赞"
+                kind: "点赞",
+                targetURL: Self.webURL(from: item.item?.nativeUri)
             )
         }
     }
@@ -314,6 +326,32 @@ extension BiliService {
             return data
         }
         return nil
+    }
+
+    private static func webURL(from raw: String?) -> URL? {
+        guard let raw, !raw.isEmpty else { return nil }
+        if raw.hasPrefix("http://") || raw.hasPrefix("https://") {
+            return URL(string: raw)
+        }
+        let prefix = "bilibili://"
+        guard raw.hasPrefix(prefix) else { return nil }
+        let path = String(raw.dropFirst(prefix.count))
+        let parts = path.split(separator: "/")
+        guard parts.count >= 2 else { return nil }
+        let kind = String(parts[0])
+        let id = String(parts[1])
+        switch kind {
+        case "video":
+            return URL(string: "https://www.bilibili.com/video/av\(id)")
+        case "article":
+            return URL(string: "https://www.bilibili.com/read/cv\(id)")
+        case "live":
+            return URL(string: "https://live.bilibili.com/\(id)")
+        case "opus", "dynamic":
+            return URL(string: "https://t.bilibili.com/\(id)")
+        default:
+            return nil
+        }
     }
 
     private static func relativeTime(_ timestamp: Int) -> String {

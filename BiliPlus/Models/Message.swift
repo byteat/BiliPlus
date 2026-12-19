@@ -57,4 +57,5 @@ struct MessageFeedItem: Identifiable, Hashable {
     let source: String
     let timeText: String
     let kind: String
+    let targetURL: URL?
 }

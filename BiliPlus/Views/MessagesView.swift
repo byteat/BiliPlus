@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 消息中心：私信会话 + 回复 / @我的 / 收到的赞
 struct MessagesView: View {
@@ -6,6 +7,7 @@ struct MessagesView: View {
     @State private var sessions: [IMSession] = []
     @State private var feedItems: [MessageFeedItem] = []
     @State private var isLoading = true
+    @State private var safariURL: SafariURL?
 
     private var tabs: [MessageTab] {
         MessageTab.allCases.filter { $0 != .like || !SettingsStore.shared.hideLikeMessage }
@@ -49,6 +51,9 @@ struct MessagesView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: tab) { await load() }
         .refreshable { await load() }
+        .sheet(item: $safariURL) { item in
+            SafariView(url: item.url).ignoresSafeArea()
+        }
     }
 
     private var sessionList: some View {
@@ -81,7 +86,25 @@ struct MessagesView: View {
         }
     }
 
+    @ViewBuilder
     private func feedRow(_ item: MessageFeedItem) -> some View {
+        if let url = item.targetURL {
+            Button {
+                if SettingsStore.shared.openInBrowser {
+                    UIApplication.shared.open(url)
+                } else {
+                    safariURL = SafariURL(url: url)
+                }
+            } label: {
+                feedRowContent(item, showsChevron: true)
+            }
+            .buttonStyle(PressableButtonStyle())
+        } else {
+            feedRowContent(item, showsChevron: false)
+        }
+    }
+
+    private func feedRowContent(_ item: MessageFeedItem, showsChevron: Bool) -> some View {
         HStack(alignment: .top, spacing: 12) {
             AsyncAvatar(url: item.avatar, size: 42)
             VStack(alignment: .leading, spacing: 4) {
@@ -104,6 +127,12 @@ struct MessagesView: View {
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .lineLimit(1)
+            }
+            if showsChevron {
+                Image(systemName: "chevron.right")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 4)
             }
         }
         .padding(12)
@@ -201,6 +230,7 @@ struct ChatView: View {
     @State private var messages: [IMMessage] = []
     @State private var draft = ""
     @State private var isLoading = true
+    @State private var safariURL: SafariURL?
     @State private var sending = false
     @State private var errorText = ""
 
