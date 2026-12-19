@@ -5,7 +5,7 @@ enum Route: Hashable {
     case search
     case settings
     case downloads
-    case live(title: String, viewers: Int)
+    case live(LiveRoomItem)
     case category(Category)
     case user(Uploader)
     case history

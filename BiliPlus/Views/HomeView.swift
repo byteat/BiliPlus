@@ -14,7 +14,9 @@ enum HomeFeed: String, CaseIterable, Identifiable {
 struct HomeView: View {
     @State private var feed: HomeFeed = .recommend
     @State private var videos: [Video] = DemoData.videos
+    @State private var liveRooms: [LiveRoomItem] = []
     @State private var isLoading = false
+    @State private var isLoadingLive = false
 
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
@@ -96,45 +98,58 @@ struct HomeView: View {
         }
     }
 
+    @ViewBuilder
     private var liveList: some View {
-        LazyVStack(spacing: 12) {
-            ForEach(Array(BiliService.shared.liveRooms().enumerated()), id: \.offset) { _, room in
-                NavigationLink(value: Route.live(title: room.title, viewers: room.viewers)) {
-                    GlassCard(cornerRadius: 18) {
-                        HStack(spacing: 14) {
-                            ZStack(alignment: .bottomLeading) {
-                                LinearGradient(
-                                    colors: [
-                                        SettingsStore.shared.accent.color.opacity(0.65),
-                                        Color.purple.opacity(0.45),
-                                    ],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                                PillLabel("直播中", symbol: "dot.radiowaves.left.and.right")
-                                    .padding(6)
-                            }
-                            .frame(width: 118, height: 76)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        if isLoadingLive && liveRooms.isEmpty {
+            ProgressView("正在加载直播…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 60)
+        } else if liveRooms.isEmpty {
+            EmptyStateView(
+                symbol: "dot.radiowaves.left.and.right",
+                title: "暂无直播",
+                message: "下拉刷新或稍后再试"
+            )
+        } else {
+            LazyVStack(spacing: 12) {
+                ForEach(liveRooms) { room in
+                    NavigationLink(value: Route.live(room)) {
+                        GlassCard(cornerRadius: 18) {
+                            HStack(spacing: 14) {
+                                ZStack(alignment: .bottomLeading) {
+                                    CoverImage(url: room.coverURL, cornerRadius: 12)
+                                        .frame(width: 118, height: 76)
+                                    PillLabel("直播中", symbol: "dot.radiowaves.left.and.right")
+                                        .padding(6)
+                                }
+                                .frame(width: 118, height: 76)
 
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text(room.title)
-                                    .font(.subheadline.weight(.semibold))
-                                    .lineLimit(2)
-                                Label("\(compactNumber(room.viewers)) 人正在观看", systemImage: "eye")
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(room.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .lineLimit(2)
+                                    Text("\(room.areaName) · \(room.uname)")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                    if !room.watchedText.isEmpty {
+                                        Label(room.watchedText, systemImage: "eye")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+
+                                Image(systemName: "chevron.right")
                                     .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.tertiary)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
+                            .padding(10)
                         }
-                        .padding(10)
                     }
+                    .buttonStyle(PressableButtonStyle())
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -150,7 +165,11 @@ struct HomeView: View {
             videos = await BiliService.shared.recommended()
         case .popular:
             videos = await BiliService.shared.popular()
-        case .ranking, .live, .movie:
+        case .live:
+            isLoadingLive = true
+            liveRooms = await BiliService.shared.liveRecommendations()
+            isLoadingLive = false
+        case .ranking, .movie:
             break
         }
     }

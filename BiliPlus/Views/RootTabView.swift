@@ -125,8 +125,8 @@ struct RootTabView: View {
             SettingsView()
         case .downloads:
             DownloadsView()
-        case .live(let title, let viewers):
-            LiveRoomView(title: title, viewers: viewers)
+        case .live(let room):
+            LiveRoomView(room: room)
         case .category(let category):
             CategoryDetailView(category: category)
         case .user(let uploader):

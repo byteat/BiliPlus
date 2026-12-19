@@ -1,10 +1,10 @@
 import SwiftUI
 import UIKit
+import AVFoundation
 
-/// 直播间：画面 + 弹幕 + 聊天列表 + 独立输入栏 + 更多菜单（官网 1072）
+/// 直播间：真实 HLS 直播流 + 弹幕 + 聊天列表 + 独立输入栏 + 更多菜单
 struct LiveRoomView: View {
-    let title: String
-    let viewers: Int
+    let room: LiveRoomItem
 
     private struct ChatMessage: Identifiable {
         let id = UUID()
@@ -14,25 +14,28 @@ struct LiveRoomView: View {
         let symbol: String
     }
 
-    @State private var messages: [ChatMessage] = [
-        ChatMessage(author: "系统", text: "欢迎来到直播间，请遵守社区规范～",
-                    isMine: false, symbol: "bell"),
-        ChatMessage(author: "小透明", text: "主播今天状态很好！",
-                    isMine: false, symbol: "face.smiling"),
-        ChatMessage(author: "路过看看", text: "666",
-                    isMine: false, symbol: "hand.thumbsup"),
-    ]
+    @State private var player = AVPlayer()
+    @State private var playerLayer: AVPlayerLayer = {
+        let layer = AVPlayerLayer()
+        layer.videoGravity = .resizeAspect
+        layer.backgroundColor = UIColor.clear.cgColor
+        return layer
+    }()
+    @State private var isLoadingStream = true
+    @State private var streamError = ""
+    @State private var isPlaying = true
+    @State private var messages: [ChatMessage] = []
     @State private var draft = ""
     @State private var following = false
+    @State private var followBusy = false
     @State private var showFollowConfirm = false
     @State private var showUnfollowConfirm = false
     @State private var showRoomNumber = false
     @State private var showSchedule = false
     @State private var scheduleMinutes = 10
     @State private var scheduleNote = ""
-    @State private var quality = "超清 1080P"
 
-    private let roomNumber = 22637261
+    private var roomNumber: Int { room.id }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -41,17 +44,27 @@ struct LiveRoomView: View {
             composer
         }
         .background(WallpaperBackground())
-        .navigationTitle(title)
+        .navigationTitle(room.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
         }
+        .task {
+            seedChat()
+            await loadStream()
+            if AccountStore.shared.isSignedIn, room.uid > 0 {
+                following = await BiliService.shared.relationStatus(mid: room.uid) ?? false
+            }
+        }
+        .onDisappear {
+            player.pause()
+        }
         .alert("确认关注主播？", isPresented: $showFollowConfirm) {
-            Button("关注") { following = true }
+            Button("关注") { updateFollow(true) }
             Button("取消", role: .cancel) {}
         }
         .alert("取消关注？", isPresented: $showUnfollowConfirm) {
-            Button("取消关注", role: .destructive) { following = false }
+            Button("取消关注", role: .destructive) { updateFollow(false) }
             Button("保留关注", role: .cancel) {}
         }
         .alert("房间号", isPresented: $showRoomNumber) {
@@ -62,57 +75,137 @@ struct LiveRoomView: View {
         .sheet(isPresented: $showSchedule) { scheduleSheet }
     }
 
+    private func seedChat() {
+        guard messages.isEmpty else { return }
+        messages = [
+            ChatMessage(author: "系统", text: "欢迎来到 \(room.uname) 的直播间，请遵守社区规范～",
+                        isMine: false, symbol: "bell"),
+            ChatMessage(author: "小透明", text: "主播今天状态很好！",
+                        isMine: false, symbol: "face.smiling"),
+            ChatMessage(author: "路过看看", text: "666",
+                        isMine: false, symbol: "hand.thumbsup"),
+        ]
+    }
+
     // MARK: 直播画面
 
     private var stage: some View {
-        ZStack(alignment: .topTrailing) {
-            CoverImage(url: "", cornerRadius: 0)
-                .overlay(
-                    LinearGradient(
-                        colors: [.black.opacity(0.5), .clear, .black.opacity(0.4)],
-                        startPoint: .top, endPoint: .bottom
-                    )
-                )
+        ZStack {
+            CoverImage(url: room.coverURL, cornerRadius: 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(Color.black.opacity(0.35))
+
+            LivePlayerLayerHost(layer: playerLayer)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             DanmakuOverlay()
 
-            VStack(alignment: .trailing, spacing: 8) {
-                HStack(spacing: 8) {
-                    Menu {
-                        ForEach(["超清 1080P", "高清 720P", "流畅 480P"], id: \.self) { option in
-                            Button(option) { quality = option }
-                        }
-                    } label: {
-                        PillLabel(quality, symbol: "tv")
-                    }
-                    .buttonStyle(.plain)
-                    .appGlass(.capsule)
-
-                    Button {
-                        PlayerStore.shared.showDanmaku.toggle()
-                    } label: {
-                        PillLabel(
-                            PlayerStore.shared.showDanmaku ? "弹幕开" : "弹幕关",
-                            symbol: PlayerStore.shared.showDanmaku
-                                ? "bubble.left.and.bubble.right.fill"
-                                : "bubble.left.and.bubble.right"
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    .appGlass(.capsule)
+            if isLoadingStream {
+                VStack(spacing: 8) {
+                    ProgressView().tint(.white)
+                    Text("正在连接直播…").font(.caption2).foregroundStyle(.white)
                 }
-
-                HStack(spacing: 6) {
-                    PillLabel("\(compactNumber(viewers)) 人在线", symbol: "eye.fill")
-                    if following {
-                        PillLabel("已关注", symbol: "checkmark.seal.fill")
+                .padding(12)
+                .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            } else if !streamError.isEmpty {
+                VStack(spacing: 8) {
+                    Image(systemName: "wifi.exclamationmark")
+                        .font(.title2)
+                        .foregroundStyle(.white)
+                    Text(streamError)
+                        .font(.caption2)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                    Button("重试") {
+                        Task { await loadStream() }
                     }
+                    .buttonStyle(.glass)
                 }
+                .padding(12)
+                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .padding(.horizontal, 30)
             }
-            .padding(10)
+
+            VStack {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            PillLabel("直播中", symbol: "dot.radiowaves.left.and.right")
+                            if !room.watchedText.isEmpty {
+                                PillLabel(room.watchedText, symbol: "eye.fill")
+                            }
+                        }
+                        HStack(spacing: 6) {
+                            AsyncAvatar(url: room.faceURL, size: 22)
+                            Text(room.uname)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                        }
+                    }
+                    Spacer()
+                    HStack(spacing: 6) {
+                        Button {
+                            player.isMuted.toggle()
+                        } label: {
+                            Image(systemName: player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .frame(width: 32, height: 28)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 0.5))
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.plain)
+
+                        Button {
+                            PlayerStore.shared.showDanmaku.toggle()
+                        } label: {
+                            Image(systemName: PlayerStore.shared.showDanmaku
+                                  ? "bubble.left.and.bubble.right.fill"
+                                  : "bubble.left.and.bubble.right")
+                                .font(.system(size: 13, weight: .semibold))
+                                .frame(width: 32, height: 28)
+                                .background(.ultraThinMaterial, in: Capsule())
+                                .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 0.5))
+                                .foregroundStyle(.white)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(10)
+                Spacer()
+            }
         }
         .frame(height: 220)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            if isPlaying {
+                player.pause()
+            } else if player.currentItem != nil {
+                player.play()
+            }
+            isPlaying.toggle()
+        }
         .clipped()
+    }
+
+    @MainActor
+    private func loadStream() async {
+        isLoadingStream = true
+        streamError = ""
+        defer { isLoadingStream = false }
+        guard let info = await BiliService.shared.livePlayInfo(roomID: room.id) else {
+            streamError = "暂无可用的直播流（可能未开播或仅提供 FLV）"
+            return
+        }
+        let asset = AVURLAsset(
+            url: info.url,
+            options: ["AVURLAssetHTTPHeaderFieldsKey": APIClient.playbackHeaders]
+        )
+        player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+        player.isMuted = false
+        player.play()
+        isPlaying = true
     }
 
     // MARK: 聊天列表
@@ -223,6 +316,24 @@ struct LiveRoomView: View {
         draft = ""
     }
 
+    private func updateFollow(_ target: Bool) {
+        guard !followBusy else { return }
+        guard AccountStore.shared.isSignedIn else {
+            messages.append(ChatMessage(author: "系统", text: "请先登录后关注主播",
+                                        isMine: false, symbol: "exclamationmark.triangle"))
+            return
+        }
+        guard room.uid > 0 else { return }
+        followBusy = true
+        Task {
+            let result = await BiliService.shared.followUser(mid: room.uid, follow: target)
+            if result.ok { following = target }
+            messages.append(ChatMessage(author: "系统", text: result.message,
+                                        isMine: false, symbol: "info.circle"))
+            followBusy = false
+        }
+    }
+
     // MARK: 更多菜单
 
     private var moreMenu: some View {
@@ -285,5 +396,38 @@ struct LiveRoomView: View {
             }
         }
         .presentationDetents([.medium])
+    }
+}
+
+// MARK: - AVPlayerLayer 封装
+
+private struct LivePlayerLayerHost: UIViewRepresentable {
+    let layer: AVPlayerLayer
+
+    func makeUIView(context: Context) -> LiveHostView {
+        let host = LiveHostView()
+        host.attach(layer)
+        return host
+    }
+
+    func updateUIView(_ uiView: LiveHostView, context: Context) {
+        uiView.attach(layer)
+    }
+}
+
+private final class LiveHostView: UIView {
+    private var attached: AVPlayerLayer?
+
+    func attach(_ layer: AVPlayerLayer) {
+        guard attached !== layer else { return }
+        attached?.removeFromSuperlayer()
+        attached = layer
+        layer.frame = bounds
+        self.layer.addSublayer(layer)
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        attached?.frame = bounds
     }
 }
