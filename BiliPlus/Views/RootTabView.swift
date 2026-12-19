@@ -233,8 +233,20 @@ private struct MiniPlayerBar: View {
 
 // MARK: - UP 主空间 / 收藏类简单页面
 
+private enum UserProfileTab: String, CaseIterable, Identifiable {
+    case uploads = "投稿"
+    case dynamics = "动态"
+    var id: String { rawValue }
+}
+
 struct UserProfileView: View {
     let uploader: Uploader
+
+    @State private var tab: UserProfileTab = .uploads
+    @State private var dynamicsItems: [DynamicItem] = []
+    @State private var dynamicsOffset = ""
+    @State private var dynamicsHasMore = false
+    @State private var isLoadingDynamics = false
 
     @State private var profile: UploaderProfile?
     @State private var videos: [Video] = []
@@ -260,39 +272,12 @@ struct UserProfileView: View {
             VStack(spacing: 16) {
                 header
 
-                if isLoading && videos.isEmpty {
-                    ProgressView("正在加载投稿…")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 50)
-                } else if videos.isEmpty {
-                    EmptyStateView(
-                        symbol: "video.slash",
-                        title: "暂无投稿",
-                        message: "这个 UP 主还没有公开视频"
-                    )
-                    .padding(.top, 30)
-                } else {
-                    LazyVGrid(columns: gridColumns, spacing: 14) {
-                        ForEach(videos) { video in
-                            VideoCard(video: video)
-                        }
-                    }
+                SegmentedPills(items: UserProfileTab.allCases, label: { $0.rawValue }, selection: $tab)
 
-                    if hasMore {
-                        Button {
-                            Task { await loadMore() }
-                        } label: {
-                            HStack(spacing: 6) {
-                                if isLoadingMore { ProgressView().controlSize(.small) }
-                                Text(isLoadingMore ? "加载中…" : "加载更多投稿")
-                                    .font(.caption.weight(.medium))
-                            }
-                            .padding(.horizontal, 20)
-                            .padding(.vertical, 10)
-                        }
-                        .buttonStyle(.glass)
-                        .disabled(isLoadingMore)
-                    }
+                if tab == .uploads {
+                    uploadsSection
+                } else {
+                    dynamicsSection
                 }
             }
             .padding(.horizontal, 14)
@@ -302,12 +287,184 @@ struct UserProfileView: View {
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: uploader.id) { await load(reset: true) }
-        .refreshable { await load(reset: true) }
+        .task(id: tab) {
+            if tab == .dynamics && dynamicsItems.isEmpty {
+                await loadDynamics(reset: true)
+            }
+        }
+        .refreshable {
+            if tab == .uploads {
+                await load(reset: true)
+            } else {
+                await loadDynamics(reset: true)
+            }
+        }
         .alert("提示", isPresented: $showNotice) {
             Button("好", role: .cancel) {}
         } message: {
             Text(notice)
         }
+    }
+
+    @ViewBuilder
+    private var uploadsSection: some View {
+        if isLoading && videos.isEmpty {
+            ProgressView("正在加载投稿…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 50)
+        } else if videos.isEmpty {
+            EmptyStateView(
+                symbol: "video.slash",
+                title: "暂无投稿",
+                message: "这个 UP 主还没有公开视频"
+            )
+            .padding(.top, 30)
+        } else {
+            VStack(spacing: 14) {
+                LazyVGrid(columns: gridColumns, spacing: 14) {
+                    ForEach(videos) { video in
+                        VideoCard(video: video)
+                    }
+                }
+
+                if hasMore {
+                    Button {
+                        Task { await loadMore() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isLoadingMore { ProgressView().controlSize(.small) }
+                            Text(isLoadingMore ? "加载中…" : "加载更多投稿")
+                                .font(.caption.weight(.medium))
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(isLoadingMore)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var dynamicsSection: some View {
+        if isLoadingDynamics && dynamicsItems.isEmpty {
+            ProgressView("正在加载动态…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 50)
+        } else if dynamicsItems.isEmpty {
+            EmptyStateView(
+                symbol: "flower",
+                title: "暂无动态",
+                message: "这个 UP 主还没有公开动态"
+            )
+            .padding(.top, 30)
+        } else {
+            VStack(spacing: 12) {
+                ForEach(dynamicsItems) { item in
+                    profileDynamicCard(item)
+                }
+                if dynamicsHasMore {
+                    Button {
+                        Task { await loadMoreDynamics() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isLoadingDynamics { ProgressView().controlSize(.small) }
+                            Text("加载更多动态")
+                                .font(.caption.weight(.medium))
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                    }
+                    .buttonStyle(.glass)
+                    .disabled(isLoadingDynamics)
+                }
+            }
+        }
+    }
+
+    private func profileDynamicCard(_ item: DynamicItem) -> some View {
+        GlassCard(cornerRadius: 16) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    AsyncAvatar(url: item.avatar.isEmpty ? (profile?.face ?? uploader.face) : item.avatar, size: 36)
+                    Text(item.author.isEmpty ? displayName : item.author)
+                        .font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text(item.timeText)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                if !item.text.isEmpty {
+                    Text(item.text)
+                        .font(.body)
+                        .lineLimit(6)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !item.imageURLs.isEmpty {
+                    HStack(spacing: 6) {
+                        ForEach(Array(item.imageURLs.prefix(3).enumerated()), id: \.offset) { _, url in
+                            CoverImage(url: url, cornerRadius: 8)
+                                .frame(maxWidth: .infinity)
+                                .aspectRatio(1, contentMode: .fill)
+                                .clipped()
+                        }
+                    }
+                }
+                if let video = item.video {
+                    NavigationLink(value: Route.video(video)) {
+                        HStack(spacing: 10) {
+                            CoverImage(url: video.coverURL, cornerRadius: 8)
+                                .frame(width: 96, height: 60)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(video.title)
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(2)
+                                Text(video.uploader.name)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(8)
+                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @MainActor
+    private func loadDynamics(reset: Bool) async {
+        if uploader.id <= 0 {
+            dynamicsItems = []
+            dynamicsHasMore = false
+            return
+        }
+        isLoadingDynamics = true
+        defer { isLoadingDynamics = false }
+        let page = await BiliService.shared.memberDynamics(
+            mid: uploader.id,
+            offset: reset ? "" : dynamicsOffset
+        )
+        if reset {
+            dynamicsItems = page.items
+        } else {
+            let existing = Set(dynamicsItems.map(\.id))
+            dynamicsItems.append(contentsOf: page.items.filter { !existing.contains($0.id) })
+        }
+        dynamicsOffset = page.offset
+        dynamicsHasMore = page.hasMore && !page.offset.isEmpty
+    }
+
+    @MainActor
+    private func loadMoreDynamics() async {
+        guard !isLoadingDynamics, dynamicsHasMore else { return }
+        await loadDynamics(reset: false)
     }
 
     private var displayName: String {
