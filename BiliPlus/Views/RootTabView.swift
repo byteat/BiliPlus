@@ -139,6 +139,8 @@ struct RootTabView: View {
             FavoritesView()
         case .favoriteFolder(let id, let title):
             FavoriteVideosView(mediaID: id, title: title)
+        case .bangumi(let item):
+            BangumiDetailView(item: item)
         }
     }
 }

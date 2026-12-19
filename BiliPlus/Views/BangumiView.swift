@@ -1,0 +1,300 @@
+import SwiftUI
+
+private struct BangumiCategory: Identifiable, Hashable {
+    let id: Int
+    let name: String
+}
+
+/// 首页「影视」分段：番剧 / 国创 / 综艺 / 电影 / 电视剧 / 纪录片 真实索引
+struct MovieFeedView: View {
+    @State private var category = BangumiCategory(id: 1, name: "番剧")
+    @State private var items: [BangumiItem] = []
+    @State private var page = 1
+    @State private var hasNext = false
+    @State private var isLoading = true
+    @State private var isLoadingMore = false
+
+    private let categories: [BangumiCategory] = [
+        BangumiCategory(id: 1, name: "番剧"),
+        BangumiCategory(id: 2, name: "国创"),
+        BangumiCategory(id: 3, name: "综艺"),
+        BangumiCategory(id: 4, name: "电影"),
+        BangumiCategory(id: 5, name: "电视剧"),
+        BangumiCategory(id: 7, name: "纪录片"),
+    ]
+
+    private let columns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+    ]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SegmentedPills(items: categories, label: { $0.name }, selection: $category)
+
+            if isLoading && items.isEmpty {
+                ProgressView("正在加载\(category.name)…")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 60)
+            } else if items.isEmpty {
+                EmptyStateView(
+                    symbol: "film",
+                    title: "暂无内容",
+                    message: "换个分类或稍后重试"
+                )
+            } else {
+                LazyVGrid(columns: columns, spacing: 14) {
+                    ForEach(items) { item in
+                        NavigationLink(value: Route.bangumi(item)) {
+                            posterCard(item)
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                    }
+                }
+
+                if hasNext {
+                    Button {
+                        Task { await loadMore() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isLoadingMore { ProgressView().controlSize(.small) }
+                            Text(isLoadingMore ? "加载中…" : "加载更多")
+                                .font(.caption.weight(.medium))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.plain)
+                    .appGlass(.capsule)
+                    .disabled(isLoadingMore)
+                }
+            }
+        }
+        .task(id: category.id) { await load(reset: true) }
+    }
+
+    private func posterCard(_ item: BangumiItem) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            CoverImage(url: item.coverURL, cornerRadius: 12)
+                .frame(maxWidth: .infinity)
+                .aspectRatio(3 / 4, contentMode: .fill)
+                .clipped()
+                .overlay(alignment: .topLeading) {
+                    if !item.badge.isEmpty {
+                        Text(item.badge)
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 3)
+                            .background(.black.opacity(0.55), in: Capsule())
+                            .padding(6)
+                    }
+                }
+            Text(item.title)
+                .font(.caption.weight(.semibold))
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            if !item.indexShow.isEmpty {
+                Text(item.indexShow)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+
+    @MainActor
+    private func load(reset: Bool) async {
+        if reset {
+            isLoading = true
+            page = 1
+            items = []
+            hasNext = false
+        } else {
+            isLoadingMore = true
+        }
+        defer {
+            isLoading = false
+            isLoadingMore = false
+        }
+        let result = await BiliService.shared.pgcIndex(seasonType: category.id, page: page)
+        if reset {
+            items = result.items
+        } else {
+            let existing = Set(items.map(\.id))
+            items.append(contentsOf: result.items.filter { !existing.contains($0.id) })
+        }
+        hasNext = result.hasNext
+    }
+
+    @MainActor
+    private func loadMore() async {
+        guard !isLoadingMore, hasNext else { return }
+        page += 1
+        await load(reset: false)
+    }
+}
+
+// MARK: - 番剧详情与选集播放
+
+struct BangumiDetailView: View {
+    let item: BangumiItem
+
+    @State private var season: BangumiSeason?
+    @State private var selectedEpisodeID: Int?
+    @State private var isLoading = true
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if isLoading && season == nil {
+                    ProgressView("正在加载番剧信息…")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 80)
+                } else if let season {
+                    playerSection(season)
+                    infoSection(season)
+                    episodesSection(season)
+                } else {
+                    EmptyStateView(
+                        symbol: "film",
+                        title: "无法加载番剧",
+                        message: "请检查网络后重试"
+                    )
+                    Button("重新加载") {
+                        Task { await load() }
+                    }
+                    .buttonStyle(.glass)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 40)
+        }
+        .background(WallpaperBackground())
+        .navigationTitle(item.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            await load()
+        }
+    }
+
+    @ViewBuilder
+    private func playerSection(_ season: BangumiSeason) -> some View {
+        if let episode = currentEpisode(season) {
+            PlayerView(
+                video: episodeVideo(episode, season: season),
+                pgcEpisode: episode,
+                seasonID: season.id
+            )
+            .id("\(season.id)-\(episode.id)")
+            .aspectRatio(16 / 9, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        } else {
+            EmptyStateView(
+                symbol: "play.slash",
+                title: "暂无可播放剧集",
+                message: "该番剧还没有公开剧集"
+            )
+        }
+    }
+
+    private func infoSection(_ season: BangumiSeason) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(season.title)
+                .font(.title3.bold())
+            HStack(spacing: 8) {
+                if season.score > 0 {
+                    PillLabel(String(format: "%.1f 分", season.score), symbol: "star.fill")
+                }
+                ForEach(Array(season.areas.prefix(2)), id: \.self) { area in
+                    PillLabel(area)
+                }
+                PillLabel("全 \(season.episodes.count) 话", symbol: "rectangle.stack")
+            }
+            if !season.evaluate.isEmpty {
+                GlassCard(cornerRadius: 16) {
+                    Text(season.evaluate)
+                        .font(.footnote)
+                        .foregroundStyle(.primary.opacity(0.85))
+                        .lineLimit(5)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+    }
+
+    private func episodesSection(_ season: BangumiSeason) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "选集（\(season.episodes.count)）")
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
+                ForEach(season.episodes) { episode in
+                    let selected = currentEpisode(season)?.id == episode.id
+                    Button {
+                        select(episode, season: season)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(episode.title)
+                                .font(.caption.weight(.semibold))
+                                .lineLimit(1)
+                            if !episode.longTitle.isEmpty {
+                                Text(episode.longTitle)
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .foregroundStyle(selected ? SettingsStore.shared.accent.color : .primary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 9)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .appGlass(.rounded)
+                }
+            }
+        }
+    }
+
+    private func currentEpisode(_ season: BangumiSeason) -> BangumiEpisode? {
+        if let selectedEpisodeID,
+           let episode = season.episodes.first(where: { $0.id == selectedEpisodeID }) {
+            return episode
+        }
+        return season.episodes.first
+    }
+
+    private func select(_ episode: BangumiEpisode, season: BangumiSeason) {
+        selectedEpisodeID = episode.id
+        let video = episodeVideo(episode, season: season)
+        PlayerStore.shared.play(video, pageID: episode.cid > 0 ? episode.cid : nil)
+    }
+
+    private func episodeVideo(_ episode: BangumiEpisode, season: BangumiSeason) -> Video {
+        Video(
+            bvid: episode.bvid.isEmpty ? "ep-\(episode.id)" : episode.bvid,
+            aid: episode.aid,
+            cid: episode.cid,
+            title: episode.displayTitle.isEmpty ? season.title : episode.displayTitle,
+            coverURL: episode.coverURL.isEmpty ? season.coverURL : episode.coverURL,
+            description: season.evaluate,
+            duration: episode.duration,
+            uploader: Uploader(name: season.title),
+            stats: VideoStats()
+        )
+    }
+
+    @MainActor
+    private func load() async {
+        isLoading = true
+        defer { isLoading = false }
+        season = await BiliService.shared.pgcSeason(seasonID: item.id)
+        if let season, let first = season.episodes.first {
+            selectedEpisodeID = first.id
+            PlayerStore.shared.play(episodeVideo(first, season: season),
+                                    pageID: first.cid > 0 ? first.cid : nil)
+        }
+    }
+}

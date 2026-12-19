@@ -27,11 +27,6 @@ struct HomeView: View {
         }
     }
 
-    /// 影视分段直接使用本地演示数据中「影视」分区的视频。
-    private var movieVideos: [Video] {
-        BiliService.shared.categories().first { $0.name == "影视" }?.videos ?? []
-    }
-
     var body: some View {
         ScrollView {
             VStack(spacing: 14) {
@@ -82,11 +77,7 @@ struct HomeView: View {
         case .live:
             liveList
         case .movie:
-            if movieVideos.isEmpty {
-                EmptyStateView(symbol: "film", title: "暂无影视内容", message: "演示数据里暂时没有影视分区视频")
-            } else {
-                videoGrid(movieVideos)
-            }
+            MovieFeedView()
         }
     }
 

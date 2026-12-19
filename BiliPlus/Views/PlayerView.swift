@@ -6,6 +6,8 @@ import AVKit
 /// 播放器：AVPlayerLayer + 弹幕层 + 控件层。封面始终作为兜底背景，视频源不可用时不会黑屏。
 struct PlayerView: View {
     let video: Video
+    var pgcEpisode: BangumiEpisode? = nil
+    var seasonID: Int? = nil
 
     @State private var player = AVPlayer()
     @State private var playerLayer: AVPlayerLayer = {
@@ -44,7 +46,7 @@ struct PlayerView: View {
     }
 
     private var streamTaskKey: String {
-        "\(currentCID)-\(selectedQuality)"
+        "\(currentCID)-\(selectedQuality)-\(pgcEpisode?.id ?? 0)"
     }
 
     var body: some View {
@@ -429,11 +431,7 @@ struct PlayerView: View {
 
         if let local = DownloadManager.shared.localURL(for: video) {
             item = makeAssetItem(url: local)
-        } else if let stream = await BiliService.shared.playStream(
-            for: video,
-            cid: cid > 0 ? cid : nil,
-            preferredQuality: selectedQuality
-        ) {
+        } else if let stream = await resolveStream(cid: cid) {
             if !stream.qualities.isEmpty { qualities = stream.qualities }
             if stream.duration > 0 { PlayerStore.shared.duration = stream.duration }
 
@@ -480,6 +478,23 @@ struct PlayerView: View {
                 actionNotice = nil
             }
         }
+    }
+
+    private func resolveStream(cid: Int) async -> PlayStream? {
+        if let episode = pgcEpisode, let sid = seasonID {
+            return await BiliService.shared.pgcPlayStream(
+                episodeID: episode.id,
+                seasonID: sid,
+                cid: episode.cid > 0 ? episode.cid : nil,
+                bvid: episode.bvid,
+                preferredQuality: selectedQuality
+            )
+        }
+        return await BiliService.shared.playStream(
+            for: video,
+            cid: cid > 0 ? cid : nil,
+            preferredQuality: selectedQuality
+        )
     }
 
     private func makeAssetItem(url: URL) -> AVPlayerItem {

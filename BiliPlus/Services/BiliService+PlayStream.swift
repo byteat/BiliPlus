@@ -150,6 +150,11 @@ private struct WbiPlayURLData: Decodable {
     }
 }
 
+private struct PGCPlayPayload: Decodable {
+    let videoInfo: WbiPlayURLData?
+    private enum CodingKeys: String, CodingKey { case videoInfo = "video_info" }
+}
+
 extension BiliService {
     /// 获取 DASH 音视频轨与可用清晰度（WBI 签名），失败时回退到合流 MP4。
     func playStream(for video: Video, cid: Int?, preferredQuality: Int = 80) async -> PlayStream? {
@@ -180,56 +185,8 @@ extension BiliService {
             signed: true,
             as: WbiPlayURLData.self
         ), envelope.code == 0, let data = envelope.data {
-            let videos: [DashVideoTrack] = (data.dash?.video ?? []).compactMap { item in
-                guard let raw = item.baseUrl ?? item.backupUrl?.first,
-                      let url = Self.resolvedHTTPSURL(raw) else { return nil }
-                return DashVideoTrack(
-                    qn: item.id ?? 0,
-                    url: url,
-                    codecid: item.codecid ?? 0,
-                    codecs: item.codecs ?? "",
-                    width: item.width ?? 0,
-                    height: item.height ?? 0,
-                    bandwidth: item.bandwidth ?? 0,
-                    frameRate: item.frameRate ?? 0
-                )
-            }
-            let audios: [DashAudioTrack] = (data.dash?.audio ?? []).compactMap { item in
-                guard let raw = item.baseUrl, let url = Self.resolvedHTTPSURL(raw) else { return nil }
-                return DashAudioTrack(
-                    id: item.id ?? 0,
-                    url: url,
-                    codecs: item.codecs ?? "",
-                    bandwidth: item.bandwidth ?? 0
-                )
-            }
-
-            var seen = Set<Int>()
-            var qualities: [PlayQuality] = []
-            for format in data.supportFormats ?? [] {
-                guard let qn = format.quality, seen.insert(qn).inserted else { continue }
-                let label = (format.newDescription?.isEmpty == false ? format.newDescription! : nil)
-                    ?? (format.displayDesc?.isEmpty == false ? format.displayDesc! : nil)
-                    ?? Self.qualityLabel(qn)
-                qualities.append(PlayQuality(qn: qn, label: label))
-            }
-            if qualities.isEmpty {
-                for qn in Set(videos.map(\.qn)).sorted(by: >) {
-                    qualities.append(PlayQuality(qn: qn, label: Self.qualityLabel(qn)))
-                }
-            }
-            qualities.sort { $0.qn > $1.qn }
-
-            let muxed = (data.durl ?? []).compactMap { $0.url.flatMap(Self.resolvedHTTPSURL) }.first
-            let duration = data.dash?.duration ?? ((data.timelength ?? 0) / 1000.0)
-            if !videos.isEmpty || muxed != nil {
-                return PlayStream(
-                    muxedURL: muxed,
-                    videoTracks: videos,
-                    audioTracks: audios,
-                    qualities: qualities,
-                    duration: duration
-                )
+            if let stream = makeStream(from: data) {
+                return stream
             }
         }
 
@@ -246,6 +203,103 @@ extension BiliService {
                 ],
                 duration: Double(video.duration)
             )
+        }
+        return nil
+    }
+
+    private func makeStream(from data: WbiPlayURLData) -> PlayStream? {
+        let videos: [DashVideoTrack] = (data.dash?.video ?? []).compactMap { item in
+            guard let raw = item.baseUrl ?? item.backupUrl?.first,
+                  let url = Self.resolvedHTTPSURL(raw) else { return nil }
+            return DashVideoTrack(
+                qn: item.id ?? 0,
+                url: url,
+                codecid: item.codecid ?? 0,
+                codecs: item.codecs ?? "",
+                width: item.width ?? 0,
+                height: item.height ?? 0,
+                bandwidth: item.bandwidth ?? 0,
+                frameRate: item.frameRate ?? 0
+            )
+        }
+        let audios: [DashAudioTrack] = (data.dash?.audio ?? []).compactMap { item in
+            guard let raw = item.baseUrl, let url = Self.resolvedHTTPSURL(raw) else { return nil }
+            return DashAudioTrack(
+                id: item.id ?? 0,
+                url: url,
+                codecs: item.codecs ?? "",
+                bandwidth: item.bandwidth ?? 0
+            )
+        }
+
+        var seen = Set<Int>()
+        var qualities: [PlayQuality] = []
+        for format in data.supportFormats ?? [] {
+            guard let qn = format.quality, seen.insert(qn).inserted else { continue }
+            let label = (format.newDescription?.isEmpty == false ? format.newDescription! : nil)
+                ?? (format.displayDesc?.isEmpty == false ? format.displayDesc! : nil)
+                ?? Self.qualityLabel(qn)
+            qualities.append(PlayQuality(qn: qn, label: label))
+        }
+        if qualities.isEmpty {
+            for qn in Set(videos.map(\.qn)).sorted(by: >) {
+                qualities.append(PlayQuality(qn: qn, label: Self.qualityLabel(qn)))
+            }
+        }
+        qualities.sort { $0.qn > $1.qn }
+
+        let muxed = (data.durl ?? []).compactMap { $0.url.flatMap(Self.resolvedHTTPSURL) }.first
+        let duration = data.dash?.duration ?? ((data.timelength ?? 0) / 1000.0)
+        guard !videos.isEmpty || muxed != nil else { return nil }
+        return PlayStream(
+            muxedURL: muxed,
+            videoTracks: videos,
+            audioTracks: audios,
+            qualities: qualities,
+            duration: duration
+        )
+    }
+
+    /// 番剧/影视播放地址（PGC v2，data.video_info 中是 DASH）
+    func pgcPlayStream(
+        episodeID: Int,
+        seasonID: Int,
+        cid: Int?,
+        bvid: String,
+        preferredQuality: Int = 80
+    ) async -> PlayStream? {
+        guard episodeID > 0 else { return nil }
+        var query: [String: String] = [
+            "ep_id": "\(episodeID)",
+            "season_id": "\(seasonID)",
+            "qn": "120",
+            "fnval": "4048",
+            "fnver": "0",
+            "fourk": "1",
+            "try_look": "1",
+        ]
+        if let cid, cid > 0 { query["cid"] = "\(cid)" }
+        if !bvid.isEmpty { query["bvid"] = bvid }
+
+        if let envelope = try? await APIClient.shared.envelope(
+            "/pgc/player/web/v2/playurl",
+            query: query,
+            signed: true,
+            as: PGCPlayPayload.self
+        ), envelope.code == 0, let videoInfo = envelope.data?.videoInfo,
+           let stream = makeStream(from: videoInfo) {
+            return stream
+        }
+
+        // 旧版回退接口
+        if let envelope = try? await APIClient.shared.envelope(
+            "/pgc/player/web/playurl",
+            query: query,
+            signed: true,
+            as: WbiPlayURLData.self
+        ), envelope.code == 0, let data = envelope.data,
+           let stream = makeStream(from: data) {
+            return stream
         }
         return nil
     }
