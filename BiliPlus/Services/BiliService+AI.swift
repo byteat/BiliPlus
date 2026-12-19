@@ -1,7 +1,6 @@
 import Foundation
 
-private struct AIConclusionPayload: Decodable {
-    struct Payload: Decodable {
+private struct AIConclusionData: Decodable {
         struct Part: Decodable {
             let timestamp: Int?
             let content: String?
@@ -18,14 +17,12 @@ private struct AIConclusionPayload: Decodable {
             let summary: String?
             let outline: [Outline]?
         }
-        let code: Int?
-        let modelResult: ModelResult?
-        private enum CodingKeys: String, CodingKey {
-            case code
-            case modelResult = "model_result"
-        }
+    let code: Int?
+    let modelResult: ModelResult?
+    private enum CodingKeys: String, CodingKey {
+        case code
+        case modelResult = "model_result"
     }
-    let data: Payload?
 }
 
 extension BiliService {
@@ -41,7 +38,7 @@ extension BiliService {
                     "up_mid": "\(max(upMid, 0))",
                 ],
                 signed: true,
-                as: AIConclusionPayload.self
+                as: AIConclusionData.self
             )
             guard envelope.code == 0,
                   let payload = envelope.data,
