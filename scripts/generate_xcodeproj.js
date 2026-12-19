@@ -206,7 +206,7 @@ ${section('PBXProject', [
   '\t\t\tcompatibilityVersion = "Xcode 16.0";',
   '\t\t\tdevelopmentRegion = "zh-Hans";',
   '\t\t\thasScannedForEncodings = 0;',
-  '\t\t\tknownRegions = ( "zh-Hans", en, Base );',
+  '\t\t\tknownRegions = ( "en", "Base", "zh-Hans" );',
   `\t\t\tmainGroup = ${mainGroup};`,
   `\t\t\tproductRefGroup = ${productsGroup} /* Products */;`,
   '\t\t\tprojectDirPath = "";',

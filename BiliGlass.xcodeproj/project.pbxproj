@@ -221,7 +221,7 @@
 			compatibilityVersion = "Xcode 16.0";
 			developmentRegion = "zh-Hans";
 			hasScannedForEncodings = 0;
-			knownRegions = ( "zh-Hans", en, Base );
+			knownRegions = ( "en", "Base", "zh-Hans" );
 			mainGroup = 300000000000000000000007;
 			productRefGroup = 300000000000000000000006 /* Products */;
 			projectDirPath = "";
