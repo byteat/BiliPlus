@@ -223,7 +223,7 @@ extension BiliService {
             }
             qualities.sort { $0.qn > $1.qn }
 
-            let muxed = (data.durl ?? []).compactMap { $0.url.flatMap(Self.httpsURL) }.first
+            let muxed = (data.durl ?? []).compactMap { $0.url.flatMap(Self.resolvedHTTPSURL) }.first
             let duration = data.dash?.duration ?? ((data.timelength ?? 0) / 1000.0)
             if !videos.isEmpty || muxed != nil {
                 return PlayStream(
