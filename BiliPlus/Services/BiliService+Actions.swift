@@ -75,23 +75,28 @@ extension BiliService {
         return result.ok ? .success("评论已发送") : result
     }
 
-    func favoriteVideo(aid: Int, favorite: Bool) async -> ActionResult {
+    func favoriteVideo(aid: Int, favorite: Bool, folderID: Int? = nil) async -> ActionResult {
         guard aid > 0 else { return .failure("缺少视频 ID") }
         guard CredentialStore.current != nil else { return .failure("请先登录") }
-        if AccountStore.shared.profile.mid == 0 {
-            await AccountStore.shared.refreshProfile()
+        var targetFolder = folderID
+        if targetFolder == nil {
+            if AccountStore.shared.profile.mid == 0 {
+                await AccountStore.shared.refreshProfile()
+            }
+            let mid = AccountStore.shared.profile.mid
+            let folders = await favoriteFolders(mid: mid)
+            guard let folder = folders.first(where: { $0.title.contains("默认") }) ?? folders.first else {
+                return .failure("没有可用的收藏夹")
+            }
+            targetFolder = folder.id
         }
-        let mid = AccountStore.shared.profile.mid
-        let folders = await favoriteFolders(mid: mid)
-        guard let folder = folders.first(where: { $0.title.contains("默认") }) ?? folders.first else {
-            return .failure("没有可用的收藏夹")
-        }
+        guard let targetFolder else { return .failure("没有可用的收藏夹") }
         let result = await performAction(
             "/x/v3/fav/resource/batch-deal",
             form: [
                 "resources": "\(aid):2",
-                "add_media_ids": favorite ? "\(folder.id)" : "",
-                "del_media_ids": favorite ? "" : "\(folder.id)",
+                "add_media_ids": favorite ? "\(targetFolder)" : "",
+                "del_media_ids": favorite ? "" : "\(targetFolder)",
             ]
         )
         return result.ok ? .success(favorite ? "已加入收藏" : "已取消收藏") : result

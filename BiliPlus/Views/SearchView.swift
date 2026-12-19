@@ -91,7 +91,7 @@ struct SearchView: View {
                         suggestionSection
                     }
                     historySection
-                    if SettingsStore.shared.enableHotKey, !trending.isEmpty {
+                    if (SettingsStore.shared.enableHotKey || SettingsStore.shared.enableSearchRcmd), !trending.isEmpty {
                         trendingSection
                     }
                 }

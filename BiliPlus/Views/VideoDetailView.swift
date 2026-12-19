@@ -24,6 +24,9 @@ struct VideoDetailView: View {
     @State private var related: [Video] = []
     @State private var showCommentSheet = false
     @State private var aiConclusion: AIConclusion?
+    @State private var favoriteFolders: [FavoriteFolder] = []
+    @State private var showFavoritePicker = false
+    @State private var loadingFolders = false
 
     private var displayed: Video { fetched ?? video }
 
@@ -77,6 +80,65 @@ struct VideoDetailView: View {
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showFavoritePicker) {
+            NavigationStack {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(Array(favoriteFolders.enumerated()), id: \.element.id) { index, folder in
+                            Button {
+                                showFavoritePicker = false
+                                actionInFlight = true
+                                Task {
+                                    let result = await BiliService.shared.favoriteVideo(
+                                        aid: displayed.aid,
+                                        favorite: true,
+                                        folderID: folder.id
+                                    )
+                                    if result.ok { favorited = true }
+                                    toast = result.message
+                                    actionInFlight = false
+                                }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    CoverImage(url: folder.coverURL, cornerRadius: 8)
+                                        .frame(width: 64, height: 42)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(folder.title)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Text("\(folder.mediaCount) 个视频")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption)
+                                        .foregroundStyle(.tertiary)
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 10)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressableButtonStyle())
+                            if index < favoriteFolders.count - 1 {
+                                Divider().padding(.leading, 90)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 8)
+                }
+                .background(WallpaperBackground())
+                .navigationTitle("选择收藏夹")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("取消") { showFavoritePicker = false }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
         .task {
             PlayerStore.shared.play(video)
@@ -301,13 +363,47 @@ struct VideoDetailView: View {
             }
             actionButton("收藏", systemImage: favorited ? "star.fill" : "star", active: favorited) {
                 guard !actionInFlight else { return }
-                actionInFlight = true
-                let target = !favorited
-                Task {
-                    let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: target)
-                    if result.ok { favorited = target }
-                    toast = result.message
-                    actionInFlight = false
+                if favorited {
+                    actionInFlight = true
+                    Task {
+                        let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: false)
+                        if result.ok { favorited = false }
+                        toast = result.message
+                        actionInFlight = false
+                    }
+                    return
+                }
+                if SettingsStore.shared.enableQuickFav {
+                    actionInFlight = true
+                    Task {
+                        let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: true)
+                        if result.ok { favorited = true }
+                        toast = result.message
+                        actionInFlight = false
+                    }
+                } else {
+                    guard AccountStore.shared.isSignedIn else {
+                        toast = "请先登录"
+                        return
+                    }
+                    loadingFolders = true
+                    Task {
+                        if AccountStore.shared.profile.mid == 0 {
+                            await AccountStore.shared.refreshProfile()
+                        }
+                        favoriteFolders = await BiliService.shared.favoriteFolders(mid: AccountStore.shared.profile.mid)
+                        loadingFolders = false
+                        if favoriteFolders.isEmpty {
+                            toast = "没有可用的收藏夹"
+                        } else if favoriteFolders.count == 1 {
+                            let folder = favoriteFolders[0]
+                            let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: true, folderID: folder.id)
+                            if result.ok { favorited = true }
+                            toast = result.message
+                        } else {
+                            showFavoritePicker = true
+                        }
+                    }
                 }
             }
             actionButton(downloadTitle, systemImage: downloadSymbol, active: downloadTask != nil) {

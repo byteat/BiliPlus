@@ -29,8 +29,6 @@ struct HomeSettingsView: View {
             SettingsGroup {
                 PlainToggleRow(title: "显示 UP 主名称", isOn: settingsBinding(\.showUploaderName))
                 RowDivider()
-                PlainToggleRow(title: "显示关注状态", isOn: settingsBinding(\.showFollowStatus))
-                RowDivider()
                 PlainToggleRow(title: "显示播放数据", subtitle: "播放量、弹幕、发布时间", isOn: settingsBinding(\.showVideoStat))
                 RowDivider()
                 PlainToggleRow(title: "显示播放量", isOn: settingsBinding(\.showViewCount))
@@ -232,12 +230,6 @@ struct LayoutSettingsView: View {
             SectionHeader(title: "导航与布局")
             SettingsGroup {
                 PlainToggleRow(title: "顶部标签居中", subtitle: "首页与动态页标签在栏内居中", isOn: settingsBinding(\.centerTabs))
-                RowDivider()
-                PlainPickerRow(
-                    title: "底栏尺寸",
-                    options: [("紧凑", "small"), ("标准", "medium"), ("宽松", "large")],
-                    selection: settingsBinding(\.dockSize)
-                )
                 RowDivider()
                 PlainToggleRow(title: "液态玻璃导航栏", isOn: settingsBinding(\.glassNavBar))
                 RowDivider()
@@ -808,22 +800,14 @@ struct AdvancedSettingsView: View {
         SettingsPageScaffold(title: "高级设置") {
             SectionHeader(title: "图片与内容")
             SettingsGroup {
-                PlainToggleRow(title: "静默下载图片", subtitle: "不显示下载 Loading 弹窗", isOn: settingsBinding(\.silentDownImg))
-                RowDivider()
                 PlainToggleRow(title: "长按显示图片菜单", isOn: settingsBinding(\.enableImgMenu))
-                RowDivider()
-                PlainToggleRow(title: "预览 Live Photo", subtitle: "以视频形式预览 Live Photo", isOn: settingsBinding(\.enableLivePhoto))
                 RowDivider()
                 PlainToggleRow(title: "快速收藏", subtitle: "点按收藏至默认收藏夹", isOn: settingsBinding(\.enableQuickFav))
                 RowDivider()
                 PlainToggleRow(title: "启用 AI 总结", subtitle: "视频详情页展示 AI 总结入口", isOn: settingsBinding(\.enableAI))
             }
 
-            SectionHeader(title: "更新")
-            SettingsGroup {
-                PlainToggleRow(title: "检查更新", subtitle: "每次启动检查新版本", isOn: settingsBinding(\.autoUpdate))
-            }
-            SettingsFooterText(text: "高级设置项已全部持久化；涉及在线服务的能力会在对应页面使用。")
+            SettingsFooterText(text: "快速收藏关闭时，点击收藏会弹出收藏夹选择面板；开启时直接收藏到默认收藏夹。AI 总结开启后会在视频详情页尝试加载 AI 总结。")
         }
     }
 }
