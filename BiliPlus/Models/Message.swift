@@ -38,3 +38,23 @@ struct IMMessage: Identifiable, Hashable {
         return formatter.string(from: date)
     }
 }
+
+
+enum MessageTab: String, CaseIterable, Identifiable {
+    case im = "私信"
+    case reply = "回复"
+    case at = "@我的"
+    case like = "收到的赞"
+
+    var id: String { rawValue }
+}
+
+struct MessageFeedItem: Identifiable, Hashable {
+    let id: String
+    let author: String
+    let avatar: String
+    let text: String
+    let source: String
+    let timeText: String
+    let kind: String
+}

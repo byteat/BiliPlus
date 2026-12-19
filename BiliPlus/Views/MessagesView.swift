@@ -1,50 +1,121 @@
 import SwiftUI
 
-/// 消息中心：私信会话列表
+/// 消息中心：私信会话 + 回复 / @我的 / 收到的赞
 struct MessagesView: View {
+    @State private var tab: MessageTab = .im
     @State private var sessions: [IMSession] = []
+    @State private var feedItems: [MessageFeedItem] = []
     @State private var isLoading = true
+
+    private var tabs: [MessageTab] {
+        MessageTab.allCases.filter { $0 != .like || !SettingsStore.shared.hideLikeMessage }
+    }
 
     var body: some View {
         ScrollView {
             if !AccountStore.shared.isSignedIn {
-                SignInRequiredView(message: "登录后查看私信会话")
-            } else if isLoading && sessions.isEmpty {
-                ProgressView("正在加载消息…")
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 80)
-            } else if sessions.isEmpty {
-                EmptyStateView(
-                    symbol: "message",
-                    title: "暂无消息",
-                    message: "B 站私信会话会显示在这里"
-                )
-                .padding(.top, 60)
+                SignInRequiredView(message: "登录后查看消息与私信")
             } else {
-                LazyVStack(spacing: 0) {
-                    ForEach(sessions) { session in
-                        NavigationLink {
-                            ChatView(session: session)
-                        } label: {
-                            sessionRow(session)
+                VStack(alignment: .leading, spacing: 12) {
+                    SegmentedPills(items: tabs, label: { $0.rawValue }, selection: $tab)
+
+                    if isLoading {
+                        ProgressView("正在加载消息…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 70)
+                    } else if tab == .im {
+                        if sessions.isEmpty {
+                            EmptyStateView(symbol: "message", title: "暂无消息", message: "B 站私信会话会显示在这里")
+                                .padding(.top, 40)
+                        } else {
+                            sessionList
                         }
-                        .buttonStyle(PressableButtonStyle())
-                        Divider().padding(.leading, 64)
+                    } else {
+                        if feedItems.isEmpty {
+                            EmptyStateView(symbol: "bell", title: "暂无\(tab.rawValue)", message: "新的消息会显示在这里")
+                                .padding(.top, 40)
+                        } else {
+                            feedList
+                        }
                     }
                 }
-                .background(
-                    Color(uiColor: .secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                )
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
+                .padding(.bottom, 30)
             }
         }
         .background(WallpaperBackground())
         .navigationTitle("消息")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        .task(id: tab) { await load() }
         .refreshable { await load() }
+    }
+
+    private var sessionList: some View {
+        VStack(spacing: 0) {
+            ForEach(sessions) { session in
+                NavigationLink {
+                    ChatView(session: session)
+                } label: {
+                    sessionRow(session)
+                }
+                .buttonStyle(PressableButtonStyle())
+                Divider().padding(.leading, 64)
+            }
+        }
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
+        )
+    }
+
+    private var feedList: some View {
+        VStack(spacing: 10) {
+            ForEach(feedItems) { item in
+                feedRow(item)
+            }
+        }
+    }
+
+    private func feedRow(_ item: MessageFeedItem) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            AsyncAvatar(url: item.avatar, size: 42)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(item.author)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    PillLabel(item.kind)
+                    Spacer()
+                    Text(item.timeText)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Text(item.text.isEmpty ? "（无文字内容）" : item.text)
+                    .font(.footnote)
+                    .foregroundStyle(.primary.opacity(0.86))
+                    .lineLimit(3)
+                Text(item.source)
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                    .lineLimit(1)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
+        )
     }
 
     private func sessionRow(_ session: IMSession) -> some View {
@@ -91,25 +162,35 @@ struct MessagesView: View {
         }
         isLoading = true
         defer { isLoading = false }
-        let raw = await BiliService.shared.imSessions()
-        var enriched: [IMSession] = []
-        for item in raw {
-            if let card = await BiliService.shared.userCard(mid: item.talkerID) {
-                enriched.append(
-                    IMSession(
-                        talkerID: item.talkerID,
-                        name: card.name,
-                        faceURL: card.face,
-                        lastMessage: item.lastMessage,
-                        timestamp: item.timestamp,
-                        unread: item.unread
+        switch tab {
+        case .im:
+            feedItems = []
+            let raw = await BiliService.shared.imSessions()
+            var enriched: [IMSession] = []
+            for item in raw {
+                if let card = await BiliService.shared.userCard(mid: item.talkerID) {
+                    enriched.append(
+                        IMSession(
+                            talkerID: item.talkerID,
+                            name: card.name,
+                            faceURL: card.face,
+                            lastMessage: item.lastMessage,
+                            timestamp: item.timestamp,
+                            unread: item.unread
+                        )
                     )
-                )
-            } else {
-                enriched.append(item)
+                } else {
+                    enriched.append(item)
+                }
             }
+            sessions = enriched
+        case .reply:
+            feedItems = await BiliService.shared.messageReplies()
+        case .at:
+            feedItems = await BiliService.shared.messageAts()
+        case .like:
+            feedItems = await BiliService.shared.messageLikes()
         }
-        sessions = enriched
     }
 }
 

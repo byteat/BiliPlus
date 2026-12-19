@@ -164,3 +164,173 @@ extension BiliService {
         return raw
     }
 }
+
+
+// MARK: - 消息中心（回复 / @ / 点赞）
+
+private struct MsgUser: Decodable {
+    let mid: Int?
+    let nickname: String?
+    let avatar: String?
+}
+
+private struct MsgReplyPayload: Decodable {
+    struct Content: Decodable {
+        let sourceContent: String?
+        let targetReplyContent: String?
+        let business: String?
+        private enum CodingKeys: String, CodingKey {
+            case sourceContent = "source_content"
+            case targetReplyContent = "target_reply_content"
+            case business
+        }
+    }
+    struct Item: Decodable {
+        let id: Int?
+        let user: MsgUser?
+        let item: Content?
+        let replyTime: Int?
+        private enum CodingKeys: String, CodingKey {
+            case id, user, item
+            case replyTime = "reply_time"
+        }
+    }
+    let items: [Item]?
+}
+
+private struct MsgAtPayload: Decodable {
+    struct Content: Decodable {
+        let sourceContent: String?
+        let business: String?
+        private enum CodingKeys: String, CodingKey {
+            case sourceContent = "source_content"
+            case business
+        }
+    }
+    struct Item: Decodable {
+        let id: Int?
+        let user: MsgUser?
+        let item: Content?
+        let atTime: Int?
+        private enum CodingKeys: String, CodingKey {
+            case id, user, item
+            case atTime = "at_time"
+        }
+    }
+    let items: [Item]?
+}
+
+private struct MsgLikePayload: Decodable {
+    struct Content: Decodable {
+        let title: String?
+        let business: String?
+    }
+    struct Item: Decodable {
+        let id: Int?
+        let users: [MsgUser]?
+        let item: Content?
+        let counts: Int?
+        let likeTime: Int?
+        private enum CodingKeys: String, CodingKey {
+            case id, users, item, counts
+            case likeTime = "like_time"
+        }
+    }
+    struct Group: Decodable {
+        let items: [Item]?
+    }
+    let latest: Group?
+    let total: Group?
+}
+
+extension BiliService {
+    func messageReplies() async -> [MessageFeedItem] {
+        guard CredentialStore.current != nil else { return [] }
+        let query = ["platform": "web", "mobi_app": "web", "build": "0", "web_location": "333.40164"]
+        let payload: MsgReplyPayload? = await fetchMsgFeed("/x/msgfeed/reply", query: query, as: MsgReplyPayload.self)
+        return (payload?.items ?? []).map { item in
+            let user = item.user
+            let text = (item.item?.targetReplyContent?.isEmpty == false
+                        ? item.item?.targetReplyContent
+                        : item.item?.sourceContent) ?? ""
+            return MessageFeedItem(
+                id: "reply-\(item.id ?? 0)-\(item.replyTime ?? 0)",
+                author: user?.nickname ?? "用户",
+                avatar: user?.avatar ?? "",
+                text: text,
+                source: item.item?.business ?? "评论区",
+                timeText: Self.relativeTime(item.replyTime ?? 0),
+                kind: "回复"
+            )
+        }
+    }
+
+    func messageAts() async -> [MessageFeedItem] {
+        guard CredentialStore.current != nil else { return [] }
+        let query = ["platform": "web", "mobi_app": "web", "build": "0", "web_location": "333.40164"]
+        let payload: MsgAtPayload? = await fetchMsgFeed("/x/msgfeed/at", query: query, as: MsgAtPayload.self)
+        return (payload?.items ?? []).map { item in
+            let user = item.user
+            return MessageFeedItem(
+                id: "at-\(item.id ?? 0)-\(item.atTime ?? 0)",
+                author: user?.nickname ?? "用户",
+                avatar: user?.avatar ?? "",
+                text: item.item?.sourceContent ?? "",
+                source: item.item?.business ?? "评论区",
+                timeText: Self.relativeTime(item.atTime ?? 0),
+                kind: "@我"
+            )
+        }
+    }
+
+    func messageLikes() async -> [MessageFeedItem] {
+        guard CredentialStore.current != nil else { return [] }
+        let query = ["platform": "web", "mobi_app": "web", "build": "0", "web_location": "333.40164"]
+        let payload: MsgLikePayload? = await fetchMsgFeed("/x/msgfeed/like", query: query, as: MsgLikePayload.self)
+        let items = payload?.total?.items ?? payload?.latest?.items ?? []
+        return items.map { item in
+            let users = item.users ?? []
+            let author = users.first?.nickname ?? "用户"
+            let more = users.count > 1 ? " 等 \(max(item.counts ?? users.count, users.count)) 人" : ""
+            return MessageFeedItem(
+                id: "like-\(item.id ?? 0)-\(item.likeTime ?? 0)",
+                author: author + more,
+                avatar: users.first?.avatar ?? "",
+                text: item.item?.title ?? "赞了你的内容",
+                source: item.item?.business ?? "点赞",
+                timeText: Self.relativeTime(item.likeTime ?? 0),
+                kind: "点赞"
+            )
+        }
+    }
+
+    private func fetchMsgFeed<T: Decodable>(_ path: String, query: [String: String], as type: T.Type) async -> T? {
+        if let envelope = try? await APIClient.shared.envelope(path, query: query, signed: true, as: T.self),
+           envelope.code == 0, let data = envelope.data {
+            return data
+        }
+        if let envelope = try? await APIClient.shared.envelope(path, query: query, as: T.self),
+           envelope.code == 0, let data = envelope.data {
+            return data
+        }
+        return nil
+    }
+
+    private static func relativeTime(_ timestamp: Int) -> String {
+        guard timestamp > 0 else { return "" }
+        let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
+        let calendar = Calendar.current
+        if calendar.isDateInToday(date) {
+            let minutes = calendar.dateComponents([.minute], from: date, to: Date()).minute ?? 0
+            if minutes < 1 { return "刚刚" }
+            if minutes < 60 { return "\(minutes) 分钟前" }
+            let formatter = DateFormatter()
+            formatter.dateFormat = "HH:mm"
+            return formatter.string(from: date)
+        }
+        if calendar.isDateInYesterday(date) { return "昨天" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "MM-dd"
+        return formatter.string(from: date)
+    }
+}
