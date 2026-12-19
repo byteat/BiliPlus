@@ -197,16 +197,19 @@ struct VideoDetailView: View {
         Button(action: action) {
             VStack(spacing: 4) {
                 Image(systemName: systemImage)
-                    .font(.system(size: 20))
+                    .font(.system(size: 19, weight: .medium))
+                    .symbolEffect(.bounce, value: active)
                 Text(title)
                     .font(.caption2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
             }
             .foregroundStyle(active ? SettingsStore.shared.accent.color : .primary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .appGlass(.capsule)
     }
 

@@ -25,6 +25,16 @@ extension View {
     }
 }
 
+/// 按下去立刻有反馈的按钮样式：轻微缩放 + 弹簧回弹（遵循 Apple 流体交互原则）
+struct PressableButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.92 : 1)
+            .animation(.spring(response: 0.26, dampingFraction: 0.8), value: configuration.isPressed)
+    }
+}
+
 struct GlassCard<Content: View>: View {
     let cornerRadius: CGFloat
     let content: Content

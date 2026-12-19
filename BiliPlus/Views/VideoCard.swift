@@ -10,7 +10,7 @@ struct VideoCard: View {
                 cardContent
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
     }
 
     // MARK: - 布局分支
