@@ -59,13 +59,12 @@ struct VideoCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
 
+                // 辅助功能大字号下隐藏次要统计，避免与标题层级倒置及截断
                 if !isAX {
-                HStack(spacing: 8) {
-                    if SettingsStore.shared.showUploaderName {
-                        Text(video.uploader.name).font(.caption).lineLimit(1)
-                    }
-                    // 辅助功能大字号下隐藏次要统计，避免与标题层级倒置及截断
-                    if !isAX {
+                    HStack(spacing: 8) {
+                        if SettingsStore.shared.showUploaderName {
+                            Text(video.uploader.name).font(.caption).lineLimit(1)
+                        }
                         if SettingsStore.shared.showViewCount {
                             Label(video.viewLabel, systemImage: "play.fill").font(.caption)
                         }
@@ -73,9 +72,8 @@ struct VideoCard: View {
                             Label(video.danmakuLabel, systemImage: "text.bubble").font(.caption)
                         }
                     }
-                }
-                .foregroundStyle(.white)
-                .lineLimit(1)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
                 }
             }
             .padding(.horizontal, 10)

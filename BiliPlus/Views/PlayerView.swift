@@ -295,7 +295,7 @@ struct PlayerView: View {
                     Image(systemName: PlayerStore.shared.showDanmaku
                           ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(PlayerStore.shared.showDanmaku ? .white : .white.opacity(0.6))
+                        .foregroundStyle(.white.opacity(PlayerStore.shared.showDanmaku ? 1 : 0.85))
                         .frame(width: 30, height: 30)
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()

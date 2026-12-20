@@ -283,7 +283,7 @@ struct ChatView: View {
                     .padding(.vertical, 9)
                     .background(
                         isMine
-                            ? SettingsStore.shared.accent.color
+                            ? SettingsStore.shared.accent.fillColor
                             : Color(uiColor: .secondarySystemGroupedBackground),
                         in: RoundedRectangle(cornerRadius: 16, style: .continuous)
                     )

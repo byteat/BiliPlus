@@ -82,7 +82,6 @@ struct LoginView: View {
                                 reloadToken += 1
                             }
                             .buttonStyle(.borderedProminent)
-                .tint(SettingsStore.shared.accent.fillColor)
                             .tint(SettingsStore.shared.accent.fillColor)
                         }
                     }
@@ -197,6 +196,7 @@ struct LoginView: View {
                     withAnimation(reduceMotion ? nil : MotionToken.ui) { tab = .qr }
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(SettingsStore.shared.accent.fillColor)
             }
             .padding(22)
             .frame(maxWidth: .infinity)
