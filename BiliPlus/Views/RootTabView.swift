@@ -101,6 +101,12 @@ struct RootTabView: View {
         } else if args.contains("--screenshot-category") {
             initialSelection = .category
         }
+        if let index = args.firstIndex(of: "--screenshot-category-detail"), args.indices.contains(index + 1),
+           let rid = Int(args[index + 1]),
+           let category = CategoryCatalog.all.first(where: { $0.id == rid }) {
+            initialSelection = .category
+            initialPath.append(Route.category(category))
+        }
         _selection = State(initialValue: initialSelection)
         _path = State(initialValue: initialPath)
         _pendingBVID = State(initialValue: bvid)

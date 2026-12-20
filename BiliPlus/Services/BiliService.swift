@@ -363,6 +363,21 @@ final class BiliService {
         return CommentPage(comments: result, nextOffset: isEnd ? "" : next, isEnd: isEnd, total: total)
     }
 
+    /// 排行榜（真实 ranking/v2，不静默回退热门，失败时返回 failed 供 UI 显示错误态）
+    func rankingList(rid: Int) async -> (videos: [Video], failed: Bool) {
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/ranking/v2",
+                query: ["rid": "\(rid)", "type": "all"],
+                as: PopularList.self
+            )
+            if envelope.code == 0, let list = envelope.data?.list {
+                return (list, false)
+            }
+        } catch {}
+        return ([], true)
+    }
+
     /// 分区排行榜：每个分区返回约 100 条视频。
     func rankingVideos(rid: Int) async -> [Video] {
         do {
@@ -384,6 +399,109 @@ final class BiliService {
     func dynamics() async -> [DynamicItem] {
         SearchCache.dynamics = DemoData.dynamics
         return DemoData.dynamics
+    }
+
+    // MARK: - 分区 / 排行真实化（E5）
+
+    /// 分区视频列表（真实 `/x/web-interface/newlist`）：支持最新 pubdate / 最多播放 click / 最多收藏 stow 排序与分页
+    func regionVideoPage(rid: Int, order: String = "pubdate", page: Int = 1) async -> RegionVideoPage {
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/newlist",
+                query: ["rid": "\(rid)", "type": "0", "pn": "\(max(1, page))", "ps": "20", "order": order],
+                as: NewlistData.self
+            )
+            if envelope.code == 0, let data = envelope.data {
+                let list = data.archives ?? []
+                let pageNum = data.page?.num ?? page
+                let size = max(data.page?.size ?? 20, 1)
+                let total = data.page?.count ?? list.count
+                return RegionVideoPage(videos: list, page: pageNum, hasMore: pageNum * size < total, failed: false)
+            }
+        } catch {
+            // 回退到该分区排行榜
+        }
+        // newlist 失败：回退该分区排行榜（真实 ranking/v2），仍失败才标记 failed
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/ranking/v2",
+                query: ["rid": "\(rid)", "type": "all"],
+                as: PopularList.self
+            )
+            if envelope.code == 0, let list = envelope.data?.list, !list.isEmpty {
+                return RegionVideoPage(videos: list, page: 1, hasMore: false, failed: false)
+            }
+        } catch {}
+        return RegionVideoPage(videos: [], page: page, hasMore: false, failed: true)
+    }
+
+    /// 分区树接口探测：可用返回真实树，否则返回 nil（UI 回退本地分区映射并标注）
+    func regionTree() async -> [Category]? {
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/region/index",
+                as: RegionTreeData.self
+            )
+            guard envelope.code == 0, let list = envelope.data?.list, !list.isEmpty else { return nil }
+            let mapped = list.compactMap { item -> Category? in
+                guard let tid = item.tid, let name = item.name, !name.isEmpty else { return nil }
+                let local = CategoryCatalog.all.first { $0.id == tid }
+                return Category(id: tid, name: name, symbol: local?.symbol ?? "square.grid.2x2.fill", tint: local?.tint ?? "#5AC8FA", videos: [])
+            }
+            return mapped.isEmpty ? nil : mapped
+        } catch {
+            return nil
+        }
+    }
+
+    /// 每周必看：真实 `/x/web-interface/popular/series/list`
+    func weeklyIssues() async -> [WeeklyIssue] {
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/popular/series/list",
+                as: WeeklyListData.self
+            )
+            guard envelope.code == 0, let list = envelope.data?.list else { return [] }
+            return list.compactMap { item in
+                guard let number = item.number else { return nil }
+                return WeeklyIssue(number: number, subject: item.subject ?? "每周必看", name: item.name ?? "第\(number)期")
+            }
+        } catch {
+            return []
+        }
+    }
+
+    /// 每周必看某一期的视频：真实 `/x/web-interface/popular/series/one`（先 WBI 签名，再普通请求）
+    func weeklyVideos(number: Int) async -> (videos: [Video], failed: Bool) {
+        for signed in [true, false] {
+            do {
+                let envelope = try await APIClient.shared.envelope(
+                    "/x/web-interface/popular/series/one",
+                    query: ["number": "\(number)"],
+                    signed: signed,
+                    as: PopularList.self
+                )
+                if envelope.code == 0, let list = envelope.data?.list {
+                    return (list, false)
+                }
+            } catch {}
+        }
+        return ([], true)
+    }
+
+    /// 入站必刷：真实 `/x/web-interface/popular/precious`
+    func preciousVideos(page: Int = 1) async -> (videos: [Video], failed: Bool) {
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/popular/precious",
+                query: ["page_size": "20", "page": "\(max(1, page))"],
+                as: PopularList.self
+            )
+            if envelope.code == 0, let list = envelope.data?.list {
+                return (list, false)
+            }
+        } catch {}
+        return ([], true)
     }
 
     func categories() -> [Category] { CategoryCatalog.all }
@@ -422,4 +540,47 @@ private struct LegacyReplyPayload: Decodable {
 
 struct SearchResultEnvelope: Decodable {
     let result: [SearchVideo]?
+}
+
+
+struct RegionVideoPage {
+    let videos: [Video]
+    let page: Int
+    let hasMore: Bool
+    var failed: Bool = false
+}
+
+private struct NewlistPageInfo: Decodable {
+    let num: Int?
+    let size: Int?
+    let count: Int?
+}
+
+private struct NewlistData: Decodable {
+    let archives: [Video]?
+    let page: NewlistPageInfo?
+}
+
+private struct RegionTreeData: Decodable {
+    struct Item: Decodable {
+        let tid: Int?
+        let name: String?
+    }
+    let list: [Item]?
+}
+
+struct WeeklyIssue: Identifiable, Hashable {
+    let number: Int
+    let subject: String
+    let name: String
+    var id: Int { number }
+}
+
+private struct WeeklyListData: Decodable {
+    struct Issue: Decodable {
+        let number: Int?
+        let subject: String?
+        let name: String?
+    }
+    let list: [Issue]?
 }

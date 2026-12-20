@@ -81,6 +81,11 @@ struct HomeView: View {
             .padding(.bottom, 24)
         }
         .background(WallpaperBackground())
+        .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-ranking") {
+                feed = .ranking
+            }
+        }
         .task(id: feed) {
             if loadedFeeds.contains(feed) && !SettingsStore.shared.refreshOnLaunch {
                 return
