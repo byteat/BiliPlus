@@ -509,7 +509,7 @@ struct SearchView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
-                        .background(SettingsStore.shared.accent.color.opacity(0.9), in: Capsule())
+                        .background(SettingsStore.shared.accent.fillColor, in: Capsule())
                         .padding(5)
                 }
             VStack(alignment: .leading, spacing: 5) {

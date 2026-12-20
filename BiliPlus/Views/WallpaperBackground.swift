@@ -23,7 +23,7 @@ struct WallpaperBackground: View {
                 if !(SettingsStore.shared.pureBlackTheme && colorScheme == .dark) {
                     RadialGradient(
                         colors: [
-                            SettingsStore.shared.accent.color.opacity(colorScheme == .dark ? 0.10 : 0.07),
+                            SettingsStore.shared.accent.swatchColor.opacity(colorScheme == .dark ? 0.10 : 0.07),
                             Color.clear,
                         ],
                         center: .top,

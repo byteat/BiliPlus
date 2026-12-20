@@ -44,6 +44,7 @@ struct RootTabView: View {
 
     @State private var selection: AppTab = RootTabView.initialTab
     @State private var path = NavigationPath()
+    @State private var pendingBVID: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var dockNamespace
     @ScaledMetric(relativeTo: .caption) private var dockHeight: CGFloat = 62
@@ -52,6 +53,11 @@ struct RootTabView: View {
         let args = ProcessInfo.processInfo.arguments
         var initialSelection: AppTab = .home
         var initialPath = NavigationPath()
+        var bvid: String?
+        if let index = args.firstIndex(of: "--screenshot-bvid"), args.indices.contains(index + 1) {
+            let value = args[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty { bvid = value }
+        }
         if args.contains("--screenshot-settings") {
             initialPath.append(Route.settings)
         } else if args.contains("--screenshot-video") {
@@ -67,6 +73,7 @@ struct RootTabView: View {
         }
         _selection = State(initialValue: initialSelection)
         _path = State(initialValue: initialPath)
+        _pendingBVID = State(initialValue: bvid)
     }
 
     /// 只展示设置里开启的标签
@@ -162,6 +169,14 @@ struct RootTabView: View {
         .sensoryFeedback(.selection, trigger: selection) { _, _ in
             SettingsStore.shared.vibrationFeedback
         }
+        .task {
+            // --screenshot-bvid <BV号>：通过真实 BiliService 拉取视频详情后进入详情页，不走 DemoData
+            guard let bvid = pendingBVID else { return }
+            pendingBVID = nil
+            if let video = await BiliService.shared.video(bvid: bvid) {
+                path.append(Route.video(video))
+            }
+        }
     }
 
     /// 悬浮玻璃底栏：宽度随可用安全区与开启的标签数量自适应，不再用 UIScreen 固定比例。
@@ -183,20 +198,21 @@ struct RootTabView: View {
                             VStack(spacing: 3) {
                                 Image(systemName: tab.symbol)
                                     .font(.title3.weight(selection == tab ? .semibold : .regular))
+                                    .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : Color.primary)
                                 Text(tab.title)
                                     .font(.caption.weight(selection == tab ? .semibold : .regular))
+                                    .foregroundStyle(Color.primary)
                             }
-                            .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : .secondary)
                             .frame(maxWidth: .infinity)
                             .frame(minHeight: 44)
                             .padding(.vertical, 4)
                             .background {
                                 if selection == tab {
                                     if reduceMotion {
-                                        Capsule().fill(SettingsStore.shared.accent.color.opacity(0.14))
+                                        Capsule().fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
                                     } else {
                                         Capsule()
-                                            .fill(SettingsStore.shared.accent.color.opacity(0.14))
+                                            .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
                                             .matchedGeometryEffect(id: "dockSelection", in: dockNamespace)
                                     }
                                 }
@@ -210,12 +226,15 @@ struct RootTabView: View {
                 }
                 .padding(.horizontal, 6)
                 .frame(width: dockWidth)
+                .background(Color(uiColor: .systemBackground).opacity(0.78), in: Capsule())
                 .appGlass(.capsule)
+                // 底栏属于导航 chrome：限制最大字号档位，避免 AX 字号下图标/文字溢出胶囊
+                .dynamicTypeSize(.large ... .xxLarge)
                 Spacer(minLength: 0)
             }
             .frame(width: proxy.size.width)
         }
-        .frame(height: dockHeight)
+        .frame(height: min(dockHeight, 84))
         .padding(.bottom, 8)
     }
 

@@ -3,6 +3,9 @@ import SwiftUI
 /// 沉浸式视频卡片：封面铺满整卡，标题与信息叠在底部渐变上（参考用户提供的 PiliPlus 沉浸式布局）。
 struct VideoCard: View {
     let video: Video
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    private var isAX: Bool { dynamicTypeSize.isAccessibilitySize }
 
     var body: some View {
         NavigationLink(value: Route.video(video)) {
@@ -49,26 +52,31 @@ struct VideoCard: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(video.title)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
-                    .lineLimit(2)
+                    .lineLimit(isAX ? 3 : 2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
 
+                if !isAX {
                 HStack(spacing: 8) {
                     if SettingsStore.shared.showUploaderName {
-                        Text(video.uploader.name).font(.caption2).lineLimit(1)
+                        Text(video.uploader.name).font(.caption).lineLimit(1)
                     }
-                    if SettingsStore.shared.showViewCount {
-                        Label(video.viewLabel, systemImage: "play.fill").font(.caption2)
-                    }
-                    if SettingsStore.shared.showDanmakuCount && !video.danmakuLabel.isEmpty {
-                        Label(video.danmakuLabel, systemImage: "text.bubble").font(.caption2)
+                    // 辅助功能大字号下隐藏次要统计，避免与标题层级倒置及截断
+                    if !isAX {
+                        if SettingsStore.shared.showViewCount {
+                            Label(video.viewLabel, systemImage: "play.fill").font(.caption)
+                        }
+                        if SettingsStore.shared.showDanmakuCount && !video.danmakuLabel.isEmpty {
+                            Label(video.danmakuLabel, systemImage: "text.bubble").font(.caption)
+                        }
                     }
                 }
-                .foregroundStyle(.white.opacity(0.85))
+                .foregroundStyle(.white)
                 .lineLimit(1)
+                }
             }
             .padding(.horizontal, 10)
             .padding(.bottom, 9)
@@ -96,14 +104,14 @@ struct VideoCard: View {
                 }
             VStack(alignment: .leading, spacing: 7) {
                 Text(video.title)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 if SettingsStore.shared.showUploaderName {
                     uploaderRow(size: 20)
                 }
-                if SettingsStore.shared.showVideoStat {
+                if SettingsStore.shared.showVideoStat && !isAX {
                     statsLine
                 }
             }
@@ -123,7 +131,7 @@ struct VideoCard: View {
                 }
             VStack(alignment: .leading, spacing: 5) {
                 Text(video.title)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.footnote.weight(.semibold))
                     .foregroundStyle(.primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -132,17 +140,19 @@ struct VideoCard: View {
                         Text(video.uploader.name).lineLimit(1)
                     }
                     Spacer(minLength: 2)
-                    if SettingsStore.shared.showViewCount {
-                        Label(video.viewLabel, systemImage: "play.fill").lineLimit(1)
-                    }
-                    if SettingsStore.shared.showDanmakuCount {
-                        Label(video.danmakuLabel, systemImage: "text.bubble").lineLimit(1)
+                    if !isAX {
+                        if SettingsStore.shared.showViewCount {
+                            Label(video.viewLabel, systemImage: "play.fill").lineLimit(1)
+                        }
+                        if SettingsStore.shared.showDanmakuCount {
+                            Label(video.danmakuLabel, systemImage: "text.bubble").lineLimit(1)
+                        }
                     }
                 }
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(isAX ? 1 : 0.8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -153,8 +163,8 @@ struct VideoCard: View {
 
     private func badge(_ text: String, symbol: String? = nil) -> some View {
         HStack(spacing: 3) {
-            if let symbol { Image(systemName: symbol).font(.system(size: 9, weight: .semibold)) }
-            Text(text).font(.system(size: 10, weight: .semibold))
+            if let symbol { Image(systemName: symbol).font(.caption2.weight(.semibold)) }
+            Text(text).font(.caption2.weight(.semibold))
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 6)
@@ -166,7 +176,7 @@ struct VideoCard: View {
         HStack(spacing: 5) {
             AsyncAvatar(url: video.uploader.face, size: size)
             Text(video.uploader.name)
-                .font(.caption2)
+                .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Spacer(minLength: 0)
@@ -185,7 +195,7 @@ struct VideoCard: View {
                 Text(video.relativeDate)
             }
         }
-        .font(.caption2)
+        .font(.caption)
         .foregroundStyle(.secondary)
         .lineLimit(1)
     }

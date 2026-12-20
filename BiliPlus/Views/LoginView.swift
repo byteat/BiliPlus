@@ -82,6 +82,8 @@ struct LoginView: View {
                                 reloadToken += 1
                             }
                             .buttonStyle(.borderedProminent)
+                .tint(SettingsStore.shared.accent.fillColor)
+                            .tint(SettingsStore.shared.accent.fillColor)
                         }
                     }
                 }

@@ -273,7 +273,7 @@ struct PlayerView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 10)
                         .frame(height: 30)
-                        .appGlass(.capsule)
+                        .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
 
@@ -285,7 +285,7 @@ struct PlayerView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
-                        .appGlass(.capsule)
+                        .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
                 .accessibilityLabel("发送弹幕")
@@ -297,7 +297,7 @@ struct PlayerView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(PlayerStore.shared.showDanmaku ? .white : .white.opacity(0.6))
                         .frame(width: 30, height: 30)
-                        .appGlass(.capsule)
+                        .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
                 .accessibilityLabel(PlayerStore.shared.showDanmaku ? "关闭弹幕" : "开启弹幕")
@@ -311,7 +311,7 @@ struct PlayerView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
-                        .appGlass(.capsule)
+                        .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
                 .accessibilityLabel("下载")
@@ -339,7 +339,7 @@ struct PlayerView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
-                        .appGlass(.capsule)
+                        .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
                 .accessibilityLabel("更多")

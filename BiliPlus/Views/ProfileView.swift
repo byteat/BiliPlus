@@ -120,6 +120,7 @@ struct ProfileView: View {
                     .foregroundStyle(.secondary)
                 Button("登录 / 注册") { showLogin = true }
                     .buttonStyle(.borderedProminent)
+                    .tint(SettingsStore.shared.accent.fillColor)
             }
             .padding(.vertical, 22)
             .frame(maxWidth: .infinity)

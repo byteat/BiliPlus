@@ -424,6 +424,7 @@ struct LiveRoomView: View {
                     showSchedule = false
                 }
                 .buttonStyle(.borderedProminent)
+                .tint(SettingsStore.shared.accent.fillColor)
 
                 if !scheduleNote.isEmpty {
                     Text(scheduleNote)

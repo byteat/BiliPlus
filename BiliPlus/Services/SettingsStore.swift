@@ -17,7 +17,8 @@ enum AccentTheme: String, CaseIterable, Identifiable {
         case .orange: return "暖橙"
         }
     }
-    var color: Color {
+    /// 原始品牌色，仅用于色板展示与装饰性渐变。
+    var swatchColor: Color {
         switch self {
         case .pili: return Color(red: 0.247, green: 0.682, blue: 0.424)
         case .blue: return Color(red: 0.0, green: 0.478, blue: 1.0)
@@ -26,6 +27,53 @@ enum AccentTheme: String, CaseIterable, Identifiable {
         case .green: return Color(red: 0.204, green: 0.78, blue: 0.349)
         case .orange: return Color(red: 1.0, green: 0.584, blue: 0.0)
         }
+    }
+
+    /// 浅底上的强调色文字/图标（对白色 ≥5.79:1、对 #F2F2F7 ≥5.19:1、对 #E9E9EB ≥4.77:1）。
+    private var lightHex: UInt32 {
+        switch self {
+        case .pili: return 0x297247
+        case .blue: return 0x0062CD
+        case .pink: return 0xC22241
+        case .indigo: return 0x5654D2
+        case .green: return 0x1E7434
+        case .orange: return 0x945600
+        }
+    }
+
+    /// 深底上的强调色文字/图标（对 #1C1C1E ≥5.00:1、对黑色 ≥6.17:1）。
+    private var darkHex: UInt32 {
+        switch self {
+        case .pili: return 0x3FAE6C
+        case .blue: return 0x208BFF
+        case .pink: return 0xFF4065
+        case .indigo: return 0x8281E0
+        case .green: return 0x34C759
+        case .orange: return 0xFF9500
+        }
+    }
+
+    /// 随深浅色自动切换的高对比强调色（用于文字、图标、tint）。
+    var color: Color {
+        Color(uiColor: UIColor { traits in
+            UIColor(rgbHex: traits.userInterfaceStyle == .dark ? self.darkHex : self.lightHex)
+        })
+    }
+
+    /// 白字填充背景（选中胶囊、borderedProminent 主按钮）：对白色 ≥5.79:1。
+    var fillColor: Color {
+        Color(uiColor: UIColor(rgbHex: lightHex))
+    }
+}
+
+extension UIColor {
+    convenience init(rgbHex: UInt32) {
+        self.init(
+            red: CGFloat((rgbHex >> 16) & 0xFF) / 255.0,
+            green: CGFloat((rgbHex >> 8) & 0xFF) / 255.0,
+            blue: CGFloat(rgbHex & 0xFF) / 255.0,
+            alpha: 1
+        )
     }
 }
 
@@ -577,16 +625,6 @@ final class SettingsStore {
 
     func currentGlass() -> Glass {
         glassNavBar ? glassStyle.glass(accent: accent.color) : .identity
-    }
-
-    /// 界面缩放映射为动态字体尺寸
-    var dynamicTypeSize: DynamicTypeSize {
-        switch interfaceScale {
-        case ..<0.95: return .small
-        case ..<1.05: return .large
-        case ..<1.15: return .xLarge
-        default: return .xxLarge
-        }
     }
 
     func addSearch(_ keyword: String) {

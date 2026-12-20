@@ -118,7 +118,7 @@ struct ThemeSettingsView: View {
                         } label: {
                             VStack(spacing: 6) {
                                 ZStack {
-                                    Circle().fill(theme.color).frame(width: 32, height: 32)
+                                    Circle().fill(theme.swatchColor).frame(width: 32, height: 32)
                                     if SettingsStore.shared.accent == theme {
                                         Image(systemName: "checkmark")
                                             .font(.system(size: 13, weight: .bold))

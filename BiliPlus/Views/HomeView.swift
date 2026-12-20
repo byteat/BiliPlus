@@ -34,6 +34,7 @@ struct HomeView: View {
     @State private var recommendPage = 1
     @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private var visibleFeeds: [HomeFeed] {
         let order = SettingsStore.shared.homeFeedOrder
@@ -114,50 +115,78 @@ struct HomeView: View {
         .padding(.vertical, 2)
     }
 
-    /// 可横向滚动的分段：六类标签按内容宽度排布，字号放大时不截断，命中高度 ≥ 44pt。
+    /// 普通字号：单行横向滚动分段；辅助功能大字号：两列流式换行，六个标签全部可达、不截断。
+    @ViewBuilder
     private var tabs: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 2) {
+        if dynamicTypeSize.isAccessibilitySize {
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 118), spacing: 6)],
+                spacing: 6
+            ) {
                 ForEach(visibleFeeds) { item in
-                    Button {
-                        withAnimation(reduceMotion ? nil : MotionToken.selection) {
-                            feed = item
-                        }
-                    } label: {
-                        Text(item.title)
-                            .font(.subheadline.weight(feed == item ? .semibold : .regular))
-                            .foregroundStyle(feed == item ? .white : .primary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 8)
-                            .frame(minHeight: 44)
-                            .background {
-                                if feed == item {
-                                    if reduceMotion {
-                                        Capsule().fill(SettingsStore.shared.accent.color)
-                                    } else {
-                                        Capsule()
-                                            .fill(SettingsStore.shared.accent.color)
-                                            .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
-                                    }
-                                }
-                            }
-                            .contentShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(feed == item ? .isSelected : [])
+                    tabButton(item, fixedWidth: false)
                 }
             }
-            .padding(4)
+            .padding(6)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                Capsule()
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
             )
             .overlay(
-                Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .stroke(Color(uiColor: .separator), lineWidth: 0.5)
             )
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 2) {
+                    ForEach(visibleFeeds) { item in
+                        tabButton(item, fixedWidth: true)
+                    }
+                }
+                .padding(4)
+                .background(
+                    Capsule()
+                        .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
+                )
+                .overlay(
+                    Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5)
+                )
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func tabButton(_ item: HomeFeed, fixedWidth: Bool) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : MotionToken.selection) {
+                feed = item
+            }
+        } label: {
+            Text(item.title)
+                .font(.subheadline.weight(feed == item ? .semibold : .regular))
+                .foregroundStyle(feed == item ? .white : .primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+                .fixedSize(horizontal: fixedWidth, vertical: false)
+                .padding(.horizontal, fixedWidth ? 8 : 10)
+                .frame(maxWidth: fixedWidth ? nil : .infinity)
+                .frame(minHeight: 44)
+                .background {
+                    if feed == item {
+                        if reduceMotion {
+                            Capsule().fill(SettingsStore.shared.accent.fillColor)
+                        } else {
+                            Capsule()
+                                .fill(SettingsStore.shared.accent.fillColor)
+                                .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
+                        }
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(feed == item ? .isSelected : [])
     }
 
     // MARK: - 分段内容
@@ -243,7 +272,7 @@ struct HomeView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
-                    .background(SettingsStore.shared.accent.color.opacity(0.9), in: Capsule())
+                    .background(SettingsStore.shared.accent.fillColor, in: Capsule())
                     .padding(5)
                 }
 

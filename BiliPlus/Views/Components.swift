@@ -9,6 +9,7 @@ enum GlassShape {
 
 private struct AppGlassModifier: ViewModifier {
     let shape: GlassShape
+    var onMedia: Bool = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
@@ -27,9 +28,13 @@ private struct AppGlassModifier: ViewModifier {
     func body(content: Content) -> some View {
         if reduceTransparency {
             if SettingsStore.shared.usesGlassMaterial {
-                // Reduce Transparency：回退为系统不透明分组底色，不再使用 glassEffect
+                // Reduce Transparency：回退为不透明底色，不再使用 glassEffect；
+                // 叠在视频/图片上的控件用深色不透明底，保证白色图标/文字可读。
                 content
-                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: materialShape)
+                    .background(
+                        onMedia ? AnyShapeStyle(Color.black.opacity(0.72)) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)),
+                        in: materialShape
+                    )
                     .overlay(
                         materialShape.stroke(
                             Color(uiColor: .separator),
@@ -54,8 +59,8 @@ private struct AppGlassModifier: ViewModifier {
 extension View {
     /// 全 App 统一的液态玻璃入口，跟随设置里的玻璃样式与主题色实时变化；
     /// Reduce Transparency 时回退为系统不透明底色。
-    func appGlass(_ shape: GlassShape = .capsule) -> some View {
-        modifier(AppGlassModifier(shape: shape))
+    func appGlass(_ shape: GlassShape = .capsule, onMedia: Bool = false) -> some View {
+        modifier(AppGlassModifier(shape: shape, onMedia: onMedia))
     }
 }
 
@@ -146,17 +151,17 @@ struct SegmentedPills<T: Hashable & Identifiable>: View {
                     } label: {
                         Text(label(item))
                             .font(.subheadline.weight(selection == item ? .semibold : .regular))
-                            .foregroundStyle(selection == item ? SettingsStore.shared.accent.color : .secondary)
+                            .foregroundStyle(selection == item ? .primary : .secondary)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
                             .background {
                                 if selection == item {
                                     if reduceMotion {
                                         Capsule()
-                                            .fill(SettingsStore.shared.accent.color.opacity(0.13))
+                                            .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
                                     } else {
                                         Capsule()
-                                            .fill(SettingsStore.shared.accent.color.opacity(0.13))
+                                            .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
                                             .matchedGeometryEffect(id: "segment", in: namespace)
                                     }
                                 }

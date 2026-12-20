@@ -14,6 +14,7 @@ struct SignInRequiredView: View {
             )
             Button("登录 / 注册") { showLogin = true }
                 .buttonStyle(.borderedProminent)
+                .tint(SettingsStore.shared.accent.fillColor)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 30)
