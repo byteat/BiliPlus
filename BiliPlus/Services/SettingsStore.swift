@@ -350,8 +350,8 @@ final class SettingsStore {
         fullScreenGesture = bool("fullScreenGesture", true)
         subtitleEnabled = bool("subtitleEnabled", true)
         subtitleSize = double("subtitleSize", 16)
-        defaultLaunchTab = string("defaultLaunchTab", "home")
-        userProfileDefaultTab = string("userProfileDefaultTab", "uploads")
+        defaultLaunchTab = string("defaultLaunchTab").isEmpty ? "home" : string("defaultLaunchTab")
+        userProfileDefaultTab = string("userProfileDefaultTab").isEmpty ? "uploads" : string("userProfileDefaultTab")
         darkPlayer = bool("darkPlayer", false)
 
         danmakuEnabled = bool("danmakuEnabled", true)
