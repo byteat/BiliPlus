@@ -23,6 +23,10 @@ struct PlayerView: View {
     ]
     @State private var isLoadingStream = false
     @State private var streamError = false
+    @State private var streamErrorText = "视频源加载失败，点按重试"
+    @State private var playbackStarted = false
+    @State private var loadWatchdog: Task<Void, Never>?
+    @State private var loadGeneration = 0
     @State private var inWatchLater = false
     @State private var actionNotice: String?
     @State private var danmakuItems: [DanmakuItem] = []
@@ -58,10 +62,12 @@ struct PlayerView: View {
             // 2. 顶部工具条（画质/弹幕/发弹幕/下载/稍后再看/分享）
             topTools
 
-            // 3. 弹幕层与字幕层（叠加在系统播放器之上，不拦截触摸）
+            // 3. 弹幕层与字幕层（叠加在系统播放器之上；弹幕仅在首帧真正开始播放后渲染）
             if !streamError {
-                DanmakuOverlay(items: danmakuItems, time: danmakuTime)
-                    .allowsHitTesting(false)
+                if playbackStarted {
+                    DanmakuOverlay(items: danmakuItems, time: danmakuTime)
+                        .allowsHitTesting(SettingsStore.shared.danmakuTapEnabled)
+                }
                 if SettingsStore.shared.subtitleEnabled, !subtitleLines.isEmpty {
                     VStack {
                         Spacer()
@@ -86,11 +92,11 @@ struct PlayerView: View {
                 .allowsHitTesting(false)
             } else if streamError {
                 Button {
-                    Task { await loadStream(cid: currentCID) }
+                    Task { await loadStream(cid: currentCID, forceMuxed: true) }
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.clockwise")
-                        Text("视频源加载失败，点按重试")
+                        Text(streamErrorText)
                     }
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.white)
@@ -100,6 +106,7 @@ struct PlayerView: View {
                     .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 0.5))
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(streamErrorText)
             }
 
             if let actionNotice {
@@ -218,6 +225,7 @@ struct PlayerView: View {
         .task(id: currentCID) {
             lastSkipKey = ""
             preferMuxed = false
+            streamRetryCount = 0
             // 切 P 立即清空旧弹幕，避免旧 cid 的弹幕在新时间轴上闪现
             danmakuItems = []
             let items = await BiliService.shared.danmaku(
@@ -255,24 +263,24 @@ struct PlayerView: View {
             guard let ended = notification.object as? AVPlayerItem, ended === player.currentItem else { return }
             handlePlaybackEnded()
         }
+        .onReceive(player.publisher(for: \.timeControlStatus)) { status in
+            if status == .playing {
+                playbackStarted = true
+            }
+        }
         .onReceive(player.publisher(for: \.currentItem?.status)) { status in
-            guard status == .failed, let error = player.currentItem?.error else { return }
-            // CDN 断连或 DASH 合流失败时先切到 html5 合流 MP4 备用线路，再重试
-            if !preferMuxed {
+            guard status == .failed, let error = player.currentItem?.error, !streamError else { return }
+            // CDN 断连或 DASH 合流失败时切到 html5 合流 MP4 备用线路，最多再重试 1 次
+            if streamRetryCount < 2 {
+                streamRetryCount += 1
                 preferMuxed = true
-                showNotice("播放线路异常，正在切换备用线路…")
+                showNotice(streamRetryCount == 1 ? "播放线路异常，正在切换备用线路…" : "备用线路异常，正在重试…")
                 Task {
                     try? await Task.sleep(for: .milliseconds(300))
-                    await loadStream(cid: currentCID)
-                }
-            } else if streamRetryCount < 1 {
-                streamRetryCount += 1
-                showNotice("播放线路异常，正在重试（\(streamRetryCount)/1）")
-                Task {
-                    try? await Task.sleep(for: .milliseconds(500))
-                    await loadStream(cid: currentCID)
+                    await loadStream(cid: currentCID, forceMuxed: true)
                 }
             } else {
+                streamErrorText = "视频源加载失败，点按重试"
                 streamError = true
                 showNotice("播放失败：\(error.localizedDescription)")
             }
@@ -289,7 +297,6 @@ struct PlayerView: View {
                     ForEach(qualities) { option in
                         Button {
                             selectedQuality = option.qn
-                            Task { await loadStream(cid: currentCID) }
                         } label: {
                             if option.qn == selectedQuality {
                                 Label(option.label, systemImage: "checkmark")
@@ -443,19 +450,41 @@ struct PlayerView: View {
 
     // MARK: - 播放器生命周期
 
-    private func loadStream(cid: Int) async {
+    private func loadStream(cid: Int, forceMuxed: Bool = false) async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        loadWatchdog?.cancel()
         isLoadingStream = true
         streamError = false
-        defer { isLoadingStream = false }
+        playbackStarted = false
+        streamErrorText = "视频源加载失败，点按重试"
+        defer {
+            if generation == loadGeneration { isLoadingStream = false }
+        }
 
         let resumePosition = PlayerStore.shared.position > 1 ? PlayerStore.shared.position : 0
-        var item: AVPlayerItem?
 
+        // 1) 本地下载文件优先，不依赖网络
         if let local = DownloadManager.shared.localURL(for: video, cid: cid) {
-            item = makeAssetItem(url: local)
-        } else if preferMuxed, let muxed = await BiliService.shared.muxedPlayURL(for: video, cid: cid) {
-            item = makeAssetItem(url: muxed)
-        } else if let stream = await resolveStream(cid: cid) {
+            await applyItem(makeAssetItem(url: local), resumePosition: resumePosition)
+            scheduleOverallTimeout(generation: generation, seconds: 12)
+            return
+        }
+
+        // 2) html5 合流 MP4 地址与 DASH 线路并行解析，作为快速回退
+        let muxedTask = Task { await BiliService.shared.muxedPlayURL(for: video, cid: cid) }
+        defer { muxedTask.cancel() }
+
+        if forceMuxed || preferMuxed {
+            if let muxed = await awaitWithTimeout(seconds: 10, task: muxedTask) {
+                guard !Task.isCancelled, generation == loadGeneration else { return }
+                preferMuxed = true
+                await applyItem(makeAssetItem(url: muxed), resumePosition: resumePosition)
+                scheduleOverallTimeout(generation: generation, seconds: 15)
+                return
+            }
+        } else if let stream = await awaitWithTimeout(seconds: 10, operation: { await resolveStream(cid: cid) }) {
+            guard !Task.isCancelled, generation == loadGeneration else { return }
             if !stream.qualities.isEmpty { qualities = stream.qualities }
             if stream.duration > 0 { PlayerStore.shared.duration = stream.duration }
 
@@ -463,26 +492,64 @@ struct PlayerView: View {
                 preferring: selectedQuality,
                 codecPreference: SettingsStore.shared.defaultCodec
             ) {
-                if let audioTrack = stream.audioTrack(preference: SettingsStore.shared.defaultAudioQuality),
-                   let composition = await makeComposition(
-                    videoURL: videoTrack.url,
-                    audioURL: audioTrack.url
-                   ) {
+                let audioTrack = stream.audioTrack(preference: SettingsStore.shared.defaultAudioQuality)
+                var item: AVPlayerItem?
+                if let audioTrack,
+                   let composition = await makeComposition(videoURL: videoTrack.url, audioURL: audioTrack.url) {
                     item = AVPlayerItem(asset: composition)
                 } else {
                     item = makeAssetItem(url: videoTrack.url)
                 }
-            } else if let muxed = stream.muxedURL {
-                item = makeAssetItem(url: muxed)
+                if let item {
+                    guard !Task.isCancelled, generation == loadGeneration else { return }
+                    await applyItem(item, resumePosition: resumePosition)
+                    // DASH 首帧看门狗：8 秒内未真正开始播放则切合流 MP4
+                    scheduleDashFallback(
+                        generation: generation,
+                        resumePosition: resumePosition,
+                        muxedTask: muxedTask
+                    )
+                    return
+                }
+            }
+            if let muxed = stream.muxedURL {
+                await applyItem(makeAssetItem(url: muxed), resumePosition: resumePosition)
+                scheduleOverallTimeout(generation: generation, seconds: 15)
+                return
             }
         }
 
-        guard !Task.isCancelled else { return }
-        guard let item else {
-            streamError = true
+        // 3) DASH 解析失败/超时：回退到并行解析的合流 MP4
+        if let muxed = await awaitWithTimeout(seconds: 10, task: muxedTask) {
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            preferMuxed = true
+            await applyItem(makeAssetItem(url: muxed), resumePosition: resumePosition)
+            scheduleOverallTimeout(generation: generation, seconds: 15)
             return
         }
 
+        guard !Task.isCancelled, generation == loadGeneration else { return }
+        streamErrorText = "加载超时，点按重试"
+        streamError = true
+    }
+
+    /// 给一个异步操作设置总超时；超时返回 nil 并取消操作。
+    private func awaitWithTimeout<T>(seconds: Double, operation: @escaping () async -> T?) async -> T? {
+        let task = Task { await operation() }
+        let timeout = Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            task.cancel()
+        }
+        let result = await task.value
+        timeout.cancel()
+        return result
+    }
+
+    private func awaitWithTimeout<T>(seconds: Double, task: Task<T?, Never>) async -> T? {
+        await awaitWithTimeout(seconds: seconds) { await task.value }
+    }
+
+    private func applyItem(_ item: AVPlayerItem, resumePosition: Double) async {
         player.replaceCurrentItem(with: item)
         player.volume = Float(PlayerStore.shared.volume)
 
@@ -493,6 +560,55 @@ struct PlayerView: View {
             PlayerStore.shared.position = target
         }
         player.rate = PlayerStore.shared.isPlaying ? Float(PlayerStore.shared.speed) : 0
+    }
+
+    /// DASH 起播看门狗：若 8 秒内未进入 playing，改用已并行解析好的合流 MP4。
+    private func scheduleDashFallback(
+        generation: Int,
+        resumePosition: Double,
+        muxedTask: Task<URL?, Never>
+    ) {
+        loadWatchdog?.cancel()
+        loadWatchdog = Task { @MainActor in
+            var waited = 0.0
+            while waited < 8.0 {
+                try? await Task.sleep(for: .milliseconds(500))
+                if Task.isCancelled || generation != loadGeneration { return }
+                waited += 0.5
+                if player.timeControlStatus == .playing { return }
+                if !PlayerStore.shared.isPlaying { return }
+            }
+            guard generation == loadGeneration, player.timeControlStatus != .playing else { return }
+            if let muxed = await awaitWithTimeout(seconds: 8, task: muxedTask) {
+                guard generation == loadGeneration else { return }
+                preferMuxed = true
+                showNotice("线路较慢，已切换备用线路")
+                await applyItem(makeAssetItem(url: muxed), resumePosition: resumePosition)
+                scheduleOverallTimeout(generation: generation, seconds: 15)
+            } else {
+                failWithTimeout(generation: generation)
+            }
+        }
+    }
+
+    /// 总超时：15–18 秒内仍未开始播放则进入「加载超时，点按重试」失败态，重试直接走合流 MP4。
+    private func scheduleOverallTimeout(generation: Int, seconds: Double) {
+        loadWatchdog?.cancel()
+        loadWatchdog = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            if Task.isCancelled || generation != loadGeneration { return }
+            if player.timeControlStatus != .playing, PlayerStore.shared.isPlaying {
+                failWithTimeout(generation: generation)
+            }
+        }
+    }
+
+    private func failWithTimeout(generation: Int) {
+        guard generation == loadGeneration else { return }
+        loadWatchdog?.cancel()
+        isLoadingStream = false
+        streamErrorText = "加载超时，点按重试"
+        streamError = true
     }
 
     private func seek(by delta: Double) {
@@ -632,6 +748,8 @@ struct PlayerView: View {
     }
 
     private func teardownPlayer() {
+        loadWatchdog?.cancel()
+        loadWatchdog = nil
         if let token = timeObserver {
             player.removeTimeObserver(token)
         }

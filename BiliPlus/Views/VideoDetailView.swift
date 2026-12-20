@@ -33,7 +33,9 @@ struct VideoDetailView: View {
     @State private var coinAmount = 1
     @State private var coinAlsoLike = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
+    private var isAX: Bool { dynamicTypeSize.isAccessibilitySize }
     private var displayed: Video { fetched ?? video }
 
     var body: some View {
@@ -513,10 +515,6 @@ struct VideoDetailView: View {
 
     private func actionButton(_ title: String, count: Int? = nil, systemImage: String, active: Bool,
                               action: @escaping () -> Void) -> some View {
-        let label: String = {
-            if let count, count > 0 { return "\(title) \(compactNumber(count))" }
-            return title
-        }()
         return Button(action: action) {
             VStack(spacing: 4) {
                 Group {
@@ -528,10 +526,22 @@ struct VideoDetailView: View {
                     }
                 }
                 .font(.system(size: 19, weight: .medium))
-                Text(label)
-                    .font(.caption2)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                if !isAX {
+                    VStack(spacing: 1) {
+                        Text(title)
+                            .font(.caption)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.9)
+                        if let count, count > 0 {
+                            Text(compactNumber(count))
+                                .font(.caption2.monospacedDigit())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.9)
+                        }
+                    }
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .foregroundStyle(active ? SettingsStore.shared.accent.color : .primary)
             .frame(maxWidth: .infinity)

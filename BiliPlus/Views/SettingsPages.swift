@@ -101,12 +101,6 @@ struct ThemeSettingsView: View {
 
             SettingsGroup {
                 PlainToggleRow(title: L10n.t("纯黑主题", "Pure Black Theme"), subtitle: L10n.t("深色模式下使用纯黑背景", "Pure Black Theme"), isOn: settingsBinding(\.pureBlackTheme))
-                RowDivider()
-                PlainPickerRow(
-                    title: L10n.t("界面缩放", "Interface Scale"),
-                    options: [("紧凑 90%", 0.9), ("标准 100%", 1.0), ("舒展 110%", 1.1), ("大号 120%", 1.2)],
-                    selection: settingsBinding(\.interfaceScale)
-                )
             }
 
             SectionHeader(title: L10n.t("主题色", "Accent Color"))
@@ -236,15 +230,9 @@ struct LayoutSettingsView: View {
 
             SectionHeader(title: L10n.t("导航与布局", "Navigation & Layout"))
             SettingsGroup {
-                PlainToggleRow(title: L10n.t("顶部标签居中", "Center Top Tabs"), subtitle: L10n.t("首页与动态页标签在栏内居中", "Center tabs on Home & Dynamics"), isOn: settingsBinding(\.centerTabs))
-                RowDivider()
                 PlainToggleRow(title: L10n.t("液态玻璃导航栏", "Glass Navigation Bar"), isOn: settingsBinding(\.glassNavBar))
                 RowDivider()
                 PlainToggleRow(title: "评论改为玻璃面板", subtitle: L10n.t("竖屏视频页使用可拖拽评论面板", "Comment Sheet"), isOn: settingsBinding(\.commentSheet))
-                RowDivider()
-                PlainToggleRow(title: L10n.t("侧滑关闭二级页面", "Swipe to Close"), isOn: settingsBinding(\.slideDismiss))
-                RowDivider()
-                PlainToggleRow(title: L10n.t("展示追番时间表", "Show Follow Schedule"), isOn: settingsBinding(\.showPgcTimeline))
             }
         }
     }
@@ -299,8 +287,6 @@ struct PlaybackSettingsView: View {
                 PlainToggleRow(title: L10n.t("进入页面自动播放", "Autoplay on Enter"), isOn: settingsBinding(\.autoPlayOnEnter))
                 RowDivider()
                 PlainToggleRow(title: L10n.t("自动连播下一个", "Autoplay Next"), isOn: settingsBinding(\.autoPlayNext))
-                RowDivider()
-                PlainToggleRow(title: L10n.t("硬件解码", "Hardware Decode"), subtitle: "AVPlayer 默认启用硬件解码，关闭后仅用于兼容模式", isOn: settingsBinding(\.enableHardwareDecode))
             }
 
             SectionHeader(title: L10n.t("画质与解码", "Quality & Codec"))
@@ -342,22 +328,9 @@ struct PlaybackSettingsView: View {
                     selection: settingsBinding(\.longPressSpeed)
                 )
                 RowDivider()
-                PlainToggleRow(title: L10n.t("返回时继续播放", "Resume on Return"), subtitle: L10n.t("从上次退出位置接着看", "Resume Playback"), isOn: settingsBinding(\.resumeOnReturn))
-                RowDivider()
-                PlainToggleRow(title: "记住播放进度", isOn: settingsBinding(\.rememberPosition))
-                RowDivider()
-                PlainToggleRow(title: L10n.t("滚动时收起播放器", "Hide Player on Scroll"), isOn: settingsBinding(\.collapsePlayerOnScroll))
+                PlainToggleRow(title: "记住播放进度", subtitle: L10n.t("离开后从上次位置继续播放", "Resume from last position"), isOn: settingsBinding(\.rememberPosition))
                 RowDivider()
                 PlainToggleRow(title: L10n.t("已下载视频自动保存进度", "Save Downloaded Progress"), isOn: settingsBinding(\.autoSaveDownloadedProgress))
-            }
-
-            SectionHeader(title: L10n.t("手势", "Gestures"))
-            SettingsGroup {
-                PlainToggleRow(title: L10n.t("右侧上下滑动调节音量", "Swipe for Volume"), isOn: settingsBinding(\.swipeVolume))
-                RowDivider()
-                PlainToggleRow(title: L10n.t("左侧上下滑动调节亮度", "Swipe Left for Brightness"), isOn: settingsBinding(\.swipeBrightness))
-                RowDivider()
-                PlainToggleRow(title: L10n.t("双指缩放切换画面比例", "Pinch to Zoom"), isOn: settingsBinding(\.fullScreenGesture))
             }
 
             SectionHeader(title: L10n.t("播放器外观", "Player Appearance"))
@@ -444,8 +417,6 @@ struct DanmakuSettingsView: View {
 
             SectionHeader(title: "高级")
             SettingsGroup {
-                PlainToggleRow(title: L10n.t("显示会员彩色弹幕", "Show VIP Colors"), isOn: settingsBinding(\.danmakuShowVip))
-                RowDivider()
                 PlainToggleRow(title: L10n.t("合并相似弹幕", "Merge Similar Danmaku"), subtitle: L10n.t("合并一段时间内获取到的相同弹幕", "Merge Duplicate Danmaku"), isOn: settingsBinding(\.danmakuMerge))
                 RowDivider()
                 PlainToggleRow(title: L10n.t("弹幕加粗", "Bold Danmaku"), isOn: settingsBinding(\.danmakuBold))
@@ -788,8 +759,6 @@ struct NetworkSettingsView: View {
         SettingsPageScaffold(title: L10n.t("网络与缓存", "Network & Cache")) {
             SectionHeader(title: L10n.t("网络", "Network"))
             SettingsGroup {
-                PlainToggleRow(title: L10n.t("启用 HTTP/2", "Enable HTTP/2"), subtitle: L10n.t("需要重启 App 生效", "Restart required"), isOn: settingsBinding(\.http2Enabled))
-                RowDivider()
                 PlainStepperRow(title: L10n.t("连接重试次数", "Retry Count"), subtitle: L10n.t("为 0 时禁用", "0 to disable"), value: settingsBinding(\.retryCount), range: 0...10)
                 RowDivider()
                 PlainStepperRow(title: L10n.t("连接重试间隔", "Retry Interval"), subtitle: L10n.t("单位：秒，实际间隔 = 间隔 × 重试次数", "Unit: sec, interval × retries"), value: settingsBinding(\.retryInterval), range: 0...10)
@@ -823,8 +792,6 @@ struct AdvancedSettingsView: View {
         SettingsPageScaffold(title: "高级设置") {
             SectionHeader(title: L10n.t("图片与内容", "Images & Content"))
             SettingsGroup {
-                PlainToggleRow(title: L10n.t("长按显示图片菜单", "Long Press Image Menu"), isOn: settingsBinding(\.enableImgMenu))
-                RowDivider()
                 PlainToggleRow(title: L10n.t("快速收藏", "Quick Favorite"), subtitle: L10n.t("点按收藏至默认收藏夹", "Quick Favorite"), isOn: settingsBinding(\.enableQuickFav))
                 RowDivider()
                 PlainToggleRow(title: L10n.t("启用 AI 总结", "Enable AI Summary"), subtitle: "视频详情页展示 AI 总结入口", isOn: settingsBinding(\.enableAI))

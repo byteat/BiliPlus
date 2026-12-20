@@ -148,14 +148,14 @@ struct SettingsView: View {
                     RowDivider()
                     SettingsLinkRow(
                         title: L10n.t("网络与缓存", "Network & Cache"),
-                        subtitle: "HTTP/2、重试、代理、缓存上限",
+                        subtitle: "重试、代理、缓存上限",
                         symbol: "antenna.radiowaves.left.and.right",
                         tint: .purple
                     ) { NetworkSettingsView() }
                     RowDivider()
                     SettingsLinkRow(
                         title: L10n.t("高级设置", "Advanced"),
-                        subtitle: "图片菜单、Live Photo、快捷收藏等",
+                        subtitle: "快捷收藏、AI 总结等",
                         symbol: "gearshape.2.fill",
                         tint: .gray
                     ) { AdvancedSettingsView() }

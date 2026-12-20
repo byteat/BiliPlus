@@ -1,10 +1,10 @@
 import SwiftUI
 import UIKit
 import Foundation
-import AVFoundation
 
 /// 弹幕层：由 AVPlayer 当前时间驱动——暂停即停、拖动/切 P 自动同步，不使用系统时间循环。
 /// 轨道按贪心分配并保证同轨前后弹幕不重叠；Reduce Motion 时改为固定位置的静态列表。
+/// 排班结果按「弹幕集合 + 画面尺寸 + 字号/行高/速度/轨道数/合并开关」缓存，30Hz 刷新只做二分区间过滤。
 /// 不使用 DemoData 或编造的发送者，只渲染接口返回的真实弹幕。
 struct DanmakuOverlay: View {
     let items: [DanmakuItem]
@@ -12,9 +12,7 @@ struct DanmakuOverlay: View {
     let time: Double
 
     @State private var selected: DanmakuItem?
-    @State private var liked: Set<Int64> = []
-    @State private var hidden: Set<Int64> = []
-    @State private var reported: Set<Int64> = []
+    @State private var cache = ScheduleCache()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Scheduled: Identifiable {
@@ -24,6 +22,95 @@ struct DanmakuOverlay: View {
         let width: CGFloat
         let start: Double
         let duration: Double
+    }
+
+    /// 预排班缓存：只有输入签名变化时才重新排序与分配轨道。
+    private final class ScheduleCache {
+        struct Key: Equatable {
+            let count: Int
+            let idSum: Int64
+            let width: Int
+            let height: Int
+            let fontSize: Double
+            let lineHeight: Double
+            let speed: Double
+            let lanes: Int
+            let merge: Bool
+        }
+
+        private var key: Key?
+        private(set) var entries: [Scheduled] = []
+        private(set) var maxDuration: Double = 10
+
+        func entries(
+            items: [DanmakuItem],
+            size: CGSize,
+            fontSize: Double,
+            lineHeight: Double,
+            speed: Double,
+            lanes: Int,
+            merge: Bool,
+            topInset: CGFloat,
+            scrollingTop: CGFloat,
+            bottomCenterY: CGFloat
+        ) -> [Scheduled] {
+            var idSum: Int64 = 0
+            for item in items { idSum = idSum &+ item.id }
+            let newKey = Key(
+                count: items.count,
+                idSum: idSum,
+                width: Int(size.width.rounded()),
+                height: Int(size.height.rounded()),
+                fontSize: fontSize,
+                lineHeight: lineHeight,
+                speed: speed,
+                lanes: lanes,
+                merge: merge
+            )
+            if newKey == key { return entries }
+
+            let sorted = items.sorted { $0.time < $1.time }
+            var laneFreeAt = [Double](repeating: 0, count: max(lanes, 1))
+            var topFreeAt: Double = 0
+            var bottomFreeAt: Double = 0
+            var seen = Set<String>()
+            var result: [Scheduled] = []
+            result.reserveCapacity(min(sorted.count, 400))
+            let gap: Double = 24
+            var longest: Double = 4
+
+            for item in sorted {
+                if merge && !seen.insert(item.content).inserted { continue }
+                let width = max(48, CGFloat(item.content.count) * fontSize * 1.05 + 16)
+                switch item.mode {
+                case .scrolling:
+                    var lane: Int?
+                    for index in 0..<max(lanes, 1) where laneFreeAt[index] <= item.time {
+                        lane = index
+                        break
+                    }
+                    guard let lane else { continue }
+                    laneFreeAt[lane] = item.time + (Double(width) + gap) / speed
+                    let duration = (Double(size.width) + Double(width)) / speed
+                    longest = max(longest, duration)
+                    result.append(Scheduled(id: item.id, item: item, lane: lane, width: width, start: item.time, duration: duration))
+                case .top:
+                    guard topFreeAt <= item.time else { continue }
+                    topFreeAt = item.time + 4
+                    result.append(Scheduled(id: item.id, item: item, lane: 0, width: width, start: item.time, duration: 4))
+                case .bottom:
+                    guard bottomFreeAt <= item.time else { continue }
+                    bottomFreeAt = item.time + 4
+                    result.append(Scheduled(id: item.id, item: item, lane: 0, width: width, start: item.time, duration: 4))
+                case .unsupported:
+                    continue
+                }
+            }
+            key = newKey
+            entries = result
+            maxDuration = longest
+            return result
+        }
     }
 
     private var isVisible: Bool {
@@ -71,57 +158,53 @@ struct DanmakuOverlay: View {
         return (topInset, lineHeight, scrollingTop, min(laneCount, fit), bottomCenterY)
     }
 
-    /// 为每条弹幕分配轨道：
-    /// - 滚动弹幕：同轨下一条必须等上一条完全进入画面后再出现（留 gap），因此同轨不重叠；
-    /// - 顶部/底部弹幕：各自占用工具栏下方/画面底部的独立一行，4 秒内只保留一条，不与滚动轨道重叠。
-    private func schedule(in size: CGSize, now: Double, window: Double = 10) -> [Scheduled] {
+    /// 取缓存中的预排班结果（输入未变时零排序、零轨道分配）。
+    private func scheduledEntries(in size: CGSize) -> [Scheduled] {
         guard size.width > 0, size.height > 0, !items.isEmpty else { return [] }
         let fontSize = SettingsStore.shared.danmakuFontSize
         let speed = 76.0 * max(0.1, SettingsStore.shared.danmakuSpeed)
-        let gap: Double = 24
-        let lanes = layout(in: size).scrollingLanes
-        var laneFreeAt = [Double](repeating: 0, count: lanes)
-        var topFreeAt: Double = 0
-        var bottomFreeAt: Double = 0
-        var seen = Set<String>()
-        var result: [Scheduled] = []
-        let sorted = items.sorted { $0.time < $1.time }
+        let metrics = layout(in: size)
+        return cache.entries(
+            items: items,
+            size: size,
+            fontSize: fontSize,
+            lineHeight: Double(metrics.lineHeight),
+            speed: speed,
+            lanes: metrics.scrollingLanes,
+            merge: SettingsStore.shared.danmakuMerge,
+            topInset: metrics.topInset,
+            scrollingTop: metrics.scrollingTop,
+            bottomCenterY: metrics.bottomCenterY
+        )
+    }
 
-        for item in sorted {
-            if item.time > now + window { break }
-            if hidden.contains(item.id) { continue }
-            if SettingsStore.shared.danmakuMerge && !seen.insert(item.content).inserted { continue }
-            let width = max(48, CGFloat(item.content.count) * fontSize * 1.05 + 16)
-            switch item.mode {
-            case .scrolling:
-                var lane: Int?
-                for index in 0..<lanes where laneFreeAt[index] <= item.time {
-                    lane = index
-                    break
-                }
-                guard let lane else { continue }
-                laneFreeAt[lane] = item.time + (Double(width) + gap) / speed
-                let duration = (Double(size.width) + Double(width)) / speed
-                if item.time + duration >= now - 0.5 {
-                    result.append(Scheduled(id: item.id, item: item, lane: lane, width: width, start: item.time, duration: duration))
-                }
-            case .top:
-                guard topFreeAt <= item.time else { continue }
-                topFreeAt = item.time + 4
-                if item.time + 4 >= now - 0.5 {
-                    result.append(Scheduled(id: item.id, item: item, lane: 0, width: width, start: item.time, duration: 4))
-                }
-            case .bottom:
-                guard bottomFreeAt <= item.time else { continue }
-                bottomFreeAt = item.time + 4
-                if item.time + 4 >= now - 0.5 {
-                    result.append(Scheduled(id: item.id, item: item, lane: 0, width: width, start: item.time, duration: 4))
-                }
-            case .unsupported:
-                continue
-            }
+    /// 二分定位 start >= value 的第一条
+    private func lowerBound(_ entries: [Scheduled], startAtLeast value: Double) -> Int {
+        var low = 0
+        var high = entries.count
+        while low < high {
+            let mid = (low + high) / 2
+            if entries[mid].start < value { low = mid + 1 } else { high = mid }
         }
-        return result
+        return low
+    }
+
+    /// 仅取当前时刻活跃的弹幕：按 start 二分到 [now - maxDuration, now]，再逐条检查结束时间。
+    private func activeEntries(in size: CGSize, now: Double) -> [Scheduled] {
+        let all = scheduledEntries(in: size)
+        guard !all.isEmpty else { return [] }
+        let maxDuration = cache.maxDuration
+        var index = lowerBound(all, startAtLeast: now - maxDuration - 0.01)
+        var active: [Scheduled] = []
+        while index < all.count {
+            let entry = all[index]
+            if entry.start > now { break }
+            if now <= entry.start + entry.duration {
+                active.append(entry)
+            }
+            index += 1
+        }
+        return active
     }
 
     // MARK: - 滚动渲染
@@ -129,7 +212,7 @@ struct DanmakuOverlay: View {
     private func scrollingLayer(in size: CGSize, now: Double) -> some View {
         let fontSize = SettingsStore.shared.danmakuFontSize
         let metrics = layout(in: size)
-        let active = schedule(in: size, now: now).filter { now >= $0.start && now <= $0.start + $0.duration }
+        let active = activeEntries(in: size, now: now)
         return ZStack(alignment: .topLeading) {
             ForEach(active) { entry in
                 entryView(entry, in: size, now: now, fontSize: fontSize, metrics: metrics)
@@ -169,6 +252,7 @@ struct DanmakuOverlay: View {
             .shadow(color: .black.opacity(0.85), radius: 2, y: 1)
             .lineLimit(1)
             .fixedSize()
+            .contentShape(Rectangle())
             .onTapGesture {
                 if SettingsStore.shared.danmakuTapEnabled {
                     selected = item
@@ -178,14 +262,24 @@ struct DanmakuOverlay: View {
 
     // MARK: - Reduce Motion：静态列表
 
+    private func staticActive(in size: CGSize, now: Double) -> [DanmakuItem] {
+        let all = scheduledEntries(in: size)
+        var active: [DanmakuItem] = []
+        var index = lowerBound(all, startAtLeast: now - 4.0)
+        while index < all.count, active.count < laneCount {
+            let entry = all[index]
+            if entry.start > now { break }
+            active.append(entry.item)
+            index += 1
+        }
+        return active
+    }
+
     @ViewBuilder
     private func staticList(in size: CGSize, now: Double) -> some View {
-        let active = items
-            .filter { $0.time <= now && $0.time + 4.0 > now && !hidden.contains($0.id) }
-            .sorted { $0.time < $1.time }
-        let visible = Array(active.prefix(laneCount))
+        let active = staticActive(in: size, now: now)
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(visible) { item in
+            ForEach(active) { item in
                 danmakuText(item, fontSize: SettingsStore.shared.danmakuFontSize)
             }
             Spacer(minLength: 0)
@@ -195,41 +289,26 @@ struct DanmakuOverlay: View {
         .padding(.top, 52)
     }
 
-    // MARK: - 点击面板（本地操作）
+    // MARK: - 点击面板（仅保留真实可用的操作）
 
     @ViewBuilder
     private func actionPanel(for item: DanmakuItem) -> some View {
         GlassCard(cornerRadius: 18) {
             VStack(spacing: 8) {
-                Text(reported.contains(item.id) ? "\(item.content)（已举报）" : item.content)
+                Text(item.content)
                     .font(.caption.weight(.semibold))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
 
-                HStack(spacing: 6) {
-                    panelButton("点赞", systemImage: liked.contains(item.id)
-                                ? "hand.thumbsup.fill" : "hand.thumbsup") {
-                        liked.insert(item.id)
-                        selected = nil
-                    }
+                HStack(spacing: 8) {
                     panelButton("复制", systemImage: "doc.on.doc") {
                         UIPasteboard.general.string = item.content
                         selected = nil
                     }
-                    panelButton("举报", systemImage: "flag") {
-                        reported.insert(item.id)
-                        selected = nil
-                    }
-                    panelButton("撤回", systemImage: "arrow.uturn.backward") {
-                        hidden.insert(item.id)
+                    panelButton("关闭", systemImage: "xmark") {
                         selected = nil
                     }
                 }
-
-                Button("关闭") { selected = nil }
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(minHeight: 44)
-                    .contentShape(Rectangle())
             }
             .padding(10)
         }

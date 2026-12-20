@@ -131,6 +131,7 @@ final class APIClient {
         let interval = max(0, min(defaults.object(forKey: "retryInterval") as? Int ?? 1, 10))
         var lastError: Error?
         for attempt in 0...retries {
+            if Task.isCancelled { throw CancellationError() }
             do {
                 let (data, response) = try await session.data(for: request)
                 if let http = response as? HTTPURLResponse,
@@ -141,9 +142,11 @@ final class APIClient {
                     return (data, response)
                 }
             } catch {
+                if Task.isCancelled || error is CancellationError { throw CancellationError() }
                 lastError = error
             }
             if attempt < retries, interval > 0 {
+                if Task.isCancelled { throw CancellationError() }
                 try? await Task.sleep(for: .seconds(interval * (attempt + 1)))
             }
         }
