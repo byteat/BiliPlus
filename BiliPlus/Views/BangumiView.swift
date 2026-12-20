@@ -29,18 +29,19 @@ struct MovieFeedView: View {
 
     init(fixedCategoryID: Int? = nil) {
         self.fixedCategoryID = fixedCategoryID
-        let initialID = fixedCategoryID ?? 1
-        let name = Self.categories.first { $0.id == initialID }?.name ?? "番剧"
+        // 「番剧」分段固定 season_type=1；「影视」分段用官方影视索引 index_type，默认落在电影（2）
+        let initialID = fixedCategoryID ?? 2
+        let name = Self.categories.first { $0.id == initialID }?.name ?? "电影"
         _category = State(initialValue: BangumiCategory(id: initialID, name: name))
     }
 
+    /// 影视索引 index_type：102 全部 / 2 电影 / 5 电视剧 / 3 纪录片 / 7 综艺（与 PiliPlus 影视索引一致）
     private static let categories: [BangumiCategory] = [
-        BangumiCategory(id: 1, name: "番剧"),
-        BangumiCategory(id: 2, name: "国创"),
-        BangumiCategory(id: 3, name: "综艺"),
-        BangumiCategory(id: 4, name: "电影"),
+        BangumiCategory(id: 102, name: "全部"),
+        BangumiCategory(id: 2, name: "电影"),
         BangumiCategory(id: 5, name: "电视剧"),
-        BangumiCategory(id: 7, name: "纪录片"),
+        BangumiCategory(id: 3, name: "纪录片"),
+        BangumiCategory(id: 7, name: "综艺"),
     ]
 
     var body: some View {
@@ -81,7 +82,14 @@ struct MovieFeedView: View {
                     }
                 }
 
-                if hasNext {
+                if !loadError.isEmpty {
+                    Text(loadError)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                }
+
+                if hasNext || !loadError.isEmpty {
                     Button {
                         Task { await loadMore() }
                     } label: {
@@ -146,12 +154,18 @@ struct MovieFeedView: View {
             hasNext = false
         } else {
             isLoadingMore = true
+            loadError = ""
         }
         defer {
             isLoading = false
             isLoadingMore = false
         }
-        let result = await BiliService.shared.pgcIndex(seasonType: category.id, page: page)
+        let result: BangumiIndexPage
+        if fixedCategoryID != nil {
+            result = await BiliService.shared.pgcIndex(seasonType: fixedCategoryID ?? 1, page: page)
+        } else {
+            result = await BiliService.shared.pgcIndex(indexType: category.id, page: page)
+        }
         if result.failed {
             if reset {
                 items = []
@@ -160,6 +174,7 @@ struct MovieFeedView: View {
                 loadError = "加载更多失败，请稍后重试"
             }
             hasNext = !reset && hasNext
+            if !reset { page = max(1, page - 1) }
             return
         }
         if reset {
@@ -173,8 +188,9 @@ struct MovieFeedView: View {
 
     @MainActor
     private func loadMore() async {
-        guard !isLoadingMore, hasNext else { return }
-        page += 1
+        guard !isLoadingMore else { return }
+        guard hasNext || !loadError.isEmpty else { return }
+        if hasNext { page += 1 }
         await load(reset: false)
     }
 }

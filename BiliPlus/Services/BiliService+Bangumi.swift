@@ -73,33 +73,72 @@ private struct PGCSeasonEnvelope: Decodable {
 }
 
 extension BiliService {
-    /// 番剧/影视索引（season_type: 1 番剧 2 国创 3 综艺 4 电影 5 电视剧 7 纪录片）
+    /// 番剧索引（season_type=1 番剧），按官方推荐/热度排序
     func pgcIndex(seasonType: Int, page: Int = 1) async -> BangumiIndexPage {
+        await pgcIndexRequest(
+            query: [
+                "st": "1",
+                "order": "3",
+                "season_version": "-1",
+                "spoken_language_type": "-1",
+                "area": "-1",
+                "is_finish": "-1",
+                "copyright": "-1",
+                "season_status": "-1",
+                "season_month": "-1",
+                "year": "-1",
+                "style_id": "-1",
+                "sort": "0",
+                "season_type": "\(seasonType)",
+                "pagesize": "21",
+                "type": "1",
+                "page": "\(max(1, page))",
+            ],
+            label: "seasonType=\(seasonType)"
+        )
+    }
+
+    /// 影视索引（index_type: 102 全部 2 电影 5 电视剧 3 纪录片 7 综艺），与 PiliPlus 影视索引一致。
+    /// 该索引不使用 season_type，筛选字段随类型不同（电影/电视剧/纪录片/综艺带 area、release_date、season_status 等）。
+    func pgcIndex(indexType: Int, page: Int = 1) async -> BangumiIndexPage {
+        var query: [String: String] = [
+            "st": "1",
+            "order": "8",
+            "type": "0",
+            "index_type": "\(indexType)",
+            "pagesize": "21",
+            "page": "\(max(1, page))",
+        ]
+        switch indexType {
+        case 102:
+            query["style_id"] = "-1"
+            query["season_status"] = "-1"
+        case 2, 5:
+            query["area"] = "-1"
+            query["style_id"] = "-1"
+            query["release_date"] = "-1"
+            query["season_status"] = "-1"
+        case 3:
+            query["style_id"] = "-1"
+            query["producer_id"] = "-1"
+            query["release_date"] = "-1"
+            query["season_status"] = "-1"
+        default:
+            query["style_id"] = "-1"
+            query["season_status"] = "-1"
+        }
+        return await pgcIndexRequest(query: query, label: "indexType=\(indexType)")
+    }
+
+    private func pgcIndexRequest(query: [String: String], label: String) async -> BangumiIndexPage {
         do {
             let envelope = try await APIClient.shared.envelope(
                 "/pgc/season/index/result",
-                query: [
-                    "st": "1",
-                    "order": "3",
-                    "season_version": "-1",
-                    "spoken_language_type": "-1",
-                    "area": "-1",
-                    "is_finish": "-1",
-                    "copyright": "-1",
-                    "season_status": "-1",
-                    "season_month": "-1",
-                    "year": "-1",
-                    "style_id": "-1",
-                    "sort": "0",
-                    "season_type": "\(seasonType)",
-                    "pagesize": "21",
-                    "type": "1",
-                    "page": "\(max(1, page))",
-                ],
+                query: query,
                 as: PGCIndexPayload.self
             )
             guard envelope.code == 0, let payload = envelope.data else {
-                NSLog("%@", "[Bangumi] index seasonType=\(seasonType) page=\(page) code=\(envelope.code) message=\(envelope.message ?? "") failed=true")
+                NSLog("%@", "[Bangumi] index \(label) page=\(query["page"] ?? "1") code=\(envelope.code) message=\(envelope.message ?? "") failed=true")
                 return BangumiIndexPage(items: [], hasNext: false, failed: true)
             }
             let items = (payload.list ?? []).compactMap { item -> BangumiItem? in
@@ -112,10 +151,10 @@ extension BiliService {
                     badge: item.badge ?? ""
                 )
             }
-            NSLog("%@", "[Bangumi] index seasonType=\(seasonType) page=\(page) code=0 count=\(items.count) hasNext=\(payload.hasNext ?? 0)")
+            NSLog("%@", "[Bangumi] index \(label) page=\(query["page"] ?? "1") code=0 count=\(items.count) hasNext=\(payload.hasNext ?? 0)")
             return BangumiIndexPage(items: items, hasNext: (payload.hasNext ?? 0) != 0)
         } catch {
-            NSLog("%@", "[Bangumi] index seasonType=\(seasonType) page=\(page) error=\(error.localizedDescription)")
+            NSLog("%@", "[Bangumi] index \(label) page=\(query["page"] ?? "1") error=\(error.localizedDescription)")
             return BangumiIndexPage(items: [], hasNext: false, failed: true)
         }
     }
