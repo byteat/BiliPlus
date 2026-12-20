@@ -7,6 +7,11 @@ final class AccountStore {
 
     var profile: AccountProfile = .guest
     var history: [HistoryEntry] = []
+    /// 未读角标：消息中心（回复/@/赞/系统 + 私信会话未读）与动态新内容标记
+    var messageUnread = 0
+    var hasNewDynamics = false
+    private let lastSeenDynamicKey = "biliplus.lastSeenDynamicTopID"
+
     /// 历史记录游标分页状态（`/x/web-interface/history/cursor`）
     var historyHasMore = false
     var isLoadingMoreHistory = false
@@ -96,6 +101,44 @@ final class AccountStore {
         history = page.entries + localOnly
     }
 
+    /// 刷新未读角标：消息中心未读数（`/x/msgfeed/unread`）+ 私信会话未读之和。
+    func refreshUnreadCounts() async {
+        guard isSignedIn else {
+            messageUnread = 0
+            hasNewDynamics = false
+            return
+        }
+        let feed = await BiliService.shared.msgFeedUnread()
+        let sessions = await BiliService.shared.imSessions()
+        let imUnread = sessions.reduce(0) { $0 + max($1.unread, 0) }
+        let likeCount = SettingsStore.shared.hideLikeMessage ? 0 : feed.like
+        messageUnread = max(0, feed.reply + feed.at + likeCount + feed.sysMsg) + imUnread
+    }
+
+    /// 按「检查未读动态周期」轮询关注动态首页：首条动态 ID 变化时在底栏「动态」显示新内容圆点。
+    func refreshDynamicBadge() async {
+        guard isSignedIn, SettingsStore.shared.dynamicCheckInterval > 0 else {
+            hasNewDynamics = false
+            return
+        }
+        let page = await BiliService.shared.dynamicsFeed(offset: "")
+        guard let top = page.items.first?.id, !top.isEmpty else { return }
+        let seen = UserDefaults.standard.string(forKey: lastSeenDynamicKey) ?? ""
+        if seen.isEmpty {
+            UserDefaults.standard.set(top, forKey: lastSeenDynamicKey)
+            hasNewDynamics = false
+        } else {
+            hasNewDynamics = top != seen
+        }
+    }
+
+    /// 进入动态页或刷新动态流后标记已看到最新一条。
+    func markDynamicsSeen(topID: String) {
+        guard !topID.isEmpty else { return }
+        UserDefaults.standard.set(topID, forKey: lastSeenDynamicKey)
+        hasNewDynamics = false
+    }
+
     /// 加载下一页历史记录（游标来自上一页 cursor.max / cursor.view_at）。
     func loadMoreHistory() async {
         guard isSignedIn, historyHasMore, !isLoadingMoreHistory else { return }
@@ -127,6 +170,8 @@ final class AccountStore {
         CredentialStore.clear()
         profile = .guest
         history.removeAll()
+        messageUnread = 0
+        hasNewDynamics = false
         historyHasMore = false
         historyMax = 0
         historyViewAt = 0

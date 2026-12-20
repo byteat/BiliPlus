@@ -19,6 +19,26 @@ struct MemberVideoPage {
     let total: Int
 }
 
+private struct SpaceCardPayload: Decodable {
+    struct Card: Decodable {
+        struct LevelInfo: Decodable { let currentLevel: Int?
+            private enum CodingKeys: String, CodingKey { case currentLevel = "current_level" }
+        }
+        let mid: String?
+        let name: String?
+        let face: String?
+        let sign: String?
+        let fans: Int?
+        let attention: Int?
+        let levelInfo: LevelInfo?
+        private enum CodingKeys: String, CodingKey {
+            case mid, name, face, sign, fans, attention
+            case levelInfo = "level_info"
+        }
+    }
+    let card: Card?
+}
+
 private struct MemberInfoData: Decodable {
     struct VIP: Decodable { let status: Int? }
     let mid: Int?
@@ -63,6 +83,21 @@ private struct MemberArchivePayload: Decodable {
 }
 
 extension BiliService {
+    /// 空间接口风控参数（上游 memberInfo / searchArchive 同样附带）
+    private func spaceRiskParams() -> [String: String] {
+        func randomBase64(_ length: Int) -> String {
+            let bytes = (0..<length).map { _ in UInt8.random(in: 0x26...0x7E) }
+            let encoded = Data(bytes).base64EncodedString()
+            return String(encoded.dropLast(2))
+        }
+        return [
+            "dm_img_list": "[]",
+            "dm_img_str": randomBase64(16),
+            "dm_cover_img_str": randomBase64(32),
+            "dm_img_inter": "{\"ds\":[],\"wh\":[0,0,0],\"of\":[0,0,0]}",
+        ]
+    }
+
     func memberProfile(mid: Int, fallback: Uploader) async -> UploaderProfile {
         var name = fallback.name
         var face = fallback.face
@@ -72,36 +107,37 @@ extension BiliService {
         var following = 0
 
         if mid > 0 {
+            // `/x/web-interface/card` 为公开名片接口，包含昵称/头像/签名/等级/粉丝与关注数，不受空间风控影响
             do {
-                let info = try await APIClient.shared.envelope(
-                    "/x/space/wbi/acc/info",
-                    query: [
-                        "mid": "\(mid)",
-                        "platform": "web",
-                        "web_location": "1550101",
-                    ],
-                    signed: true,
-                    as: MemberInfoData.self
+                let envelope = try await APIClient.shared.envelope(
+                    "/x/web-interface/card",
+                    query: ["mid": "\(mid)"],
+                    as: SpaceCardPayload.self
                 )
-                if let data = info.data {
-                    if let value = data.name, !value.isEmpty { name = value }
-                    if let value = data.face, !value.isEmpty { face = value }
-                    sign = data.sign ?? ""
-                    level = data.level ?? 0
+                if let card = envelope.data?.card {
+                    if let value = card.name, !value.isEmpty { name = value }
+                    if let value = card.face, !value.isEmpty { face = value }
+                    sign = card.sign ?? ""
+                    level = card.levelInfo?.currentLevel ?? 0
+                    follower = card.fans ?? 0
+                    following = card.attention ?? 0
                 }
             } catch {
                 // fallback 到传入的信息
             }
-            do {
-                let relation = try await APIClient.shared.envelope(
-                    "/x/relation/stat",
-                    query: ["vmid": "\(mid)"],
-                    as: RelationStatData.self
-                )
-                follower = relation.data?.follower ?? 0
-                following = relation.data?.following ?? 0
-            } catch {
-                // ignore
+            // 补充关注数（名片无 attention 时用关系统计接口）
+            if follower == 0 || following == 0 {
+                do {
+                    let relation = try await APIClient.shared.envelope(
+                        "/x/relation/stat",
+                        query: ["vmid": "\(mid)"],
+                        as: RelationStatData.self
+                    )
+                    if follower == 0 { follower = relation.data?.follower ?? 0 }
+                    if following == 0 { following = relation.data?.following ?? 0 }
+                } catch {
+                    // ignore
+                }
             }
         }
 
@@ -116,27 +152,33 @@ extension BiliService {
         )
     }
 
-    func memberVideos(mid: Int, page: Int, uploader: Uploader) async -> MemberVideoPage {
+    func memberVideos(mid: Int, page: Int, uploader: Uploader, keyword: String = "") async -> MemberVideoPage {
         guard mid > 0 else {
             return MemberVideoPage(videos: [], page: page, hasMore: false, total: 0)
         }
         do {
+            var query: [String: String] = [
+                "mid": "\(mid)",
+                "pn": "\(max(1, page))",
+                "ps": "30",
+                "order": "pubdate",
+                "tid": "0",
+                "keyword": keyword,
+                "platform": "web",
+                "web_location": "333.1387",
+                "order_avoided": "true",
+            ]
+            query.merge(spaceRiskParams()) { _, new in new }
             let envelope = try await APIClient.shared.envelope(
                 "/x/space/wbi/arc/search",
-                query: [
-                    "mid": "\(mid)",
-                    "pn": "\(max(1, page))",
-                    "ps": "30",
-                    "order": "pubdate",
-                    "tid": "0",
-                    "keyword": "",
-                    "platform": "web",
-                    "web_location": "1550101",
-                ],
+                query: query,
                 signed: true,
+                referer: "https://space.bilibili.com/\(mid)",
+                origin: "https://space.bilibili.com",
+                userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
                 as: MemberArchivePayload.self
             )
-            guard let payload = envelope.data else {
+            guard envelope.code == 0, let payload = envelope.data else {
                 return MemberVideoPage(videos: [], page: page, hasMore: false, total: 0)
             }
             let videos = (payload.list?.vlist ?? []).compactMap { item -> Video? in

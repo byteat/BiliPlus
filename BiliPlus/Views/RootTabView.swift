@@ -47,6 +47,7 @@ struct RootTabView: View {
     @State private var pendingBVID: String?
     @State private var pendingDownloadBVID: String?
     @State private var downloadPauseAfter: Double?
+    @State private var pendingUserMID: Int?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var dockNamespace
     @ScaledMetric(relativeTo: .caption) private var dockHeight: CGFloat = 62
@@ -69,6 +70,10 @@ struct RootTabView: View {
         if let index = args.firstIndex(of: "--screenshot-download-pause"), args.indices.contains(index + 1) {
             pauseAfter = Double(args[index + 1])
         }
+        var userMID: Int?
+        if let index = args.firstIndex(of: "--screenshot-user"), args.indices.contains(index + 1) {
+            userMID = Int(args[index + 1])
+        }
         if args.contains("--screenshot-settings") {
             initialPath.append(Route.settings)
         } else if args.contains("--screenshot-video") {
@@ -87,6 +92,8 @@ struct RootTabView: View {
             initialPath.append(Route.watchLater)
         } else if args.contains("--screenshot-favorites") {
             initialPath.append(Route.favorites)
+        } else if args.contains("--screenshot-messages") {
+            initialPath.append(Route.messages)
         } else if args.contains("--screenshot-category") {
             initialSelection = .category
         }
@@ -95,6 +102,7 @@ struct RootTabView: View {
         _pendingBVID = State(initialValue: bvid)
         _pendingDownloadBVID = State(initialValue: downloadBVID)
         _downloadPauseAfter = State(initialValue: pauseAfter)
+        _pendingUserMID = State(initialValue: userMID)
     }
 
     /// 只展示设置里开启的标签
@@ -213,7 +221,48 @@ struct RootTabView: View {
                     }
                 }
             }
+            // --screenshot-user <mid>：进入真实 UP 主空间（公开接口，无需登录）
+            if let mid = pendingUserMID {
+                pendingUserMID = nil
+                let card = await BiliService.shared.userCard(mid: mid)
+                let fallback = Uploader(id: mid, name: card?.name ?? "UP 主", face: card?.face ?? "")
+                let profile = await BiliService.shared.memberProfile(mid: mid, fallback: fallback)
+                let uploader = Uploader(id: mid, name: profile.name, face: profile.face)
+                path.append(Route.user(uploader))
+            }
         }
+        .task(id: AccountStore.shared.isSignedIn) {
+            guard AccountStore.shared.isSignedIn else { return }
+            await AccountStore.shared.refreshUnreadCounts()
+            await AccountStore.shared.refreshDynamicBadge()
+            while !Task.isCancelled {
+                let minutes = max(1, SettingsStore.shared.dynamicCheckInterval)
+                try? await Task.sleep(for: .seconds(minutes * 60))
+                if Task.isCancelled { break }
+                await AccountStore.shared.refreshDynamicBadge()
+                await AccountStore.shared.refreshUnreadCounts()
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.willEnterForegroundNotification)) { _ in
+            guard AccountStore.shared.isSignedIn else { return }
+            Task {
+                await AccountStore.shared.refreshUnreadCounts()
+                await AccountStore.shared.refreshDynamicBadge()
+            }
+        }
+    }
+
+    private func dockBadge(for tab: AppTab) -> String? {
+        switch tab {
+        case .mine:
+            let count = AccountStore.shared.messageUnread
+            if count > 0 { return count > 99 ? "99+" : "\(count)" }
+        case .follow:
+            if AccountStore.shared.hasNewDynamics { return "•" }
+        default:
+            break
+        }
+        return nil
     }
 
     /// 悬浮玻璃底栏：宽度随可用安全区与开启的标签数量自适应，不再用 UIScreen 固定比例。
@@ -233,9 +282,21 @@ struct RootTabView: View {
                             }
                         } label: {
                             VStack(spacing: 3) {
-                                Image(systemName: tab.symbol)
-                                    .font(.title3.weight(selection == tab ? .semibold : .regular))
-                                    .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : Color.primary)
+                                ZStack(alignment: .topTrailing) {
+                                    Image(systemName: tab.symbol)
+                                        .font(.title3.weight(selection == tab ? .semibold : .regular))
+                                        .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : Color.primary)
+                                    if let badge = dockBadge(for: tab) {
+                                        Text(badge)
+                                            .font(.system(size: badge == "•" ? 11 : 9, weight: .bold))
+                                            .foregroundStyle(.white)
+                                            .padding(.horizontal, badge == "•" ? 3 : 4)
+                                            .frame(minWidth: badge == "•" ? 12 : 16, minHeight: 16)
+                                            .background(Color.red, in: Capsule())
+                                            .offset(x: 10, y: -5)
+                                            .accessibilityHidden(true)
+                                    }
+                                }
                                 Text(tab.title)
                                     .font(.caption.weight(selection == tab ? .semibold : .regular))
                                     .foregroundStyle(Color.primary)
@@ -257,7 +318,7 @@ struct RootTabView: View {
                             .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(tab.title)
+                        .accessibilityLabel(dockBadge(for: tab).map { "\(tab.title)，\($0 == "•" ? "有新动态" : "\($0) 条未读")" } ?? tab.title)
                         .accessibilityAddTraits(selection == tab ? .isSelected : [])
                     }
                 }
@@ -370,15 +431,33 @@ private struct MiniPlayerBar: View {
 // MARK: - UP 主空间 / 收藏类简单页面
 
 private enum UserProfileTab: String, CaseIterable, Identifiable {
+    case home = "主页"
     case uploads = "投稿"
     case dynamics = "动态"
+    case favorites = "收藏"
     var id: String { rawValue }
 }
 
 struct UserProfileView: View {
     let uploader: Uploader
 
-    @State private var tab: UserProfileTab = SettingsStore.shared.userProfileDefaultTab == "dynamics" ? .dynamics : .uploads
+    @State private var tab: UserProfileTab = {
+        let args = ProcessInfo.processInfo.arguments
+        if let index = args.firstIndex(of: "--screenshot-user-tab"), args.indices.contains(index + 1) {
+            switch args[index + 1] {
+            case "home": return .home
+            case "uploads": return .uploads
+            case "dynamics": return .dynamics
+            case "favorites": return .favorites
+            default: break
+            }
+        }
+        switch SettingsStore.shared.userProfileDefaultTab {
+        case "dynamics": return .dynamics
+        case "home": return .home
+        default: return .uploads
+        }
+    }()
     @State private var dynamicsItems: [DynamicItem] = []
     @State private var dynamicsOffset = ""
     @State private var dynamicsHasMore = false
@@ -396,6 +475,17 @@ struct UserProfileView: View {
     @State private var notice = ""
     @State private var showNotice = false
 
+    @State private var query = ""
+    @State private var lastQuery = ""
+    @State private var favoriteFolders: [FavoriteFolder] = []
+    @State private var isLoadingFavorites = false
+    @State private var favoritesLoaded = false
+    @State private var showBlockConfirm = false
+
+    private var trimmedQuery: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
         case .double: return [GridItem(.adaptive(minimum: 165), spacing: 12)]
@@ -410,10 +500,15 @@ struct UserProfileView: View {
 
                 SegmentedPills(items: UserProfileTab.allCases, label: { $0.rawValue }, selection: $tab)
 
-                if tab == .uploads {
+                switch tab {
+                case .home:
+                    homeSection
+                case .uploads:
                     uploadsSection
-                } else {
+                case .dynamics:
                     dynamicsSection
+                case .favorites:
+                    favoritesSection
                 }
             }
             .padding(.horizontal, 14)
@@ -422,17 +517,54 @@ struct UserProfileView: View {
         .background(WallpaperBackground())
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $query, prompt: "搜索 TA 的投稿")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button(role: .destructive) {
+                        showBlockConfirm = true
+                    } label: {
+                        Label("拉黑 UP 主", systemImage: "hand.raised.fill")
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .accessibilityLabel("更多操作")
+            }
+        }
+        .confirmationDialog("拉黑这个 UP 主？", isPresented: $showBlockConfirm, titleVisibility: .visible) {
+            Button("拉黑", role: .destructive) { blockUploader() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将调用 B 站接口把该 UP 主加入黑名单，其内容将不再展示。")
+        }
         .task(id: uploader.id) { await load(reset: true) }
         .task(id: tab) {
             if tab == .dynamics && dynamicsItems.isEmpty {
                 await loadDynamics(reset: true)
             }
+            if tab == .favorites && !favoritesLoaded {
+                await loadFavorites()
+            }
+        }
+        .task(id: query) {
+            guard query != lastQuery else { return }
+            lastQuery = query
+            if tab != .uploads { return }
+            if !trimmedQuery.isEmpty {
+                try? await Task.sleep(for: .milliseconds(350))
+            }
+            guard !Task.isCancelled else { return }
+            await load(reset: true)
         }
         .refreshable {
-            if tab == .uploads {
+            switch tab {
+            case .home, .uploads:
                 await load(reset: true)
-            } else {
+            case .dynamics:
                 await loadDynamics(reset: true)
+            case .favorites:
+                await loadFavorites()
             }
         }
         .alert("提示", isPresented: $showNotice) {
@@ -442,17 +574,68 @@ struct UserProfileView: View {
         }
     }
 
+    // MARK: - 主页
+
+    @ViewBuilder
+    private var homeSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            GlassCard(cornerRadius: 18) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("资料")
+                        .font(.subheadline.weight(.semibold))
+                    infoRow("UID", "\(profile?.mid ?? uploader.id)")
+                    infoRow("等级", "LV\(profile?.level ?? 0)")
+                    infoRow("粉丝", compactNumber(profile?.follower ?? 0))
+                    infoRow("关注", compactNumber(profile?.following ?? 0))
+                    infoRow("投稿", "\(total)")
+                    if let sign = profile?.sign, !sign.isEmpty {
+                        Divider().opacity(0.4)
+                        Text(sign)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            if !videos.isEmpty {
+                SectionHeader(title: "最新投稿")
+                LazyVGrid(columns: gridColumns, spacing: 14) {
+                    ForEach(videos.prefix(4)) { video in
+                        VideoCard(video: video)
+                    }
+                }
+            }
+        }
+    }
+
+    private func infoRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .font(.footnote.weight(.medium))
+                .monospacedDigit()
+        }
+    }
+
+    // MARK: - 投稿
+
     @ViewBuilder
     private var uploadsSection: some View {
         if isLoading && videos.isEmpty {
-            ProgressView("正在加载投稿…")
+            ProgressView(trimmedQuery.isEmpty ? "正在加载投稿…" : "正在搜索投稿…")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 50)
         } else if videos.isEmpty {
             EmptyStateView(
-                symbol: "video.slash",
-                title: "暂无投稿",
-                message: "这个 UP 主还没有公开视频"
+                symbol: trimmedQuery.isEmpty ? "video.slash" : "magnifyingglass",
+                title: trimmedQuery.isEmpty ? "暂无投稿" : "没有找到相关投稿",
+                message: trimmedQuery.isEmpty ? "这个 UP 主还没有公开视频" : "换个关键词再试"
             )
             .padding(.top, 30)
         } else {
@@ -483,6 +666,8 @@ struct UserProfileView: View {
         }
     }
 
+    // MARK: - 动态
+
     @ViewBuilder
     private var dynamicsSection: some View {
         if isLoadingDynamics && dynamicsItems.isEmpty {
@@ -499,7 +684,10 @@ struct UserProfileView: View {
         } else {
             VStack(spacing: 12) {
                 ForEach(dynamicsItems) { item in
-                    profileDynamicCard(item)
+                    NavigationLink(value: Route.dynamic(item)) {
+                        profileDynamicCard(item)
+                    }
+                    .buttonStyle(.plain)
                 }
                 if dynamicsHasMore {
                     Button {
@@ -528,53 +716,66 @@ struct UserProfileView: View {
                     AsyncAvatar(url: item.avatar.isEmpty ? (profile?.face ?? uploader.face) : item.avatar, size: 36)
                     Text(item.author.isEmpty ? displayName : item.author)
                         .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary)
                     Spacer()
                     Text(item.timeText)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
-                if !item.text.isEmpty {
-                    Text(item.text)
-                        .font(.body)
-                        .lineLimit(6)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if !item.imageURLs.isEmpty {
-                    HStack(spacing: 6) {
-                        ForEach(Array(item.imageURLs.prefix(3).enumerated()), id: \.offset) { _, url in
-                            CoverImage(url: url, cornerRadius: 8)
-                                .frame(maxWidth: .infinity)
-                                .aspectRatio(1, contentMode: .fill)
-                                .clipped()
-                        }
-                    }
-                }
-                if let video = item.video {
-                    NavigationLink(value: Route.video(video)) {
-                        HStack(spacing: 10) {
-                            CoverImage(url: video.coverURL, cornerRadius: 8)
-                                .frame(width: 96, height: 60)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(video.title)
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(2)
-                                Text(video.uploader.name)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 0)
-                        }
-                        .padding(8)
-                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                }
+                DynamicContentView(item: item, textLineLimit: 8)
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
+
+    // MARK: - 收藏
+
+    @ViewBuilder
+    private var favoritesSection: some View {
+        if isLoadingFavorites && favoriteFolders.isEmpty {
+            ProgressView("正在加载公开收藏…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 50)
+        } else if favoriteFolders.isEmpty {
+            EmptyStateView(
+                symbol: "star",
+                title: "暂无公开收藏夹",
+                message: "TA 没有公开的收藏夹，或收藏夹内容不可见"
+            )
+            .padding(.top, 30)
+        } else {
+            LazyVStack(spacing: 12) {
+                ForEach(favoriteFolders) { folder in
+                    NavigationLink(value: Route.favoriteFolder(id: folder.id, title: folder.title)) {
+                        GlassCard(cornerRadius: 16) {
+                            HStack(spacing: 12) {
+                                CoverImage(url: folder.coverURL, cornerRadius: 10)
+                                    .frame(width: 96, height: 60)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(folder.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text("\(folder.mediaCount) 个视频")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(10)
+                        }
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                }
+            }
+        }
+    }
+
+    // MARK: - 数据
 
     @MainActor
     private func loadDynamics(reset: Bool) async {
@@ -603,6 +804,19 @@ struct UserProfileView: View {
     private func loadMoreDynamics() async {
         guard !isLoadingDynamics, dynamicsHasMore else { return }
         await loadDynamics(reset: false)
+    }
+
+    @MainActor
+    private func loadFavorites() async {
+        guard uploader.id > 0 else {
+            favoriteFolders = []
+            favoritesLoaded = true
+            return
+        }
+        isLoadingFavorites = true
+        defer { isLoadingFavorites = false }
+        favoriteFolders = await BiliService.shared.favoriteFolders(mid: uploader.id)
+        favoritesLoaded = true
     }
 
     private var displayName: String {
@@ -681,8 +895,8 @@ struct UserProfileView: View {
                 mid: uploader.id, name: uploader.name, face: uploader.face,
                 sign: "", level: 0, follower: 0, following: 0
             )
-            videos = DemoData.videos.filter { $0.uploader.name == uploader.name }
-            total = videos.count
+            videos = []
+            total = 0
             hasMore = false
             isLoading = false
             return
@@ -706,7 +920,12 @@ struct UserProfileView: View {
                 followed = await BiliService.shared.relationStatus(mid: uploader.id) ?? false
             }
         }
-        let result = await BiliService.shared.memberVideos(mid: uploader.id, page: page, uploader: uploader)
+        let result = await BiliService.shared.memberVideos(
+            mid: uploader.id,
+            page: page,
+            uploader: uploader,
+            keyword: trimmedQuery
+        )
         if reset {
             videos = result.videos
             total = result.total
@@ -740,6 +959,19 @@ struct UserProfileView: View {
             notice = result.message
             showNotice = true
             followBusy = false
+        }
+    }
+
+    private func blockUploader() {
+        guard AccountStore.shared.isSignedIn else {
+            notice = "请先登录后拉黑 UP 主"
+            showNotice = true
+            return
+        }
+        Task {
+            let result = await BiliService.shared.blockUser(mid: uploader.id, block: true)
+            notice = result.message
+            showNotice = true
         }
     }
 }

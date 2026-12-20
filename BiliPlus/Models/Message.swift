@@ -30,6 +30,7 @@ struct IMMessage: Identifiable, Hashable {
     let senderUID: Int
     let timestamp: Int
     let text: String
+    var seqno: Int = 0
 
     var timeText: String {
         let date = Date(timeIntervalSince1970: TimeInterval(timestamp))

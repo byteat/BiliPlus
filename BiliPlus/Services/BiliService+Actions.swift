@@ -384,6 +384,17 @@ extension BiliService {
         return result.ok ? .success(follow ? "已关注" : "已取消关注") : result
     }
 
+    /// 拉黑 / 取消拉黑（`/x/relation/modify` act=5 拉黑，act=6 取消拉黑）
+    func blockUser(mid: Int, block: Bool = true) async -> ActionResult {
+        guard mid > 0 else { return .failure("缺少用户 ID") }
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        let result = await performAction(
+            "/x/relation/modify",
+            form: ["fid": "\(mid)", "act": block ? "5" : "6", "re_src": "11"]
+        )
+        return result.ok ? .success(block ? "已拉黑该 UP 主" : "已取消拉黑") : result
+    }
+
     func relationStatus(mid: Int) async -> Bool? {
         guard mid > 0, CredentialStore.current != nil else { return nil }
         do {

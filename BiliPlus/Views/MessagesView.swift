@@ -50,7 +50,16 @@ struct MessagesView: View {
         .navigationTitle("消息")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: tab) { await load() }
-        .refreshable { await load() }
+        .refreshable {
+            await load()
+            await AccountStore.shared.refreshUnreadCounts()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .biliPlusIMRead)) { _ in
+            Task {
+                await load()
+                await AccountStore.shared.refreshUnreadCounts()
+            }
+        }
         .sheet(item: $safariURL) { item in
             SafariView(url: item.url).ignoresSafeArea()
         }
@@ -207,6 +216,7 @@ struct MessagesView: View {
                 }
             }
             sessions = enriched
+            await AccountStore.shared.refreshUnreadCounts()
         case .reply:
             feedItems = await BiliService.shared.messageReplies()
         case .at:
@@ -227,7 +237,10 @@ struct ChatView: View {
     @State private var safariURL: SafariURL?
     @State private var sending = false
     @State private var errorText = ""
+    @State private var showEmoji = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private let quickEmojis = ["😀", "😂", "🥰", "😎", "🤔", "😭", "👍", "🎉", "❤️", "🔥", "👏", "🙏", "✨", "😅", "🤣", "😍", "🥳", "😴", "🤝", "💯", "🌹", "🍺", "☕️", "🐱"]
 
     private var selfUID: Int { AccountStore.shared.profile.mid }
 
@@ -303,7 +316,36 @@ struct ChatView: View {
                     .foregroundStyle(.orange)
                     .padding(.horizontal, 16)
             }
+            if showEmoji {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 10) {
+                        ForEach(quickEmojis, id: \.self) { emoji in
+                            Button {
+                                draft += emoji
+                            } label: {
+                                Text(emoji)
+                                    .font(.title3)
+                                    .frame(width: 40, height: 40)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                }
+                .background(.bar)
+            }
             HStack(spacing: 8) {
+                Button {
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { showEmoji.toggle() }
+                } label: {
+                    Image(systemName: showEmoji ? "keyboard" : "face.smiling")
+                        .font(.system(size: 22))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(showEmoji ? "收起表情" : "表情")
                 TextField("发消息…", text: $draft)
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 14)
@@ -324,10 +366,12 @@ struct ChatView: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .frame(width: 44, height: 44)
                 .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityLabel("发送私信")
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 6)
             .background(.bar)
         }
     }
@@ -364,5 +408,16 @@ struct ChatView: View {
             messages = loaded
         }
         isLoading = false
+        // 打开会话后把最后一条消息序号回报给 B 站（标记已读）
+        if let last = messages.last, last.seqno > 0 {
+            let ok = await BiliService.shared.ackIMSession(talkerID: session.talkerID, seqno: last.seqno)
+            if ok {
+                NotificationCenter.default.post(name: .biliPlusIMRead, object: nil)
+            }
+        }
     }
+}
+
+extension Notification.Name {
+    static let biliPlusIMRead = Notification.Name("biliPlusIMRead")
 }

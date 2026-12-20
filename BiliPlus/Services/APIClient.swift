@@ -215,7 +215,10 @@ final class APIClient {
         query: [String: String],
         host: String,
         signed: Bool,
-        bootstrapDevice: Bool
+        bootstrapDevice: Bool,
+        referer: String? = nil,
+        origin: String? = nil,
+        userAgent: String? = nil
     ) async throws -> URLRequest {
         var finalQuery = query
         if signed {
@@ -223,19 +226,30 @@ final class APIClient {
             finalQuery = WbiSigner.sign(query, mixinKey: key)
         }
 
-        guard var components = URLComponents(string: host + path) else {
-            throw APIError.badStatus(0)
+        let url: URL
+        if signed {
+            // WBI 签名按 canonicalQuery 计算，实际请求必须使用同一份编码后的查询串，否则含 JSON/符号的参数会验签失败
+            let canonical = WbiSigner.canonicalQuery(finalQuery)
+            guard let signedURL = URL(string: host + path + (canonical.isEmpty ? "" : "?" + canonical)) else {
+                throw APIError.badStatus(0)
+            }
+            url = signedURL
+        } else {
+            guard var components = URLComponents(string: host + path) else {
+                throw APIError.badStatus(0)
+            }
+            components.queryItems = finalQuery.map { URLQueryItem(name: $0.key, value: $0.value) }
+            guard let signedURL = components.url else { throw APIError.badStatus(0) }
+            url = signedURL
         }
-        components.queryItems = finalQuery.map { URLQueryItem(name: $0.key, value: $0.value) }
-        guard let url = components.url else { throw APIError.badStatus(0) }
 
         var request = URLRequest(url: url)
         request.timeoutInterval = 15
-        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-        request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Referer")
+        request.setValue(userAgent ?? Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue(referer ?? "https://www.bilibili.com", forHTTPHeaderField: "Referer")
         request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
         request.setValue("zh-CN,zh;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
-        request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Origin")
+        request.setValue(origin ?? "https://www.bilibili.com", forHTTPHeaderField: "Origin")
         if bootstrapDevice {
             let device = await ensureDeviceCookie()
             var combined = device
@@ -255,6 +269,9 @@ final class APIClient {
         host: String = "https://api.bilibili.com",
         signed: Bool = false,
         bootstrapDevice: Bool = true,
+        referer: String? = nil,
+        origin: String? = nil,
+        userAgent: String? = nil,
         as type: T.Type
     ) async throws -> APIEnvelope<T> {
         let (envelope, _) = try await envelopeWithResponse(
@@ -263,6 +280,9 @@ final class APIClient {
             host: host,
             signed: signed,
             bootstrapDevice: bootstrapDevice,
+            referer: referer,
+            origin: origin,
+            userAgent: userAgent,
             as: type
         )
         return envelope
@@ -274,6 +294,9 @@ final class APIClient {
         host: String = "https://api.bilibili.com",
         signed: Bool = false,
         bootstrapDevice: Bool = true,
+        referer: String? = nil,
+        origin: String? = nil,
+        userAgent: String? = nil,
         as type: T.Type
     ) async throws -> (APIEnvelope<T>, HTTPURLResponse) {
         let request = try await makeRequest(
@@ -281,7 +304,10 @@ final class APIClient {
             query: query,
             host: host,
             signed: signed,
-            bootstrapDevice: bootstrapDevice
+            bootstrapDevice: bootstrapDevice,
+            referer: referer,
+            origin: origin,
+            userAgent: userAgent
         )
         let (data, response) = try await dataWithRetry(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {

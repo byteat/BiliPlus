@@ -344,6 +344,9 @@ struct FollowView: View {
         let page = await BiliService.shared.dynamicsFeed(offset: reset ? "" : nextOffset)
         if reset {
             items = page.items
+            if let topID = page.items.first?.id {
+                AccountStore.shared.markDynamicsSeen(topID: topID)
+            }
         } else {
             let existing = Set(items.map(\.id))
             items.append(contentsOf: page.items.filter { !existing.contains($0.id) })

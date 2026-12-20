@@ -28,13 +28,38 @@ private struct IMMessagesPayload: Decodable {
         let senderUID: Int?
         let timestamp: Int?
         let content: String?
+        let msgSeqno: Int?
         private enum CodingKeys: String, CodingKey {
             case msgKey = "msg_key"
             case senderUID = "sender_uid"
             case timestamp, content
+            case msgSeqno = "msg_seqno"
         }
     }
     let messages: [Item]?
+}
+
+private struct EmptyPayload: Decodable {}
+
+struct MessageUnreadSummary {
+    let reply: Int
+    let at: Int
+    let like: Int
+    let sysMsg: Int
+
+    static let zero = MessageUnreadSummary(reply: 0, at: 0, like: 0, sysMsg: 0)
+    var total: Int { reply + at + like + sysMsg }
+}
+
+private struct MsgFeedUnreadPayload: Decodable {
+    let at: Int?
+    let like: Int?
+    let reply: Int?
+    let sysMsg: Int?
+    private enum CodingKeys: String, CodingKey {
+        case at, like, reply
+        case sysMsg = "sys_msg"
+    }
 }
 
 private struct UserCardPayload: Decodable {
@@ -102,7 +127,8 @@ extension BiliService {
                     id: key,
                     senderUID: item.senderUID ?? 0,
                     timestamp: item.timestamp ?? 0,
-                    text: text
+                    text: text,
+                    seqno: item.msgSeqno ?? 0
                 )
             }.sorted { $0.timestamp < $1.timestamp }
         } catch {
@@ -151,6 +177,63 @@ extension BiliService {
         } catch {
             return nil
         }
+    }
+
+    /// 私信会话标记已读（真实接口 `/session_svr/v1/session_svr/update_ack`）
+    func ackIMSession(talkerID: Int, seqno: Int) async -> Bool {
+        guard talkerID > 0, seqno > 0, let credential = CredentialStore.current else { return false }
+        let query: [String: String] = [
+            "talker_id": "\(talkerID)",
+            "session_type": "1",
+            "ack_seqno": "\(seqno)",
+            "build": "0",
+            "mobi_app": "web",
+            "csrf_token": credential.biliJCT,
+            "csrf": credential.biliJCT,
+        ]
+        if let envelope = try? await APIClient.shared.envelope(
+            "/session_svr/v1/session_svr/update_ack",
+            query: query,
+            host: "https://api.vc.bilibili.com",
+            signed: true,
+            as: EmptyPayload.self
+        ), envelope.code == 0 {
+            return true
+        }
+        if let envelope = try? await APIClient.shared.envelope(
+            "/session_svr/v1/session_svr/update_ack",
+            query: query,
+            host: "https://api.vc.bilibili.com",
+            as: EmptyPayload.self
+        ), envelope.code == 0 {
+            return true
+        }
+        return false
+    }
+
+    /// 消息中心未读数（真实接口 `/x/msgfeed/unread`：回复 / @ / 点赞 / 系统）
+    func msgFeedUnread() async -> MessageUnreadSummary {
+        guard CredentialStore.current != nil else { return .zero }
+        let query = ["build": "0", "mobi_app": "web", "web_location": "333.1365"]
+        var payload: MsgFeedUnreadPayload?
+        if let envelope = try? await APIClient.shared.envelope(
+            "/x/msgfeed/unread", query: query, signed: true, as: MsgFeedUnreadPayload.self
+        ), envelope.code == 0 {
+            payload = envelope.data
+        }
+        if payload == nil,
+           let envelope = try? await APIClient.shared.envelope(
+            "/x/msgfeed/unread", query: query, as: MsgFeedUnreadPayload.self
+           ), envelope.code == 0 {
+            payload = envelope.data
+        }
+        guard let payload else { return .zero }
+        return MessageUnreadSummary(
+            reply: payload.reply ?? 0,
+            at: payload.at ?? 0,
+            like: payload.like ?? 0,
+            sysMsg: payload.sysMsg ?? 0
+        )
     }
 
     private static func imText(from raw: String?) -> String {

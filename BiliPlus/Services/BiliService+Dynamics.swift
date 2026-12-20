@@ -22,6 +22,21 @@ private struct LooseBool: Decodable {
     }
 }
 
+/// 动态接口中数字字段可能以字符串返回（如 aid / vote_id），统一宽松解码
+private struct FlexInt: Decodable {
+    let value: Int?
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let int = try? container.decode(Int.self) {
+            value = int
+        } else if let string = try? container.decode(String.self) {
+            value = Int(string)
+        } else {
+            value = nil
+        }
+    }
+}
+
 private struct DynamicFeedPayload: Decodable {
     struct Item: Decodable {
         struct Modules: Decodable {
@@ -35,10 +50,10 @@ private struct DynamicFeedPayload: Decodable {
             }
         }
         struct Author: Decodable {
-            let mid: Int?
+            let mid: FlexInt?
             let name: String?
             let face: String?
-            let pubTs: Int?
+            let pubTs: FlexInt?
             let following: LooseBool?
             private enum CodingKeys: String, CodingKey {
                 case mid, name, face, following
@@ -61,7 +76,7 @@ private struct DynamicFeedPayload: Decodable {
             let common: Common?
         }
         struct Archive: Decodable {
-            let aid: Int?
+            let aid: FlexInt?
             let bvid: String?
             let title: String?
             let cover: String?
@@ -74,8 +89,8 @@ private struct DynamicFeedPayload: Decodable {
             }
         }
         struct ArchiveStat: Decodable {
-            let play: Int?
-            let danmaku: Int?
+            let play: FlexInt?
+            let danmaku: FlexInt?
         }
         struct Draw: Decodable { let items: [Media]? }
         struct Media: Decodable {
@@ -88,16 +103,16 @@ private struct DynamicFeedPayload: Decodable {
             let pics: [Media]?
         }
         struct Article: Decodable {
-            let id: Int?
+            let id: FlexInt?
             let title: String?
             let desc: String?
             let covers: [String]?
         }
         struct Vote: Decodable {
-            let voteID: Int?
+            let voteID: FlexInt?
             let title: String?
             let desc: String?
-            let joinNum: Int?
+            let joinNum: FlexInt?
             private enum CodingKeys: String, CodingKey {
                 case voteID = "vote_id"
                 case title, desc
@@ -105,7 +120,7 @@ private struct DynamicFeedPayload: Decodable {
             }
         }
         struct Live: Decodable {
-            let id: Int?
+            let id: FlexInt?
             let title: String?
             let cover: String?
         }
@@ -118,7 +133,7 @@ private struct DynamicFeedPayload: Decodable {
             let modules: Modules?
         }
         struct Stat: Decodable {
-            struct Count: Decodable { let count: Int? }
+            struct Count: Decodable { let count: FlexInt? }
             let comment: Count?
             let forward: Count?
             let like: Count?
@@ -182,18 +197,35 @@ extension BiliService {
         }
     }
 
-    /// UP 主空间动态（公开，无需登录）
+    /// UP 主空间动态（公开接口 `/x/polymer/web-dynamic/v1/feed/space`，WBI 签名）
     func memberDynamics(mid: Int, offset: String = "") async -> DynamicsPage {
         guard mid > 0 else { return DynamicsPage(items: [], offset: "", hasMore: false) }
+        func randomBase64(_ length: Int) -> String {
+            let bytes = (0..<length).map { _ in UInt8.random(in: 0x26...0x7E) }
+            let encoded = Data(bytes).base64EncodedString()
+            return String(encoded.dropLast(2))
+        }
         var query: [String: String] = [
             "host_mid": "\(mid)",
+            "timezone_offset": "-480",
             "features": Self.dynamicFeatures,
+            "platform": "web",
+            "web_location": "333.1387",
+            "dm_img_list": "[]",
+            "dm_img_str": randomBase64(16),
+            "dm_cover_img_str": randomBase64(32),
+            "dm_img_inter": "{\"ds\":[],\"wh\":[0,0,0],\"of\":[0,0,0]}",
+            "x-bili-device-req-json": "{\"platform\":\"web\",\"device\":\"pc\",\"spmid\":\"333.1387\"}",
         ]
         if !offset.isEmpty { query["offset"] = offset }
         do {
             let envelope = try await APIClient.shared.envelope(
-                "/x/polymer/web-dynamic/v1/feed/all",
+                "/x/polymer/web-dynamic/v1/feed/space",
                 query: query,
+                signed: true,
+                referer: "https://space.bilibili.com/\(mid)/dynamic",
+                origin: "https://space.bilibili.com",
+                userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
                 as: DynamicFeedPayload.self
             )
             guard envelope.code == 0, let payload = envelope.data else {
@@ -210,19 +242,19 @@ extension BiliService {
         guard let bvid = archive.bvid, !bvid.isEmpty else { return nil }
         return Video(
             bvid: bvid,
-            aid: archive.aid ?? 0,
+            aid: archive.aid?.value ?? 0,
             title: (archive.title ?? "视频").strippingBiliHTML,
             coverURL: archive.cover ?? "",
             description: archive.desc ?? "",
             duration: parseDuration(archive.durationText ?? ""),
             uploader: Uploader(
-                id: author?.mid ?? 0,
+                id: author?.mid?.value ?? 0,
                 name: author?.name ?? "",
                 face: author?.face ?? ""
             ),
             stats: VideoStats(
-                view: archive.stat?.play ?? 0,
-                danmaku: archive.stat?.danmaku ?? 0
+                view: archive.stat?.play?.value ?? 0,
+                danmaku: archive.stat?.danmaku?.value ?? 0
             )
         )
     }
@@ -305,14 +337,14 @@ extension BiliService {
         } else if let votePayload = major?.vote {
             contentKind = .vote
             vote = DynamicVoteInfo(
-                voteID: votePayload.voteID ?? 0,
+                voteID: votePayload.voteID?.value ?? 0,
                 title: votePayload.title ?? votePayload.desc ?? "投票",
-                joinCount: votePayload.joinNum ?? 0
+                joinCount: votePayload.joinNum?.value ?? 0
             )
             if text.isEmpty { text = votePayload.desc ?? votePayload.title ?? "" }
         } else if let live = major?.live {
             contentKind = .live
-            liveRoomID = live.id
+            liveRoomID = live.id?.value
             liveTitle = live.title
             liveCover = live.cover
             if text.isEmpty { text = live.title ?? "" }
@@ -346,7 +378,7 @@ extension BiliService {
             return nil
         }
 
-        let timestamp = author?.pubTs ?? 0
+        let timestamp = author?.pubTs?.value ?? 0
         let timeText: String
         if timestamp > 0 {
             let date = Date(timeIntervalSince1970: TimeInterval(timestamp))
@@ -373,12 +405,12 @@ extension BiliService {
             text: text,
             imageURLs: images,
             video: video,
-            likes: stat?.like?.count ?? 0,
-            comments: stat?.comment?.count ?? 0,
-            shares: stat?.forward?.count ?? 0,
+            likes: stat?.like?.count?.value ?? 0,
+            comments: stat?.comment?.count?.value ?? 0,
+            shares: stat?.forward?.count?.value ?? 0,
             followed: author?.following?.value ?? false,
             kind: isBangumi ? .bangumi : .comprehensive,
-            authorMid: author?.mid ?? 0,
+            authorMid: author?.mid?.value ?? 0,
             contentKind: contentKind,
             origin: origin,
             vote: vote,

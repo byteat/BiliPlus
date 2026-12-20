@@ -20,7 +20,8 @@ enum WbiSigner {
         let raw = Array((imgKey + subKey).unicodeScalars)
         guard raw.count >= 64 else { return "" }
         var view = String.UnicodeScalarView()
-        for index in mixinKeyEncTable {
+        // 混淆表共 64 项，但 mixinKey 只取前 32 项重排结果（与 B 站 WBI 算法一致）
+        for index in mixinKeyEncTable.prefix(32) {
             view.append(raw[index])
         }
         return String(view)

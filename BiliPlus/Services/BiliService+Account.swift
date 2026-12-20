@@ -413,8 +413,9 @@ extension BiliService {
         await watchLaterPage().videos
     }
 
+    /// 用户收藏夹列表（`/x/v3/fav/folder/created/list-all`；公开收藏夹无需登录即可读取）
     func favoriteFolders(mid: Int) async -> [FavoriteFolder] {
-        guard mid > 0, CredentialStore.current != nil else { return [] }
+        guard mid > 0 else { return [] }
         do {
             let envelope = try await APIClient.shared.envelope(
                 "/x/v3/fav/folder/created/list-all",
@@ -442,9 +443,6 @@ extension BiliService {
         order: FavOrder = .mtime,
         keyword: String = ""
     ) async -> FavoritePage {
-        guard CredentialStore.current != nil else {
-            return FavoritePage(title: "收藏夹", videos: [], hasMore: false, total: 0)
-        }
         do {
             let envelope = try await APIClient.shared.envelope(
                 "/x/v3/fav/resource/list",
