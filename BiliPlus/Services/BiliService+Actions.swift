@@ -18,7 +18,7 @@ private struct RelationStatusPayload: Decodable {
 }
 
 extension BiliService {
-    private func performAction(_ path: String, form: [String: String]) async -> ActionResult {
+    func performAction(_ path: String, form: [String: String]) async -> ActionResult {
         guard CredentialStore.current != nil else {
             return .failure("请先登录")
         }

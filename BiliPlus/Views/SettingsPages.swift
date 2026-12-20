@@ -5,35 +5,35 @@ import UIKit
 
 struct HomeSettingsView: View {
     var body: some View {
-        SettingsPageScaffold(title: "首页与推荐") {
+        SettingsPageScaffold(title: L10n.t("首页与推荐", "Home & Feed")) {
             SettingsGroup {
                 PlainPickerRow(
-                    title: "默认标签",
+                    title: L10n.t("默认标签", "Default Tab"),
                     options: HomeFeed.allCases.map { ($0.rawValue, $0.rawValue) },
                     selection: settingsBinding(\.homeDefaultTab)
                 )
                 RowDivider()
                 PlainPickerRow(
-                    title: "推荐来源",
+                    title: L10n.t("推荐来源", "Recommend Source"),
                     subtitle: "App 推荐使用热门/综合排序",
                     options: [("App 推荐", "app"), ("Web 推荐", "web")],
                     selection: settingsBinding(\.recommendSource)
                 )
                 RowDivider()
-                PlainToggleRow(title: "首页显示直播", isOn: settingsBinding(\.showLiveOnHome))
+                PlainToggleRow(title: L10n.t("首页显示直播", "Show Live on Home"), isOn: settingsBinding(\.showLiveOnHome))
                 RowDivider()
-                PlainToggleRow(title: "启动时自动刷新", isOn: settingsBinding(\.refreshOnLaunch))
+                PlainToggleRow(title: L10n.t("启动时自动刷新", "Refresh on Launch"), isOn: settingsBinding(\.refreshOnLaunch))
             }
 
-            SectionHeader(title: "视频卡片展示")
+            SectionHeader(title: L10n.t("视频卡片展示", "Video Card Display"))
             SettingsGroup {
-                PlainToggleRow(title: "显示 UP 主名称", isOn: settingsBinding(\.showUploaderName))
+                PlainToggleRow(title: L10n.t("显示 UP 主名称", "Show Uploader"), isOn: settingsBinding(\.showUploaderName))
                 RowDivider()
-                PlainToggleRow(title: "显示播放数据", subtitle: "播放量、弹幕、发布时间", isOn: settingsBinding(\.showVideoStat))
+                PlainToggleRow(title: L10n.t("显示播放数据", "Show Stats"), subtitle: L10n.t("播放量、弹幕、发布时间", "Views, danmaku & date"), isOn: settingsBinding(\.showVideoStat))
                 RowDivider()
-                PlainToggleRow(title: "显示播放量", isOn: settingsBinding(\.showViewCount))
+                PlainToggleRow(title: L10n.t("显示播放量", "Show Views"), isOn: settingsBinding(\.showViewCount))
                 RowDivider()
-                PlainToggleRow(title: "显示弹幕数", isOn: settingsBinding(\.showDanmakuCount))
+                PlainToggleRow(title: L10n.t("显示弹幕数", "Show Danmaku Count"), isOn: settingsBinding(\.showDanmakuCount))
             }
             SettingsFooterText(text: "这些开关会即时应用到首页、搜索、排行、分区中的视频卡片。")
         }
@@ -42,8 +42,8 @@ struct HomeSettingsView: View {
 
 struct VideoCardSettingsView: View {
     var body: some View {
-        SettingsPageScaffold(title: "视频卡片") {
-            SectionHeader(title: "布局")
+        SettingsPageScaffold(title: L10n.t("视频卡片", "Video Cards")) {
+            SectionHeader(title: L10n.t("布局", "Layout"))
             SettingsGroup {
                 ForEach(VideoCardStyle.allCases) { style in
                     PlainChoiceRow(
@@ -59,7 +59,7 @@ struct VideoCardSettingsView: View {
                 }
             }
 
-            SectionHeader(title: "预览")
+            SectionHeader(title: L10n.t("预览", "Preview"))
             VideoCard(video: DemoData.videos[0])
                 .padding(.horizontal, 4)
                 .allowsHitTesting(false)
@@ -79,10 +79,10 @@ struct VideoCardSettingsView: View {
 
 struct ThemeSettingsView: View {
     var body: some View {
-        SettingsPageScaffold(title: "主题与外观") {
+        SettingsPageScaffold(title: L10n.t("主题与外观", "Theme & Appearance")) {
             preview
 
-            SectionHeader(title: "外观模式")
+            SectionHeader(title: L10n.t("外观模式", "Appearance"))
             SettingsGroup {
                 ForEach(AppearanceMode.allCases) { mode in
                     PlainChoiceRow(title: mode.label, selected: SettingsStore.shared.appearance == mode) {
@@ -93,16 +93,16 @@ struct ThemeSettingsView: View {
             }
 
             SettingsGroup {
-                PlainToggleRow(title: "纯黑主题", subtitle: "深色模式下使用纯黑背景", isOn: settingsBinding(\.pureBlackTheme))
+                PlainToggleRow(title: L10n.t("纯黑主题", "Pure Black Theme"), subtitle: L10n.t("深色模式下使用纯黑背景", "Pure Black Theme"), isOn: settingsBinding(\.pureBlackTheme))
                 RowDivider()
                 PlainPickerRow(
-                    title: "界面缩放",
+                    title: L10n.t("界面缩放", "Interface Scale"),
                     options: [("紧凑 90%", 0.9), ("标准 100%", 1.0), ("舒展 110%", 1.1), ("大号 120%", 1.2)],
                     selection: settingsBinding(\.interfaceScale)
                 )
             }
 
-            SectionHeader(title: "主题色")
+            SectionHeader(title: L10n.t("主题色", "Accent Color"))
             SettingsGroup {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 12)], spacing: 12) {
                     ForEach(AccentTheme.allCases) { theme in
@@ -130,7 +130,7 @@ struct ThemeSettingsView: View {
                 .padding(12)
             }
 
-            SectionHeader(title: "液态玻璃样式")
+            SectionHeader(title: L10n.t("液态玻璃样式", "Glass Style"))
             SettingsGroup {
                 ForEach(GlassStyle.allCases) { style in
                     PlainChoiceRow(title: style.label, subtitle: glassSubtitle(style), selected: SettingsStore.shared.glassStyle == style) {
@@ -141,18 +141,18 @@ struct ThemeSettingsView: View {
             }
             SettingsFooterText(text: "液态玻璃用于底部标签栏、播放器控件、弹窗与浮动按钮；内容卡片保持系统分组背景以保证可读性。")
 
-            SectionHeader(title: "浅色壁纸")
+            SectionHeader(title: L10n.t("浅色壁纸", "Light Wallpaper"))
             SettingsGroup {
                 PlainPickerRow(
-                    title: "浅色模式背景",
+                    title: L10n.t("浅色模式背景", "Light Background"),
                     options: WallpaperStyle.allCases.map { ($0.label, $0) },
                     selection: settingsBinding(\.lightWallpaper)
                 )
             }
-            SectionHeader(title: "深色壁纸")
+            SectionHeader(title: L10n.t("深色壁纸", "Dark Wallpaper"))
             SettingsGroup {
                 PlainPickerRow(
-                    title: "深色模式背景",
+                    title: L10n.t("深色模式背景", "Dark Background"),
                     options: WallpaperStyle.allCases.map { ($0.label, $0) },
                     selection: settingsBinding(\.darkWallpaper)
                 )
@@ -227,17 +227,17 @@ struct LayoutSettingsView: View {
             }
             SettingsFooterText(text: "开启的标签越少，原生 Liquid Glass 底栏会自动收窄；至少保留一个标签。")
 
-            SectionHeader(title: "导航与布局")
+            SectionHeader(title: L10n.t("导航与布局", "Navigation & Layout"))
             SettingsGroup {
-                PlainToggleRow(title: "顶部标签居中", subtitle: "首页与动态页标签在栏内居中", isOn: settingsBinding(\.centerTabs))
+                PlainToggleRow(title: L10n.t("顶部标签居中", "Center Top Tabs"), subtitle: L10n.t("首页与动态页标签在栏内居中", "Center tabs on Home & Dynamics"), isOn: settingsBinding(\.centerTabs))
                 RowDivider()
-                PlainToggleRow(title: "液态玻璃导航栏", isOn: settingsBinding(\.glassNavBar))
+                PlainToggleRow(title: L10n.t("液态玻璃导航栏", "Glass Navigation Bar"), isOn: settingsBinding(\.glassNavBar))
                 RowDivider()
-                PlainToggleRow(title: "评论改为玻璃面板", subtitle: "竖屏视频页使用可拖拽评论面板", isOn: settingsBinding(\.commentSheet))
+                PlainToggleRow(title: "评论改为玻璃面板", subtitle: L10n.t("竖屏视频页使用可拖拽评论面板", "Comment Sheet"), isOn: settingsBinding(\.commentSheet))
                 RowDivider()
-                PlainToggleRow(title: "侧滑关闭二级页面", isOn: settingsBinding(\.slideDismiss))
+                PlainToggleRow(title: L10n.t("侧滑关闭二级页面", "Swipe to Close"), isOn: settingsBinding(\.slideDismiss))
                 RowDivider()
-                PlainToggleRow(title: "展示追番时间表", isOn: settingsBinding(\.showPgcTimeline))
+                PlainToggleRow(title: L10n.t("展示追番时间表", "Show Follow Schedule"), isOn: settingsBinding(\.showPgcTimeline))
             }
         }
     }
@@ -245,8 +245,8 @@ struct LayoutSettingsView: View {
 
 struct LanguageSettingsView: View {
     var body: some View {
-        SettingsPageScaffold(title: "语言与地区") {
-            SectionHeader(title: "界面语言")
+        SettingsPageScaffold(title: L10n.t("语言与地区", "Language & Region")) {
+            SectionHeader(title: L10n.t("界面语言", "App Language"))
             SettingsGroup {
                 ForEach(AppLanguage.allCases) { language in
                     PlainChoiceRow(
@@ -279,8 +279,8 @@ struct LanguageSettingsView: View {
 
 struct PlaybackSettingsView: View {
     var body: some View {
-        SettingsPageScaffold(title: "播放设置") {
-            SectionHeader(title: "播放器")
+        SettingsPageScaffold(title: L10n.t("播放设置", "Playback")) {
+            SectionHeader(title: L10n.t("播放器", "Player"))
             SettingsGroup {
                 ForEach(PlayerMode.allCases) { mode in
                     PlainChoiceRow(title: mode.label, subtitle: mode == .classic ? "控制栏顶部常驻显示视频标题" : "紧凑状态胶囊", selected: SettingsStore.shared.playerMode == mode) {
@@ -289,17 +289,17 @@ struct PlaybackSettingsView: View {
                     if mode != PlayerMode.allCases.last { RowDivider() }
                 }
                 RowDivider()
-                PlainToggleRow(title: "进入页面自动播放", isOn: settingsBinding(\.autoPlayOnEnter))
+                PlainToggleRow(title: L10n.t("进入页面自动播放", "Autoplay on Enter"), isOn: settingsBinding(\.autoPlayOnEnter))
                 RowDivider()
-                PlainToggleRow(title: "自动连播下一个", isOn: settingsBinding(\.autoPlayNext))
+                PlainToggleRow(title: L10n.t("自动连播下一个", "Autoplay Next"), isOn: settingsBinding(\.autoPlayNext))
                 RowDivider()
-                PlainToggleRow(title: "硬件解码", subtitle: "AVPlayer 默认启用硬件解码，关闭后仅用于兼容模式", isOn: settingsBinding(\.enableHardwareDecode))
+                PlainToggleRow(title: L10n.t("硬件解码", "Hardware Decode"), subtitle: "AVPlayer 默认启用硬件解码，关闭后仅用于兼容模式", isOn: settingsBinding(\.enableHardwareDecode))
             }
 
-            SectionHeader(title: "画质与解码")
+            SectionHeader(title: L10n.t("画质与解码", "Quality & Codec"))
             SettingsGroup {
                 PlainPickerRow(
-                    title: "默认画质",
+                    title: L10n.t("默认画质", "Default Quality"),
                     options: [
                         ("8K 超清", 127), ("4K 超清", 120), ("1080P60", 116),
                         ("1080P+", 112), ("1080P", 80), ("720P", 64),
@@ -309,55 +309,55 @@ struct PlaybackSettingsView: View {
                 )
                 RowDivider()
                 PlainPickerRow(
-                    title: "默认音质",
+                    title: L10n.t("默认音质", "Default Audio"),
                     options: [("最高", "highest"), ("192K", "192"), ("132K", "132"), ("64K", "64")],
                     selection: settingsBinding(\.defaultAudioQuality)
                 )
                 RowDivider()
                 PlainPickerRow(
-                    title: "默认解码格式",
+                    title: L10n.t("默认解码格式", "Default Codec"),
                     options: StreamCodec.allCases.map { ($0.label, $0.rawValue) },
                     selection: settingsBinding(\.defaultCodec)
                 )
             }
 
-            SectionHeader(title: "播放行为")
+            SectionHeader(title: L10n.t("播放行为", "Playback Behavior"))
             SettingsGroup {
                 PlainPickerRow(
-                    title: "默认倍速",
+                    title: L10n.t("默认倍速", "Default Speed"),
                     options: [("0.5x", 0.5), ("0.75x", 0.75), ("1.0x", 1.0), ("1.25x", 1.25), ("1.5x", 1.5), ("2.0x", 2.0)],
                     selection: settingsBinding(\.defaultSpeed)
                 )
                 RowDivider()
                 PlainPickerRow(
-                    title: "长按倍速",
+                    title: L10n.t("长按倍速", "Long Press Speed"),
                     options: [("2.0x", 2.0), ("3.0x", 3.0)],
                     selection: settingsBinding(\.longPressSpeed)
                 )
                 RowDivider()
-                PlainToggleRow(title: "返回时继续播放", subtitle: "从上次退出位置接着看", isOn: settingsBinding(\.resumeOnReturn))
+                PlainToggleRow(title: L10n.t("返回时继续播放", "Resume on Return"), subtitle: L10n.t("从上次退出位置接着看", "Resume Playback"), isOn: settingsBinding(\.resumeOnReturn))
                 RowDivider()
                 PlainToggleRow(title: "记住播放进度", isOn: settingsBinding(\.rememberPosition))
                 RowDivider()
-                PlainToggleRow(title: "滚动时收起播放器", isOn: settingsBinding(\.collapsePlayerOnScroll))
+                PlainToggleRow(title: L10n.t("滚动时收起播放器", "Hide Player on Scroll"), isOn: settingsBinding(\.collapsePlayerOnScroll))
                 RowDivider()
-                PlainToggleRow(title: "已下载视频自动保存进度", isOn: settingsBinding(\.autoSaveDownloadedProgress))
+                PlainToggleRow(title: L10n.t("已下载视频自动保存进度", "Save Downloaded Progress"), isOn: settingsBinding(\.autoSaveDownloadedProgress))
             }
 
-            SectionHeader(title: "手势")
+            SectionHeader(title: L10n.t("手势", "Gestures"))
             SettingsGroup {
-                PlainToggleRow(title: "右侧上下滑动调节音量", isOn: settingsBinding(\.swipeVolume))
+                PlainToggleRow(title: L10n.t("右侧上下滑动调节音量", "Swipe for Volume"), isOn: settingsBinding(\.swipeVolume))
                 RowDivider()
-                PlainToggleRow(title: "左侧上下滑动调节亮度", isOn: settingsBinding(\.swipeBrightness))
+                PlainToggleRow(title: L10n.t("左侧上下滑动调节亮度", "Swipe Left for Brightness"), isOn: settingsBinding(\.swipeBrightness))
                 RowDivider()
-                PlainToggleRow(title: "双指缩放切换画面比例", isOn: settingsBinding(\.fullScreenGesture))
+                PlainToggleRow(title: L10n.t("双指缩放切换画面比例", "Pinch to Zoom"), isOn: settingsBinding(\.fullScreenGesture))
             }
 
-            SectionHeader(title: "字幕")
+            SectionHeader(title: L10n.t("字幕", "Subtitles"))
             SettingsGroup {
-                PlainToggleRow(title: "显示字幕", subtitle: "有字幕轨道时在画面底部显示", isOn: settingsBinding(\.subtitleEnabled))
+                PlainToggleRow(title: L10n.t("显示字幕", "Show Subtitles"), subtitle: L10n.t("有字幕轨道时在画面底部显示", "Show subtitles at bottom"), isOn: settingsBinding(\.subtitleEnabled))
                 RowDivider()
-                PlainSliderRow(title: "字幕字号", value: settingsBinding(\.subtitleSize), range: 12...28, step: 1) { "\(Int($0)) pt" }
+                PlainSliderRow(title: L10n.t("字幕字号", "Subtitle Size"), value: settingsBinding(\.subtitleSize), range: 12...28, step: 1) { "\(Int($0)) pt" }
             }
         }
     }
@@ -372,34 +372,34 @@ struct DanmakuSettingsView: View {
     ]
 
     var body: some View {
-        SettingsPageScaffold(title: "弹幕设置") {
+        SettingsPageScaffold(title: L10n.t("弹幕设置", "Danmaku")) {
             preview
 
-            SectionHeader(title: "开关")
+            SectionHeader(title: L10n.t("开关", "Toggles"))
             SettingsGroup {
-                PlainToggleRow(title: "弹幕开关", subtitle: "是否展示弹幕", isOn: settingsBinding(\.danmakuEnabled))
+                PlainToggleRow(title: L10n.t("弹幕开关", "Danmaku Enabled"), subtitle: L10n.t("是否展示弹幕", "Show Danmaku"), isOn: settingsBinding(\.danmakuEnabled))
                 RowDivider()
-                PlainToggleRow(title: "启用点击弹幕", subtitle: "点击弹幕悬停，支持点赞、复制、举报", isOn: settingsBinding(\.danmakuTapEnabled))
+                PlainToggleRow(title: L10n.t("启用点击弹幕", "Enable Tapable Danmaku"), subtitle: L10n.t("点击弹幕悬停，支持点赞、复制、举报", "Danmaku Tap Menu"), isOn: settingsBinding(\.danmakuTapEnabled))
             }
 
             SectionHeader(title: "样式")
             SettingsGroup {
-                PlainSliderRow(title: "弹幕字号", value: settingsBinding(\.danmakuFontSize), range: 10...28, step: 1) { "\(Int($0)) pt" }
+                PlainSliderRow(title: L10n.t("弹幕字号", "Danmaku Font Size"), value: settingsBinding(\.danmakuFontSize), range: 10...28, step: 1) { "\(Int($0)) pt" }
                 RowDivider()
-                PlainSliderRow(title: "弹幕不透明度", value: settingsBinding(\.danmakuOpacity), range: 0.2...1.0, step: 0.05) { "\(Int($0 * 100))%" }
+                PlainSliderRow(title: L10n.t("弹幕不透明度", "Danmaku Opacity"), value: settingsBinding(\.danmakuOpacity), range: 0.2...1.0, step: 0.05) { "\(Int($0 * 100))%" }
                 RowDivider()
-                PlainSliderRow(title: "弹幕速度", value: settingsBinding(\.danmakuSpeed), range: 0.5...2.0, step: 0.1) { String(format: "%.1fx", $0) }
+                PlainSliderRow(title: L10n.t("弹幕速度", "Danmaku Speed"), value: settingsBinding(\.danmakuSpeed), range: 0.5...2.0, step: 0.1) { String(format: "%.1fx", $0) }
                 RowDivider()
-                PlainSliderRow(title: "弹幕行高", value: settingsBinding(\.danmakuLineHeight), range: 1.2...2.2, step: 0.1) { String(format: "%.1f", $0) }
+                PlainSliderRow(title: L10n.t("弹幕行高", "Danmaku Line Height"), value: settingsBinding(\.danmakuLineHeight), range: 1.2...2.2, step: 0.1) { String(format: "%.1f", $0) }
                 RowDivider()
                 PlainPickerRow(
-                    title: "弹幕显示区域",
+                    title: L10n.t("弹幕显示区域", "Danmaku Area"),
                     options: DanmakuArea.allCases.map { ($0.label, $0) },
                     selection: settingsBinding(\.danmakuArea)
                 )
             }
 
-            SectionHeader(title: "弹幕颜色")
+            SectionHeader(title: L10n.t("弹幕颜色", "Danmaku Color"))
             SettingsGroup {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 10)], spacing: 10) {
                     ForEach(colors, id: \.1) { item in
@@ -428,11 +428,11 @@ struct DanmakuSettingsView: View {
 
             SectionHeader(title: "高级")
             SettingsGroup {
-                PlainToggleRow(title: "显示会员彩色弹幕", isOn: settingsBinding(\.danmakuShowVip))
+                PlainToggleRow(title: L10n.t("显示会员彩色弹幕", "Show VIP Colors"), isOn: settingsBinding(\.danmakuShowVip))
                 RowDivider()
-                PlainToggleRow(title: "合并相似弹幕", subtitle: "合并一段时间内获取到的相同弹幕", isOn: settingsBinding(\.danmakuMerge))
+                PlainToggleRow(title: L10n.t("合并相似弹幕", "Merge Similar Danmaku"), subtitle: L10n.t("合并一段时间内获取到的相同弹幕", "Merge Duplicate Danmaku"), isOn: settingsBinding(\.danmakuMerge))
                 RowDivider()
-                PlainToggleRow(title: "弹幕加粗", isOn: settingsBinding(\.danmakuBold))
+                PlainToggleRow(title: L10n.t("弹幕加粗", "Bold Danmaku"), isOn: settingsBinding(\.danmakuBold))
             }
         }
     }
@@ -462,23 +462,23 @@ struct ReplySettingsView: View {
             SectionHeader(title: "评论排序")
             SettingsGroup {
                 PlainPickerRow(
-                    title: "默认排序",
+                    title: L10n.t("默认排序", "Default Sort"),
                     options: [("按热度", "hot"), ("按时间", "new")],
                     selection: settingsBinding(\.replyDefaultSort)
                 )
             }
 
-            SectionHeader(title: "展示")
+            SectionHeader(title: L10n.t("展示", "Display"))
             SettingsGroup {
-                PlainStepperRow(title: "长评论折叠行数", subtitle: "超过该行数自动折叠", value: settingsBinding(\.replyFoldLines), range: 3...20)
+                PlainStepperRow(title: L10n.t("长评论折叠行数", "Comment Fold Lines"), subtitle: L10n.t("超过该行数自动折叠", "Fold after lines"), value: settingsBinding(\.replyFoldLines), range: 3...20)
                 RowDivider()
-                PlainToggleRow(title: "显示评论地区", isOn: settingsBinding(\.replyShowLocation))
+                PlainToggleRow(title: L10n.t("显示评论地区", "Show Comment Location"), isOn: settingsBinding(\.replyShowLocation))
                 RowDivider()
-                PlainToggleRow(title: "显示 IP 属地", isOn: settingsBinding(\.replyShowIP))
+                PlainToggleRow(title: L10n.t("显示 IP 属地", "Show IP Location"), isOn: settingsBinding(\.replyShowIP))
                 RowDivider()
-                PlainToggleRow(title: "显示评论图片", isOn: settingsBinding(\.replyShowImages))
+                PlainToggleRow(title: L10n.t("显示评论图片", "Show Comment Images"), isOn: settingsBinding(\.replyShowImages))
                 RowDivider()
-                PlainToggleRow(title: "显示表情", isOn: settingsBinding(\.replyShowEmote))
+                PlainToggleRow(title: L10n.t("显示表情", "Show Emojis"), isOn: settingsBinding(\.replyShowEmote))
             }
             SettingsFooterText(text: "修改后重新进入评论区即可生效。")
         }
@@ -489,23 +489,23 @@ struct ReplySettingsView: View {
 
 struct DynamicSettingsView: View {
     var body: some View {
-        SettingsPageScaffold(title: "动态设置") {
-            SectionHeader(title: "刷新")
+        SettingsPageScaffold(title: L10n.t("动态设置", "Dynamics")) {
+            SectionHeader(title: L10n.t("刷新", "Refresh"))
             SettingsGroup {
-                PlainStepperRow(title: "检查未读动态周期", subtitle: "单位：分钟", value: settingsBinding(\.dynamicCheckInterval), range: 1...60)
+                PlainStepperRow(title: L10n.t("检查未读动态周期", "Check Interval"), subtitle: L10n.t("单位：分钟", "Unit: min"), value: settingsBinding(\.dynamicCheckInterval), range: 1...60)
                 RowDivider()
                 PlainPickerRow(
-                    title: "动态展示",
+                    title: L10n.t("动态展示", "Dynamic Display"),
                     options: [("综合", "all"), ("仅视频", "video"), ("仅图文", "image")],
                     selection: settingsBinding(\.dynFilterTag)
                 )
             }
 
-            SectionHeader(title: "内容过滤")
+            SectionHeader(title: L10n.t("内容过滤", "Content Filter"))
             SettingsGroup {
-                PlainToggleRow(title: "显示动态警告/争议信息", isOn: settingsBinding(\.showDynDispute))
+                PlainToggleRow(title: L10n.t("显示动态警告/争议信息", "Show Warnings"), isOn: settingsBinding(\.showDynDispute))
                 RowDivider()
-                PlainToggleRow(title: "屏蔽带货动态", isOn: settingsBinding(\.antiGoodsDyn))
+                PlainToggleRow(title: L10n.t("屏蔽带货动态", "Block Promotional Dynamics"), isOn: settingsBinding(\.antiGoodsDyn))
                 RowDivider()
                 HStack {
                     Text("动态关键词过滤").font(.body)
@@ -520,11 +520,11 @@ struct DynamicSettingsView: View {
                 .padding(.vertical, 10)
             }
 
-            SectionHeader(title: "互动与操作")
+            SectionHeader(title: L10n.t("互动与操作", "Interactions"))
             SettingsGroup {
-                PlainToggleRow(title: "显示动态互动内容", subtitle: "点赞、热评等", isOn: settingsBinding(\.showDynInteraction))
+                PlainToggleRow(title: L10n.t("显示动态互动内容", "Show Interactions"), subtitle: L10n.t("点赞、热评等", "Likes & Hot Comments"), isOn: settingsBinding(\.showDynInteraction))
                 RowDivider()
-                PlainToggleRow(title: "详情页展示底部操作栏", isOn: settingsBinding(\.showDynActionBar))
+                PlainToggleRow(title: L10n.t("详情页展示底部操作栏", "Show Action Bar"), isOn: settingsBinding(\.showDynActionBar))
             }
         }
     }
@@ -534,16 +534,16 @@ struct DynamicSettingsView: View {
 
 struct SearchSettingsView: View {
     var body: some View {
-        SettingsPageScaffold(title: "搜索设置") {
+        SettingsPageScaffold(title: L10n.t("搜索设置", "Search")) {
             SectionHeader(title: "搜索")
             SettingsGroup {
-                PlainToggleRow(title: "搜索建议", isOn: settingsBinding(\.searchSuggestion))
+                PlainToggleRow(title: L10n.t("搜索建议", "Search Suggestions"), isOn: settingsBinding(\.searchSuggestion))
                 RowDivider()
                 PlainToggleRow(title: "大家都在搜", isOn: settingsBinding(\.enableHotKey))
                 RowDivider()
-                PlainToggleRow(title: "搜索发现", isOn: settingsBinding(\.enableSearchRcmd))
+                PlainToggleRow(title: L10n.t("搜索发现", "Search Discovery"), isOn: settingsBinding(\.enableSearchRcmd))
                 RowDivider()
-                PlainToggleRow(title: "搜索默认词", subtitle: "在首页搜索框展示提示词", isOn: settingsBinding(\.enableSearchWord))
+                PlainToggleRow(title: L10n.t("搜索默认词", "Default Search Word"), subtitle: L10n.t("在首页搜索框展示提示词", "Search Placeholder"), isOn: settingsBinding(\.enableSearchWord))
                 RowDivider()
                 PlainToggleRow(title: "记录搜索历史", isOn: settingsBinding(\.rememberSearchHistory))
                 RowDivider()
@@ -561,11 +561,11 @@ struct SearchSettingsView: View {
                 .buttonStyle(.plain)
             }
 
-            SectionHeader(title: "体验")
+            SectionHeader(title: L10n.t("体验", "Experience"))
             SettingsGroup {
-                PlainToggleRow(title: "使用外部浏览器打开链接", isOn: settingsBinding(\.openInBrowser))
+                PlainToggleRow(title: L10n.t("使用外部浏览器打开链接", "Open in Browser"), isOn: settingsBinding(\.openInBrowser))
                 RowDivider()
-                PlainToggleRow(title: "震动反馈", subtitle: "按钮与切换时提供轻震动", isOn: settingsBinding(\.vibrationFeedback))
+                PlainToggleRow(title: L10n.t("震动反馈", "Haptics"), subtitle: "按钮与切换时提供轻震动", isOn: settingsBinding(\.vibrationFeedback))
             }
         }
     }
@@ -575,13 +575,13 @@ struct SearchSettingsView: View {
 
 struct SponsorBlockView: View {
     var body: some View {
-        SettingsPageScaffold(title: "空降助手") {
-            SectionHeader(title: "开关")
+        SettingsPageScaffold(title: L10n.t("空降助手", "SponsorBlock")) {
+            SectionHeader(title: L10n.t("开关", "Toggles"))
             SettingsGroup {
-                PlainToggleRow(title: "启用空降助手", subtitle: "自动跳过指定片段", isOn: settingsBinding(\.enableSponsorBlock))
+                PlainToggleRow(title: L10n.t("启用空降助手", "Enable SponsorBlock"), subtitle: L10n.t("自动跳过指定片段", "Auto Skip Segments"), isOn: settingsBinding(\.enableSponsorBlock))
             }
 
-            SectionHeader(title: "跳过的片段类型")
+            SectionHeader(title: L10n.t("跳过的片段类型", "Segment Types"))
             SettingsGroup {
                 ForEach(SkipSegment.allCases) { segment in
                     let isOn = SettingsStore.shared.skipSegments.contains(segment.rawValue)
@@ -603,7 +603,7 @@ struct SponsorBlockView: View {
                 }
             }
 
-            SectionHeader(title: "服务器")
+            SectionHeader(title: L10n.t("服务器", "Server"))
             SettingsGroup {
                 HStack {
                     Text("自定义空降服务器").font(.body)
@@ -627,8 +627,8 @@ struct SponsorBlockView: View {
 
 struct VideoSourceSettingsView: View {
     var body: some View {
-        SettingsPageScaffold(title: "画质与视频源") {
-            SectionHeader(title: "视频线路")
+        SettingsPageScaffold(title: L10n.t("画质与视频源", "Quality & Video Source")) {
+            SectionHeader(title: L10n.t("视频线路", "Video Source"))
             SettingsGroup {
                 HStack {
                     Text("视频 CDN").font(.body)
@@ -645,10 +645,10 @@ struct VideoSourceSettingsView: View {
             }
             SettingsFooterText(text: "自定义 CDN 会在解析到多个视频节点时优先尝试该域名。")
 
-            SectionHeader(title: "画质")
+            SectionHeader(title: L10n.t("画质", "Quality"))
             SettingsGroup {
                 PlainPickerRow(
-                    title: "默认画质",
+                    title: L10n.t("默认画质", "Default Quality"),
                     options: [
                         ("8K 超清", 127), ("4K 超清", 120), ("1080P60", 116),
                         ("1080P+", 112), ("1080P", 80), ("720P", 64),
@@ -658,13 +658,13 @@ struct VideoSourceSettingsView: View {
                 )
                 RowDivider()
                 PlainPickerRow(
-                    title: "默认音质",
+                    title: L10n.t("默认音质", "Default Audio"),
                     options: [("最高", "highest"), ("192K", "192"), ("132K", "132"), ("64K", "64")],
                     selection: settingsBinding(\.defaultAudioQuality)
                 )
                 RowDivider()
                 PlainPickerRow(
-                    title: "默认解码格式",
+                    title: L10n.t("默认解码格式", "Default Codec"),
                     options: StreamCodec.allCases.map { ($0.label, $0.rawValue) },
                     selection: settingsBinding(\.defaultCodec)
                 )
@@ -678,17 +678,17 @@ struct VideoSourceSettingsView: View {
 
 struct DownloadSettingsView: View {
     var body: some View {
-        SettingsPageScaffold(title: "下载设置") {
-            SectionHeader(title: "默认下载")
+        SettingsPageScaffold(title: L10n.t("下载设置", "Download Settings")) {
+            SectionHeader(title: L10n.t("默认下载", "Default Download"))
             SettingsGroup {
                 PlainPickerRow(
-                    title: "默认下载画质",
+                    title: L10n.t("默认下载画质", "Default Download Quality"),
                     options: [("720P", "720P"), ("480P", "480P"), ("360P", "360P")],
                     selection: settingsBinding(\.downloadQuality)
                 )
                 RowDivider()
                 PlainPickerRow(
-                    title: "默认下载音质",
+                    title: L10n.t("默认下载音质", "Default Download Audio"),
                     options: [("最高", "highest"), ("192K", "192"), ("132K", "132"), ("64K", "64")],
                     selection: settingsBinding(\.downloadAudioQuality)
                 )
@@ -703,12 +703,12 @@ struct DownloadSettingsView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 11)
                 RowDivider()
-                PlainToggleRow(title: "自动保存下载进度", subtitle: "离线播放时记住上次位置", isOn: settingsBinding(\.autoSaveDownloadedProgress))
+                PlainToggleRow(title: L10n.t("自动保存下载进度", "Auto Save Download Progress"), subtitle: L10n.t("离线播放时记住上次位置", "Remember Offline Progress"), isOn: settingsBinding(\.autoSaveDownloadedProgress))
             }
 
             SettingsLinkRow(
                 title: "打开下载管理",
-                subtitle: "查看任务进度与已完成视频",
+                subtitle: L10n.t("查看任务进度与已完成视频", "View downloads"),
                 symbol: "tray.and.arrow.down.fill",
                 tint: .blue
             ) { DownloadsView() }
@@ -721,17 +721,17 @@ struct DownloadSettingsView: View {
 
 struct PrivacySettingsView: View {
     var body: some View {
-        SettingsPageScaffold(title: "账号与隐私") {
-            SectionHeader(title: "播放与历史")
+        SettingsPageScaffold(title: L10n.t("账号与隐私", "Account & Privacy")) {
+            SectionHeader(title: L10n.t("播放与历史", "Playback & History"))
             SettingsGroup {
-                PlainToggleRow(title: "隐身模式", subtitle: "不记录观看历史，也不同步 B 站历史", isOn: settingsBinding(\.incognito))
+                PlainToggleRow(title: L10n.t("隐身模式", "Incognito"), subtitle: L10n.t("不记录观看历史，也不同步 B 站历史", "Incognito Mode"), isOn: settingsBinding(\.incognito))
                 RowDivider()
                 PlainToggleRow(title: "记录搜索历史", isOn: settingsBinding(\.rememberSearchHistory))
                 RowDivider()
-                PlainToggleRow(title: "消息页禁用「收到的赞」", isOn: settingsBinding(\.hideLikeMessage))
+                PlainToggleRow(title: L10n.t("消息页禁用「收到的赞」", "Hide Likes in Messages"), isOn: settingsBinding(\.hideLikeMessage))
             }
 
-            SectionHeader(title: "账号")
+            SectionHeader(title: L10n.t("账号", "Account"))
             if AccountStore.shared.isSignedIn {
                 SettingsGroup {
                     HStack(spacing: 12) {
@@ -769,14 +769,14 @@ struct PrivacySettingsView: View {
 
 struct NetworkSettingsView: View {
     var body: some View {
-        SettingsPageScaffold(title: "网络与缓存") {
-            SectionHeader(title: "网络")
+        SettingsPageScaffold(title: L10n.t("网络与缓存", "Network & Cache")) {
+            SectionHeader(title: L10n.t("网络", "Network"))
             SettingsGroup {
-                PlainToggleRow(title: "启用 HTTP/2", subtitle: "需要重启 App 生效", isOn: settingsBinding(\.http2Enabled))
+                PlainToggleRow(title: L10n.t("启用 HTTP/2", "Enable HTTP/2"), subtitle: L10n.t("需要重启 App 生效", "Restart required"), isOn: settingsBinding(\.http2Enabled))
                 RowDivider()
-                PlainStepperRow(title: "连接重试次数", subtitle: "为 0 时禁用", value: settingsBinding(\.retryCount), range: 0...10)
+                PlainStepperRow(title: L10n.t("连接重试次数", "Retry Count"), subtitle: L10n.t("为 0 时禁用", "0 to disable"), value: settingsBinding(\.retryCount), range: 0...10)
                 RowDivider()
-                PlainStepperRow(title: "连接重试间隔", subtitle: "单位：秒，实际间隔 = 间隔 × 重试次数", value: settingsBinding(\.retryInterval), range: 0...10)
+                PlainStepperRow(title: L10n.t("连接重试间隔", "Retry Interval"), subtitle: L10n.t("单位：秒，实际间隔 = 间隔 × 重试次数", "Unit: sec, interval × retries"), value: settingsBinding(\.retryInterval), range: 0...10)
                 RowDivider()
                 HStack {
                     Text("代理").font(.body)
@@ -791,9 +791,9 @@ struct NetworkSettingsView: View {
                 .padding(.vertical, 10)
             }
 
-            SectionHeader(title: "缓存")
+            SectionHeader(title: L10n.t("缓存", "Cache"))
             SettingsGroup {
-                PlainStepperRow(title: "最大缓存大小", subtitle: "单位：MB", value: settingsBinding(\.maxCacheSizeMB), range: 128...4096)
+                PlainStepperRow(title: L10n.t("最大缓存大小", "Max Cache Size"), subtitle: L10n.t("单位：MB", "Unit: MB"), value: settingsBinding(\.maxCacheSizeMB), range: 128...4096)
             }
             SettingsFooterText(text: "缓存大小与代理设置会持久化保存；当前版本使用系统 URLSession 默认网络策略。")
         }
@@ -805,13 +805,13 @@ struct NetworkSettingsView: View {
 struct AdvancedSettingsView: View {
     var body: some View {
         SettingsPageScaffold(title: "高级设置") {
-            SectionHeader(title: "图片与内容")
+            SectionHeader(title: L10n.t("图片与内容", "Images & Content"))
             SettingsGroup {
-                PlainToggleRow(title: "长按显示图片菜单", isOn: settingsBinding(\.enableImgMenu))
+                PlainToggleRow(title: L10n.t("长按显示图片菜单", "Long Press Image Menu"), isOn: settingsBinding(\.enableImgMenu))
                 RowDivider()
-                PlainToggleRow(title: "快速收藏", subtitle: "点按收藏至默认收藏夹", isOn: settingsBinding(\.enableQuickFav))
+                PlainToggleRow(title: L10n.t("快速收藏", "Quick Favorite"), subtitle: L10n.t("点按收藏至默认收藏夹", "Quick Favorite"), isOn: settingsBinding(\.enableQuickFav))
                 RowDivider()
-                PlainToggleRow(title: "启用 AI 总结", subtitle: "视频详情页展示 AI 总结入口", isOn: settingsBinding(\.enableAI))
+                PlainToggleRow(title: L10n.t("启用 AI 总结", "Enable AI Summary"), subtitle: "视频详情页展示 AI 总结入口", isOn: settingsBinding(\.enableAI))
             }
 
             SettingsFooterText(text: "快速收藏关闭时，点击收藏会弹出收藏夹选择面板；开启时直接收藏到默认收藏夹。AI 总结开启后会在视频详情页尝试加载 AI 总结。")
@@ -827,8 +827,8 @@ struct StorageSettingsView: View {
     @State private var downloadsCount: Int = 0
 
     var body: some View {
-        SettingsPageScaffold(title: "存储与清理") {
-            SectionHeader(title: "占用")
+        SettingsPageScaffold(title: L10n.t("存储与清理", "Storage & Cleanup")) {
+            SectionHeader(title: L10n.t("占用", "Usage"))
             SettingsGroup {
                 infoRow("下载视频", value: formatBytes(downloadsBytes), symbol: "film")
                 RowDivider()
@@ -839,7 +839,7 @@ struct StorageSettingsView: View {
                 infoRow("搜索历史", value: "\(SettingsStore.shared.searchHistory.count) 条", symbol: "clock.arrow.circlepath")
             }
 
-            SectionHeader(title: "清理")
+            SectionHeader(title: L10n.t("清理", "Cleanup"))
             SettingsGroup {
                 Button {
                     RemoteImageLoader.shared.clearCache()
@@ -928,7 +928,7 @@ struct StorageSettingsView: View {
 
 struct AboutView: View {
     var body: some View {
-        SettingsPageScaffold(title: "关于 BiliPlus") {
+        SettingsPageScaffold(title: L10n.t("关于 BiliPlus", "About BiliPlus")) {
             VStack(spacing: 12) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 22, style: .continuous)
@@ -957,7 +957,7 @@ struct AboutView: View {
             .frame(maxWidth: .infinity)
             .padding(.vertical, 20)
 
-            SectionHeader(title: "项目说明")
+            SectionHeader(title: L10n.t("项目说明", "About"))
             SettingsGroup {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("BiliPlus 是学习用途的独立实现，界面与功能设计参考 PiliPlus（GPL-3.0）与 Apple Human Interface Guidelines。")
@@ -969,7 +969,7 @@ struct AboutView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            SectionHeader(title: "致谢")
+            SectionHeader(title: L10n.t("致谢", "Credits"))
             SettingsGroup {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("PiliPlus / PiliPala 社区")
