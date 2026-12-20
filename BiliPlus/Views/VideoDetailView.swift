@@ -174,6 +174,12 @@ struct VideoDetailView: View {
                 )
             }
         }
+        .onDisappear {
+            // 返回时若仍是当前视频：收起为 Mini 播放器，AVPlayer 由 PlayerStore 持有，音频继续
+            if PlayerStore.shared.current?.id == video.id {
+                PlayerStore.shared.mini()
+            }
+        }
         .sensoryFeedback(.success, trigger: liked) { _, newValue in
             newValue && SettingsStore.shared.vibrationFeedback
         }

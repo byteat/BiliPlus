@@ -9,8 +9,10 @@ struct PlayerView: View {
     var pgcEpisode: BangumiEpisode? = nil
     var seasonID: Int? = nil
 
-    @State private var player = AVPlayer()
+    private var player: AVPlayer { PlayerStore.shared.player }
     @State private var timeObserver: Any?
+    @State private var danmakuObserver: Any?
+    @State private var danmakuTime: Double = 0
     @State private var lastProgressSave: Date = .distantPast
     @State private var selectedQuality = SettingsStore.shared.defaultQuality
     @State private var qualities: [PlayQuality] = [
@@ -32,6 +34,7 @@ struct PlayerView: View {
     @State private var reportDetail = ""
     @State private var subtitleLines: [SubtitleLine] = []
     @State private var streamRetryCount = 0
+    @State private var preferMuxed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var currentCID: Int {
@@ -57,7 +60,7 @@ struct PlayerView: View {
 
             // 3. 弹幕层与字幕层（叠加在系统播放器之上，不拦截触摸）
             if !streamError {
-                DanmakuOverlay(items: danmakuItems)
+                DanmakuOverlay(items: danmakuItems, time: danmakuTime)
                     .allowsHitTesting(false)
                 if SettingsStore.shared.subtitleEnabled, !subtitleLines.isEmpty {
                     VStack {
@@ -176,9 +179,27 @@ struct PlayerView: View {
             }
         }
         .preferredColorScheme(SettingsStore.shared.darkPlayer ? .dark : nil)
-        .onAppear { setupPlayer() }
+        .onAppear {
+            setupPlayer()
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-danmaku-off") {
+                PlayerStore.shared.showDanmaku = false
+            }
+        }
         .task(id: streamTaskKey) {
             await loadStream(cid: currentCID)
+            // 仅用于截图验证的启动参数：播放若干秒后暂停，便于证明弹幕随 AVPlayer 暂停而停止
+            if let delay = pauseAfterSeconds {
+                var waited = 0
+                while !Task.isCancelled, player.timeControlStatus != .playing, waited < 120 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    waited += 1
+                }
+                try? await Task.sleep(for: .seconds(delay))
+                if !Task.isCancelled {
+                    PlayerStore.shared.isPlaying = false
+                    PlayerStore.shared.syncRate()
+                }
+            }
         }
         .task(id: currentCID) {
             let cid = currentCID
@@ -196,6 +217,9 @@ struct PlayerView: View {
         }
         .task(id: currentCID) {
             lastSkipKey = ""
+            preferMuxed = false
+            // 切 P 立即清空旧弹幕，避免旧 cid 的弹幕在新时间轴上闪现
+            danmakuItems = []
             let items = await BiliService.shared.danmaku(
                 cid: currentCID,
                 aid: video.aid,
@@ -233,17 +257,24 @@ struct PlayerView: View {
         }
         .onReceive(player.publisher(for: \.currentItem?.status)) { status in
             guard status == .failed, let error = player.currentItem?.error else { return }
-            // CDN 401/403 或解码失败时自动切换线路重试
-            if streamRetryCount < 2 {
-                streamRetryCount += 1
-                showNotice("播放线路异常，正在重试（\\(streamRetryCount)/2）")
+            // CDN 断连或 DASH 合流失败时先切到 html5 合流 MP4 备用线路，再重试
+            if !preferMuxed {
+                preferMuxed = true
+                showNotice("播放线路异常，正在切换备用线路…")
                 Task {
-                    try? await Task.sleep(for: .milliseconds(400))
+                    try? await Task.sleep(for: .milliseconds(300))
+                    await loadStream(cid: currentCID)
+                }
+            } else if streamRetryCount < 1 {
+                streamRetryCount += 1
+                showNotice("播放线路异常，正在重试（\(streamRetryCount)/1）")
+                Task {
+                    try? await Task.sleep(for: .milliseconds(500))
                     await loadStream(cid: currentCID)
                 }
             } else {
                 streamError = true
-                showNotice("播放失败：\\(error.localizedDescription)")
+                showNotice("播放失败：\(error.localizedDescription)")
             }
         }
     }
@@ -252,7 +283,7 @@ struct PlayerView: View {
 
     private var topTools: some View {
         VStack {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 // 画质
                 Menu {
                     ForEach(qualities) { option in
@@ -271,13 +302,30 @@ struct PlayerView: View {
                     Text(currentQualityLabel)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 10)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 8)
                         .frame(height: 30)
+                        .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
 
                 Spacer()
+
+                // 长按倍速：按住时切到 longPressSpeed，松手恢复默认速度
+                Text(speedLabel(SettingsStore.shared.longPressSpeed))
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .frame(height: 30)
+                    .background(Color.black.opacity(0.45), in: Capsule())
+                    .appGlass(.capsule, onMedia: true)
+                    .hitArea44()
+                    .onLongPressGesture(minimumDuration: 0.25, maximumDistance: 30, pressing: { pressing in
+                        PlayerStore.shared.applyLongPressSpeed(pressing)
+                    }, perform: {})
+                    .accessibilityLabel("长按 \(speedLabel(SettingsStore.shared.longPressSpeed)) 倍速播放")
 
                 // 发弹幕
                 Button { showDanmakuComposer = true } label: {
@@ -285,6 +333,7 @@ struct PlayerView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
+                        .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
@@ -297,6 +346,7 @@ struct PlayerView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white.opacity(PlayerStore.shared.showDanmaku ? 1 : 0.85))
                         .frame(width: 30, height: 30)
+                        .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
@@ -311,6 +361,7 @@ struct PlayerView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
+                        .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
@@ -333,12 +384,21 @@ struct PlayerView: View {
                             showNotice(result.message)
                         }
                     }
+                    Picker("播放速度", selection: Binding(
+                        get: { PlayerStore.shared.speed },
+                        set: { PlayerStore.shared.setSpeed($0) }
+                    )) {
+                        ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { value in
+                            Text(speedLabel(value)).tag(value)
+                        }
+                    }
                     Button("举报", role: .destructive) { showReport = true }
                 } label: {
                     Image(systemName: "ellipsis")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
+                        .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
@@ -349,6 +409,19 @@ struct PlayerView: View {
             Spacer()
         }
         .allowsHitTesting(true)
+    }
+
+    private func speedLabel(_ value: Double) -> String {
+        let text = value == value.rounded() ? String(format: "%.1f", value) : String(format: "%g", value)
+        return text + "x"
+    }
+
+    private var pauseAfterSeconds: Double? {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "--screenshot-pause-after"), args.indices.contains(index + 1) else {
+            return nil
+        }
+        return Double(args[index + 1])
     }
 
     private func handlePlaybackEnded() {
@@ -380,6 +453,8 @@ struct PlayerView: View {
 
         if let local = DownloadManager.shared.localURL(for: video) {
             item = makeAssetItem(url: local)
+        } else if preferMuxed, let muxed = await BiliService.shared.muxedPlayURL(for: video, cid: cid) {
+            item = makeAssetItem(url: muxed)
         } else if let stream = await resolveStream(cid: cid) {
             if !stream.qualities.isEmpty { qualities = stream.qualities }
             if stream.duration > 0 { PlayerStore.shared.duration = stream.duration }
@@ -543,6 +618,16 @@ struct PlayerView: View {
             }
         }
 
+        // 弹幕时钟：30Hz 周期回调，直接取 AVPlayer 时间；暂停时 timebase 停止，弹幕随之静止
+        let danmakuInterval = CMTime(value: 1, timescale: 30)
+        danmakuObserver = player.addPeriodicTimeObserver(forInterval: danmakuInterval, queue: .main) { time in
+            let seconds = time.seconds
+            guard seconds.isFinite, seconds >= 0 else { return }
+            Task { @MainActor in
+                danmakuTime = seconds
+            }
+        }
+
         // 画中画由系统播放器 AVPlayerViewController 自动管理
     }
 
@@ -551,81 +636,13 @@ struct PlayerView: View {
             player.removeTimeObserver(token)
         }
         timeObserver = nil
-    }
-}
-
-// MARK: - 自定义进度条（替代系统 Slider，避免在深色玻璃上出现超大滑块）
-
-struct PlayerScrubber: View {
-    let position: Double
-    let duration: Double
-    let accent: Color
-    let onSeek: (Double) -> Void
-
-    var body: some View {
-        GeometryReader { geo in
-            let width = max(geo.size.width, 1)
-            let ratio = duration > 0 ? min(max(position / duration, 0), 1) : 0
-            ZStack(alignment: .leading) {
-                Capsule()
-                    .fill(.white.opacity(0.28))
-                    .frame(height: 4)
-                Capsule()
-                    .fill(accent)
-                    .frame(width: max(4, width * ratio), height: 4)
-                Circle()
-                    .fill(.white)
-                    .frame(width: 12, height: 12)
-                    .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-                    .offset(x: max(0, min(width - 12, width * ratio - 6)))
-            }
-            .frame(height: 24)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let next = min(max(value.location.x / width, 0), 1)
-                        onSeek(next * duration)
-                    }
-            )
+        if let token = danmakuObserver {
+            player.removeTimeObserver(token)
         }
-        .frame(height: 24)
+        danmakuObserver = nil
     }
 }
 
 extension Notification.Name {
     static let biliPlusNextEpisode = Notification.Name("biliPlusNextEpisode")
-}
-
-// MARK: - AVPlayerLayer 底层封装
-
-private struct PlayerLayerHost: UIViewRepresentable {
-    let layer: AVPlayerLayer
-
-    func makeUIView(context: Context) -> PlayerHostView {
-        let host = PlayerHostView()
-        host.attach(layer)
-        return host
-    }
-
-    func updateUIView(_ uiView: PlayerHostView, context: Context) {
-        uiView.attach(layer)
-    }
-}
-
-private final class PlayerHostView: UIView {
-    private var attached: AVPlayerLayer?
-
-    func attach(_ layer: AVPlayerLayer) {
-        guard attached !== layer else { return }
-        attached?.removeFromSuperlayer()
-        attached = layer
-        layer.frame = bounds
-        self.layer.addSublayer(layer)
-    }
-
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        attached?.frame = bounds
-    }
 }

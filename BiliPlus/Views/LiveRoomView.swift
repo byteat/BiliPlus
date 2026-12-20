@@ -110,8 +110,6 @@ struct LiveRoomView: View {
             LivePlayerLayerHost(layer: playerLayer)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            DanmakuOverlay()
-
             if isLoadingStream {
                 VStack(spacing: 8) {
                     ProgressView().tint(.white)

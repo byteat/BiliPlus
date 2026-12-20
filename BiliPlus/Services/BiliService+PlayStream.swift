@@ -116,6 +116,7 @@ private struct WbiPlayURLData: Decodable {
         struct Audio: Decodable {
             let id: Int?
             let baseUrl: String?
+            let backupUrl: [String]?
             let bandwidth: Int?
             let codecs: String?
 
@@ -123,6 +124,7 @@ private struct WbiPlayURLData: Decodable {
                 case id, bandwidth, codecs
                 case baseUrl
                 case baseUrlSnake = "base_url"
+                case backupUrl = "backup_url"
             }
 
             init(from decoder: Decoder) throws {
@@ -130,6 +132,7 @@ private struct WbiPlayURLData: Decodable {
                 id = try? c.decodeIfPresent(Int.self, forKey: .id)
                 baseUrl = (try? c.decodeIfPresent(String.self, forKey: .baseUrl))
                     ?? (try? c.decodeIfPresent(String.self, forKey: .baseUrlSnake))
+                backupUrl = try? c.decodeIfPresent([String].self, forKey: .backupUrl)
                 bandwidth = try? c.decodeIfPresent(Int.self, forKey: .bandwidth)
                 codecs = try? c.decodeIfPresent(String.self, forKey: .codecs)
             }
@@ -237,10 +240,23 @@ extension BiliService {
         return nil
     }
 
+    /// 从 baseUrl 与 backupUrl 中挑选更可靠的播放地址：
+    /// 优先常规 CDN 域名/端口；带 4483 端口的 P2P 边缘节点（mountaintoys.cn）在本机代理网络下会被直接断开，
+    /// 仅在没有任何常规候选时才退回使用。
+    private static func preferredPlaybackURL(base: String?, backups: [String]?) -> URL? {
+        let candidates = ([base] + (backups ?? [])).compactMap { $0 }.compactMap { resolvedHTTPSURL($0) }
+        if let regular = candidates.first(where: { url in
+            let host = url.host ?? ""
+            return url.port != 4483 && !host.contains("mountaintoys.cn")
+        }) {
+            return regular
+        }
+        return candidates.first
+    }
+
     private func makeStream(from data: WbiPlayURLData) -> PlayStream? {
         let videos: [DashVideoTrack] = (data.dash?.video ?? []).compactMap { item in
-            guard let raw = item.baseUrl ?? item.backupUrl?.first,
-                  let url = Self.resolvedHTTPSURL(raw) else { return nil }
+            guard let url = Self.preferredPlaybackURL(base: item.baseUrl, backups: item.backupUrl) else { return nil }
             return DashVideoTrack(
                 qn: item.id ?? 0,
                 url: url,
@@ -253,7 +269,7 @@ extension BiliService {
             )
         }
         let audios: [DashAudioTrack] = (data.dash?.audio ?? []).compactMap { item in
-            guard let raw = item.baseUrl, let url = Self.resolvedHTTPSURL(raw) else { return nil }
+            guard let url = Self.preferredPlaybackURL(base: item.baseUrl, backups: item.backupUrl) else { return nil }
             return DashAudioTrack(
                 id: item.id ?? 0,
                 url: url,
