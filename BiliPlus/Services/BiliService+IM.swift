@@ -333,16 +333,23 @@ extension BiliService {
         }
     }
 
-    private static func imText(from raw: String?) -> String {
-        guard let raw, !raw.isEmpty else { return "" }
+    private static func imText(from raw: String?, depth: Int = 0) -> String {
+        guard let raw, !raw.isEmpty, depth < 4 else { return "" }
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let data = trimmed.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) else {
             return trimmed
         }
-        if let string = object as? String { return string }
+        // 二次编码的 JSON 字符串（如 {"content":"[{\"text\":\"…\"}]"} 或 "\"[{…}]\""）继续向内解析
+        if let string = object as? String {
+            let nested = imText(from: string, depth: depth + 1)
+            return nested.isEmpty ? string : nested
+        }
         if let dict = object as? [String: Any] {
-            if let content = dict["content"] as? String, !content.isEmpty { return content }
+            if let content = dict["content"] as? String, !content.isEmpty {
+                let nested = imText(from: content, depth: depth + 1)
+                return nested.isEmpty ? content : nested
+            }
             if let segments = dict["content"] as? [[String: Any]] {
                 let parts = segments.compactMap { $0["text"] as? String ?? $0["content"] as? String }.filter { !$0.isEmpty }
                 if !parts.isEmpty { return parts.joined(separator: "\n") }
@@ -361,12 +368,33 @@ extension BiliService {
             }
             return ""
         }
+        // 系统提示：content 直接是分段数组，如 [{"text":"对方关注或回复你之前，你只能发送1条文字消息","color_day":"…"}]
         if let segments = object as? [[String: Any]] {
             let parts = segments.compactMap { $0["text"] as? String ?? $0["content"] as? String }.filter { !$0.isEmpty }
             if !parts.isEmpty { return parts.joined(separator: "\n") }
             return ""
         }
         return trimmed
+    }
+
+    /// 诊断（`--probe-imtext`）：不依赖登录，验证私信正文解析对系统提示数组、二次编码等形态的输出
+    static func probeIMText() -> String {
+        let samples: [(String, String)] = [
+            ("array-system-tip", "[{\"text\":\"对方关注或回复你之前，你只能发送1条文字消息\",\"color_day\":\"#9499A0\",\"color_nig\":\"#9499A0\"}]"),
+            ("array-multi-segment", "[{\"text\":\"第一段\"},{\"text\":\"第二段\"}]"),
+            ("wrapped-content-array", "{\"content\":[{\"text\":\"第一段\"},{\"text\":\"第二段\"}]}"),
+            ("double-encoded", "{\"content\":\"[{\\\"text\\\":\\\"对方关注或回复你之前，你只能发送1条文字消息\\\"}]\"}"),
+            ("plain-content", "{\"content\":\"你好\"}"),
+            ("plain-text", "hello"),
+            ("title-text", "{\"title\":\"通知\",\"text\":\"正文\"}"),
+            ("unknown-object", "{\"foo\":\"bar\"}")
+        ]
+        var lines: [String] = []
+        for (name, raw) in samples {
+            let text = imDisplayText(from: raw, msgType: 18)
+            lines.append("[\(name)] \(text.replacingOccurrences(of: "\n", with: "\\n"))")
+        }
+        return lines.joined(separator: "\n")
     }
 }
 

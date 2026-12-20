@@ -36,6 +36,11 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
                 try? line.write(to: dir.appendingPathComponent("probe-keychain.txt"), atomically: true, encoding: .utf8)
             }
         }
+        if args.contains("--probe-imtext") {
+            if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                try? BiliService.probeIMText().write(to: dir.appendingPathComponent("probe-imtext.txt"), atomically: true, encoding: .utf8)
+            }
+        }
         return true
     }
 }

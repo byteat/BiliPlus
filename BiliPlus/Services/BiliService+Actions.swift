@@ -375,13 +375,14 @@ extension BiliService {
     func thumbDynamic(dynamicID: String, like: Bool) async -> ActionResult {
         guard !dynamicID.isEmpty else { return .failure("缺少动态 ID") }
         guard let credential = CredentialStore.current else { return .failure("请先登录") }
-        // 与参考实现一致：csrf 放 URL query，表单体只带 dyn_id_str/up/spmid，Referer/Origin 为 t.bilibili.com
-        // （此前 Referer 固定 www.bilibili.com 且 csrf 只在表单体，服务端返回「参数错误」）
-        let up = like ? "1" : "2"
+        // 与参考实现一致：Dio 对 Map 默认发 application/json，csrf 只在 URL query，
+        // JSON 体只有 dyn_id_str（字符串）、up（数字 1/2）、spmid；Referer/Origin 为 t.bilibili.com。
+        // 此前发的是 application/x-www-form-urlencoded 且 body 重复带 csrf，服务端返回 4100001 参数错误。
+        let up = like ? 1 : 2
         do {
-            let response = try await APIClient.shared.postForm(
+            let response = try await APIClient.shared.postJSON(
                 "/x/dynamic/feed/dyn/thumb",
-                form: [
+                body: [
                     "dyn_id_str": dynamicID,
                     "up": up,
                     "spmid": "333.1365.0.0",

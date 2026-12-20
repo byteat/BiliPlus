@@ -427,7 +427,9 @@ final class APIClient {
         _ path: String,
         body: [String: Any],
         query: [String: String] = [:],
-        host: String = "https://api.bilibili.com"
+        host: String = "https://api.bilibili.com",
+        referer: String? = nil,
+        origin: String? = nil
     ) async throws -> ActionResponse {
         guard let credential = CredentialStore.current else {
             throw APIError.badStatus(401)
@@ -447,8 +449,8 @@ final class APIClient {
         request.httpMethod = "POST"
         request.timeoutInterval = 20
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-        request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
-        request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Origin")
+        request.setValue(referer ?? "https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+        request.setValue(origin ?? "https://www.bilibili.com", forHTTPHeaderField: "Origin")
         request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
         request.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
         request.setValue(cookie, forHTTPHeaderField: "Cookie")
