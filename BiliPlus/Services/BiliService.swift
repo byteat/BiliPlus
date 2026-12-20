@@ -71,11 +71,13 @@ final class BiliService {
         kind: SearchKind,
         order: String = "totalrank",
         duration: String = "0",
-        page: Int = 1
+        page: Int = 1,
+        tids: Int = 0
     ) async -> [Video] {
         guard !keyword.isEmpty else { return [] }
         let searchType: String
         switch kind {
+        case .all: searchType = "video"
         case .video: searchType = "video"
         case .bangumi: searchType = "media_bangumi"
         case .movie: searchType = "media_ft"
@@ -83,32 +85,33 @@ final class BiliService {
         case .live: searchType = "live"
         case .article: searchType = "article"
         }
+        var query: [String: String] = [
+            "search_type": searchType,
+            "keyword": keyword,
+            "page": "\(max(1, page))",
+            "page_size": "20",
+            "order": order,
+            "duration": duration,
+            "platform": "pc",
+            "web_location": "1430654",
+        ]
+        if kind == .video, tids > 0 {
+            query["tids"] = "\(tids)"
+        }
         do {
             let envelope = try await APIClient.shared.envelope(
                 "/x/web-interface/wbi/search/type",
-                query: [
-                    "search_type": searchType,
-                    "keyword": keyword,
-                    "page": "\(max(1, page))",
-                    "page_size": "20",
-                    "order": order,
-                    "duration": duration,
-                    "platform": "pc",
-                    "web_location": "1430654",
-                ],
+                query: query,
                 signed: true,
+                bootstrapDevice: false,
                 as: SearchResultEnvelope.self
             )
-            if envelope.code == 0, let results = envelope.data?.result, !results.isEmpty {
-                return results.map { $0.asVideo }
-            }
+            guard envelope.code == 0, let results = envelope.data?.result else { return [] }
+            return results.map { $0.asVideo }
         } catch {
-            // fall through to fallback
+            // 真实接口失败返回空数组，由界面展示空态/错误态，不再回退演示数据
+            return []
         }
-        if kind == .video || kind == .bangumi || kind == .movie {
-            return DemoData.videos.filter { $0.title.localizedCaseInsensitiveContains(keyword) }
-        }
-        return []
     }
 
     /// 视频真实标签（/x/tag/archive/tags），失败返回空数组，不使用任何演示标签。

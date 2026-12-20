@@ -42,7 +42,7 @@ private enum SearchDuration: String, CaseIterable, Identifiable {
 
 struct SearchView: View {
     @State private var keyword = ""
-    @State private var kind: SearchKind = .video
+    @State private var kind: SearchKind = .all
     @State private var results: [Video] = []
     @State private var hasSearched = false
     @State private var editingHistory = false
@@ -57,7 +57,34 @@ struct SearchView: View {
     @State private var articles: [SearchArticle] = []
     @State private var safariURL: SafariURL?
     @State private var defaultKeyword = ""
+    @State private var tids: Int = 0
+    @State private var page: Int = 1
+    @State private var hasMore: Bool = false
+    @State private var isLoadingMore: Bool = false
+    @State private var showFilterSheet: Bool = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init() {
+        let args = ProcessInfo.processInfo.arguments
+        if let index = args.firstIndex(of: "--screenshot-search-query"), args.indices.contains(index + 1) {
+            let value = args[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty {
+                _keyword = State(initialValue: value)
+                _hasSearched = State(initialValue: true)
+            }
+        }
+        if let index = args.firstIndex(of: "--screenshot-search-kind"), args.indices.contains(index + 1),
+           let value = SearchKind(rawValue: args[index + 1]) {
+            _kind = State(initialValue: value)
+        }
+        if args.contains("--screenshot-search-filter") {
+            _showFilterSheet = State(initialValue: true)
+        }
+    }
+
+    private var effectiveOrder: String { kind == .video ? sort.rawValue : "totalrank" }
+    private var effectiveDuration: String { kind == .video ? durationFilter.rawValue : "0" }
+    private var effectiveTids: Int { kind == .video ? tids : 0 }
 
     private var history: [String] {
         SettingsStore.shared.searchHistory
@@ -131,6 +158,9 @@ struct SearchView: View {
             }
         }
         .task {
+            if hasSearched && results.isEmpty && !isSearching {
+                performSearch(remember: false)
+            }
             if trending.isEmpty {
                 trending = await BiliService.shared.trendingKeywords()
             }
@@ -143,9 +173,14 @@ struct SearchView: View {
         .navigationTitle("搜索")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                filterMenu
+            if kind == .video {
+                ToolbarItem(placement: .topBarTrailing) {
+                    filterButton
+                }
             }
+        }
+        .sheet(isPresented: $showFilterSheet) {
+            filterSheet
         }
         .sheet(item: $safariURL) { item in
             SafariView(url: item.url)
@@ -201,18 +236,9 @@ struct SearchView: View {
         return "搜索视频、UP 主"
     }
 
-    private var filterMenu: some View {
-        Menu {
-            Picker("排序", selection: $sort) {
-                ForEach(SearchSort.allCases) { option in
-                    Text(option.label).tag(option)
-                }
-            }
-            Picker("时长", selection: $durationFilter) {
-                ForEach(SearchDuration.allCases) { option in
-                    Text(option.label).tag(option)
-                }
-            }
+    private var filterButton: some View {
+        Button {
+            showFilterSheet = true
         } label: {
             Image(systemName: "line.3.horizontal.decrease.circle")
                 .font(.system(size: 18, weight: .semibold))
@@ -220,7 +246,90 @@ struct SearchView: View {
                 .appGlass(.circle)
                 .hitArea44()
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("筛选")
+    }
+
+    private func filterPill(_ title: String, selected: Bool) -> some View {
+        Text(title)
+            .font(.subheadline.weight(selected ? .semibold : .regular))
+            .foregroundStyle(selected ? .white : .primary)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 40)
+            .background(
+                selected ? AnyShapeStyle(SettingsStore.shared.accent.fillColor) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)),
+                in: Capsule()
+            )
+            .contentShape(Capsule())
+    }
+
+    private var filterSheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    SectionHeader(title: "排序")
+                    SettingsGroup {
+                        ForEach(Array(SearchSort.allCases.enumerated()), id: \.element) { index, option in
+                            Button {
+                                sort = option
+                            } label: {
+                                HStack {
+                                    Text(option.label).font(.body).foregroundStyle(.primary)
+                                    Spacer()
+                                    if sort == option {
+                                        Image(systemName: "checkmark").foregroundStyle(SettingsStore.shared.accent.color)
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            if index < SearchSort.allCases.count - 1 { RowDivider() }
+                        }
+                    }
+                    SectionHeader(title: "时长")
+                    SettingsGroup {
+                        ForEach(Array(SearchDuration.allCases.enumerated()), id: \.element) { index, option in
+                            Button {
+                                durationFilter = option
+                            } label: {
+                                HStack {
+                                    Text(option.label).font(.body).foregroundStyle(.primary)
+                                    Spacer()
+                                    if durationFilter == option {
+                                        Image(systemName: "checkmark").foregroundStyle(SettingsStore.shared.accent.color)
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            if index < SearchDuration.allCases.count - 1 { RowDivider() }
+                        }
+                    }
+                    SectionHeader(title: "分区")
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 92), spacing: 8)], spacing: 8) {
+                        Button { tids = 0 } label: { filterPill("全部分区", selected: tids == 0) }.buttonStyle(.plain)
+                        ForEach(CategoryCatalog.all) { category in
+                            Button { tids = category.id } label: { filterPill(category.name, selected: tids == category.id) }.buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(14)
+            }
+            .background(WallpaperBackground())
+            .navigationTitle("筛选")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showFilterSheet = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
     }
 
     // MARK: - 历史与结果
@@ -365,6 +474,7 @@ struct SearchView: View {
 
     private var resultCount: Int {
         switch kind {
+        case .all: return results.count + pgcResults.count + users.count + liveResults.count + articles.count
         case .video: return results.count
         case .bangumi, .movie: return pgcResults.count
         case .user: return users.count
@@ -396,6 +506,8 @@ struct SearchView: View {
                 .padding(.top, 40)
             } else {
                 switch kind {
+                case .all:
+                    allSection
                 case .video:
                     LazyVGrid(columns: gridColumns, spacing: 16) {
                         ForEach(results) { video in
@@ -446,9 +558,111 @@ struct SearchView: View {
                         }
                     }
                 }
+
+                if kind != .all && hasMore {
+                    Button {
+                        loadMore()
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isLoadingMore { ProgressView().controlSize(.small) }
+                            Text(isLoadingMore ? "加载中…" : "加载更多")
+                                .font(.footnote.weight(.medium))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .disabled(isLoadingMore)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private var allSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            if !results.isEmpty {
+                allSectionHeader("视频", target: .video)
+                LazyVGrid(columns: gridColumns, spacing: 16) {
+                    ForEach(Array(results.prefix(4))) { video in
+                        VideoCard(video: video)
+                    }
+                }
+            }
+            if !pgcResults.isEmpty {
+                allSectionHeader("番剧 / 影视", target: .bangumi)
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 14) {
+                    ForEach(Array(pgcResults.prefix(3))) { item in
+                        NavigationLink(value: Route.bangumi(item)) {
+                            pgcCard(item)
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                    }
+                }
+            }
+            if !users.isEmpty {
+                allSectionHeader("用户", target: .user)
+                GlassCard(cornerRadius: 16) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(users.prefix(3).enumerated()), id: \.element.id) { index, user in
+                            NavigationLink(value: Route.user(Uploader(id: user.id, name: user.name, face: user.face))) {
+                                userRow(user)
+                            }
+                            .buttonStyle(PressableButtonStyle())
+                            if index < min(users.count, 3) - 1 {
+                                Divider().padding(.leading, 68)
+                            }
+                        }
+                    }
+                }
+            }
+            if !liveResults.isEmpty {
+                allSectionHeader("直播", target: .live)
+                VStack(spacing: 10) {
+                    ForEach(Array(liveResults.prefix(3))) { room in
+                        NavigationLink(value: Route.live(room)) {
+                            liveRow(room)
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                    }
+                }
+            }
+            if !articles.isEmpty {
+                allSectionHeader("专栏", target: .article)
+                GlassCard(cornerRadius: 16) {
+                    VStack(spacing: 0) {
+                        ForEach(Array(articles.prefix(3).enumerated()), id: \.element.id) { index, article in
+                            articleRow(article)
+                            if index < min(articles.count, 3) - 1 {
+                                Divider().padding(.leading, 14)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func allSectionHeader(_ title: String, target: SearchKind) -> some View {
+        HStack {
+            SectionHeader(title: title)
+            Spacer()
+            Button {
+                kind = target
+            } label: {
+                HStack(spacing: 2) {
+                    Text("查看更多")
+                    Image(systemName: "chevron.right").font(.caption2)
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(SettingsStore.shared.accent.color)
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        }
     }
 
     private func pgcCard(_ item: BangumiItem) -> some View {
@@ -588,9 +802,13 @@ struct SearchView: View {
         if remember { SettingsStore.shared.addSearch(trimmed) }
         hasSearched = true
         isSearching = true
-        let order = sort.rawValue
-        let duration = durationFilter.rawValue
+        page = 1
+        hasMore = false
+        isLoadingMore = false
         let currentKind = kind
+        let order = effectiveOrder
+        let duration = effectiveDuration
+        let tidsValue = effectiveTids
         results = []
         users = []
         pgcResults = []
@@ -598,22 +816,101 @@ struct SearchView: View {
         articles = []
         Task {
             switch currentKind {
+            case .all:
+                async let videosTask = BiliService.shared.search(keyword: trimmed, kind: .video, order: "totalrank", duration: "0", page: 1, tids: 0)
+                async let pgcTask = BiliService.shared.searchPGC(keyword: trimmed, isMovie: false)
+                async let usersTask = BiliService.shared.searchUsers(keyword: trimmed)
+                async let liveTask = BiliService.shared.searchLive(keyword: trimmed)
+                async let articlesTask = BiliService.shared.searchArticles(keyword: trimmed)
+                let (videos, pgc, userList, lives, articlesList) = await (videosTask, pgcTask, usersTask, liveTask, articlesTask)
+                guard kind == currentKind else { return }
+                results = videos
+                pgcResults = pgc
+                users = userList
+                liveResults = lives
+                articles = articlesList
             case .video:
-                results = await BiliService.shared.search(
-                    keyword: trimmed, kind: .video, order: order, duration: duration
-                )
+                let list = await BiliService.shared.search(keyword: trimmed, kind: .video, order: order, duration: duration, page: 1, tids: tidsValue)
+                guard kind == currentKind else { return }
+                results = list
+                hasMore = list.count >= 20
             case .bangumi, .movie:
-                pgcResults = await BiliService.shared.searchPGC(
-                    keyword: trimmed, isMovie: currentKind == .movie
-                )
+                let list = await BiliService.shared.searchPGC(keyword: trimmed, isMovie: currentKind == .movie, page: 1)
+                guard kind == currentKind else { return }
+                pgcResults = list
+                hasMore = list.count >= 20
             case .user:
-                users = await BiliService.shared.searchUsers(keyword: trimmed, order: order)
+                let list = await BiliService.shared.searchUsers(keyword: trimmed, page: 1)
+                guard kind == currentKind else { return }
+                users = list
+                hasMore = list.count >= 20
             case .live:
-                liveResults = await BiliService.shared.searchLive(keyword: trimmed)
+                let list = await BiliService.shared.searchLive(keyword: trimmed, page: 1)
+                guard kind == currentKind else { return }
+                liveResults = list
+                hasMore = list.count >= 20
             case .article:
-                articles = await BiliService.shared.searchArticles(keyword: trimmed)
+                let list = await BiliService.shared.searchArticles(keyword: trimmed, page: 1)
+                guard kind == currentKind else { return }
+                articles = list
+                hasMore = list.count >= 20
             }
             isSearching = false
         }
+    }
+
+    /// 当前类型加载下一页并追加（各类型独立分页；切换类型后重新从第 1 页加载）。
+    private func loadMore() {
+        guard hasSearched, hasMore, !isLoadingMore, !isSearching, kind != .all else { return }
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let currentKind = kind
+        let nextPage = page + 1
+        let order = effectiveOrder
+        let duration = effectiveDuration
+        let tidsValue = effectiveTids
+        isLoadingMore = true
+        Task {
+            defer { if kind == currentKind { isLoadingMore = false } }
+            switch currentKind {
+            case .video:
+                let more = await BiliService.shared.search(keyword: trimmed, kind: .video, order: order, duration: duration, page: nextPage, tids: tidsValue)
+                guard kind == currentKind else { return }
+                appendUniqueVideos(more)
+                hasMore = more.count >= 20
+            case .bangumi, .movie:
+                let more = await BiliService.shared.searchPGC(keyword: trimmed, isMovie: currentKind == .movie, page: nextPage)
+                guard kind == currentKind else { return }
+                let existing = Set(pgcResults.map(\.id))
+                pgcResults.append(contentsOf: more.filter { !existing.contains($0.id) })
+                hasMore = more.count >= 20
+            case .user:
+                let more = await BiliService.shared.searchUsers(keyword: trimmed, page: nextPage)
+                guard kind == currentKind else { return }
+                let existing = Set(users.map(\.id))
+                users.append(contentsOf: more.filter { !existing.contains($0.id) })
+                hasMore = more.count >= 20
+            case .live:
+                let more = await BiliService.shared.searchLive(keyword: trimmed, page: nextPage)
+                guard kind == currentKind else { return }
+                let existing = Set(liveResults.map(\.id))
+                liveResults.append(contentsOf: more.filter { !existing.contains($0.id) })
+                hasMore = more.count >= 20
+            case .article:
+                let more = await BiliService.shared.searchArticles(keyword: trimmed, page: nextPage)
+                guard kind == currentKind else { return }
+                let existing = Set(articles.map(\.id))
+                articles.append(contentsOf: more.filter { !existing.contains($0.id) })
+                hasMore = more.count >= 20
+            case .all:
+                break
+            }
+            if kind == currentKind { page = nextPage }
+        }
+    }
+
+    private func appendUniqueVideos(_ more: [Video]) {
+        let existing = Set(results.map(\.id))
+        results.append(contentsOf: more.filter { !existing.contains($0.id) })
     }
 }

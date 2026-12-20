@@ -114,6 +114,7 @@ struct Category: Identifiable, Hashable {
 }
 
 enum SearchKind: String, CaseIterable, Identifiable {
+    case all = "综合"
     case video = "视频"
     case bangumi = "番剧"
     case movie = "影视"
