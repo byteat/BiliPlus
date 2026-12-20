@@ -36,6 +36,21 @@ extension BiliService {
         }
     }
 
+    /// 评论点赞 / 取消点赞
+    func likeComment(oid: Int, rpid: Int64, liked: Bool, type: Int = 1) async -> ActionResult {
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        let result = await performAction(
+            "/x/v2/reply/action",
+            form: [
+                "oid": "\(oid)",
+                "type": "\(type)",
+                "rpid": "\(rpid)",
+                "action": liked ? "1" : "0",
+            ]
+        )
+        return result.ok ? .success(liked ? "已点赞评论" : "已取消点赞") : result
+    }
+
     func likeVideo(aid: Int, liked: Bool) async -> ActionResult {
         guard aid > 0 else { return .failure("缺少视频 ID") }
         let result = await performAction(
