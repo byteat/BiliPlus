@@ -36,7 +36,9 @@ final class BiliService {
         }
     }
 
-    func recommended() async -> [Video] {
+    /// 推荐流：真实 wbi 推荐接口，按刷新次数推进 fresh_idx，返回不同内容。
+    /// 失败时回退热门接口翻页（pn 随刷新递增），不再只打乱同一批数据。
+    func recommended(page: Int = 1) async -> [Video] {
         if SettingsStore.shared.recommendSource == "web" {
             do {
                 let envelope = try await APIClient.shared.envelope(
@@ -45,8 +47,8 @@ final class BiliService {
                         "ps": "20",
                         "fresh_type": "4",
                         "feed_version": "V8",
-                        "fresh_idx": "0",
-                        "fresh_idx_1h": "0",
+                        "fresh_idx": "\(max(0, (page - 1) * 20))",
+                        "fresh_idx_1h": "\(max(0, (page - 1) * 20))",
                         "fetch_row": "1",
                         "homepage_ver": "1",
                     ],
@@ -57,11 +59,11 @@ final class BiliService {
                     return items
                 }
             } catch {
-                // 回退到热门
+                // 回退到热门翻页
             }
         }
-        let videos = await popular()
-        return videos.shuffled()
+        // 热门接口按 pn 翻页，每次刷新都是新的一批
+        return await popular(page: page)
     }
 
     func search(

@@ -63,50 +63,29 @@ struct PlayerView: View {
 
     var body: some View {
         ZStack {
-            // 1. 封面兜底，保证任何状态下画面都不是纯黑
-            CoverImage(url: video.coverURL, cornerRadius: 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(Color.black.opacity(0.25))
-
-            // 2. 视频画面
-            PlayerLayerHost(layer: playerLayer)
+            // 1. 系统原生播放器（自带控件、全屏、画中画、音量/亮度手势）
+            SystemPlayerView(player: player, allowsPiP: true)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // 3. 弹幕层与字幕层（在控件之下）
+            // 2. 顶部工具条（画质/弹幕/发弹幕/下载/稍后再看/分享）
+            topTools
+
+            // 3. 弹幕层与字幕层（叠加在系统播放器之上，不拦截触摸）
             if !streamError {
                 DanmakuOverlay(items: danmakuItems)
+                    .allowsHitTesting(false)
                 if SettingsStore.shared.subtitleEnabled, !subtitleLines.isEmpty {
                     VStack {
                         Spacer()
                         SubtitleOverlay(lines: subtitleLines, position: PlayerStore.shared.position)
-                            .padding(.bottom, 72)
+                            .padding(.bottom, 60)
                             .padding(.horizontal, 20)
                     }
+                    .allowsHitTesting(false)
                 }
             }
 
-            // 4. 点击空白处显示/隐藏控件；双击快进/快退 10 秒
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) {
-                    // 双击中间区域：+10 秒
-                    seek(by: 10)
-                }
-                .onTapGesture {
-                    withAnimation(.easeInOut(duration: 0.2)) { showControls.toggle() }
-                }
-
-            // 5. 左侧上下滑动调节亮度 / 右侧上下滑动调节音量
-            if SettingsStore.shared.swipeBrightness {
-                brightnessSwipeArea
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            }
-            if SettingsStore.shared.swipeVolume {
-                volumeSwipeArea
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-            }
-
-            // 6. 加载 / 失败状态
+            // 3. 加载 / 失败状态
             if isLoadingStream {
                 HStack(spacing: 8) {
                     ProgressView().tint(.white)
@@ -145,24 +124,9 @@ struct PlayerView: View {
                     .allowsHitTesting(false)
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
             }
-
-            // 7. 上下渐变遮罩 + 控件
-            if showControls {
-                scrims
-                controls
-                    .transition(.opacity)
-            }
         }
         .animation(.snappy(duration: 0.22), value: actionNotice)
         .clipped()
-        .fullScreenCover(isPresented: $showFullscreen) {
-            FullscreenPlayerView(
-                player: player,
-                video: video,
-                danmakuItems: danmakuItems,
-                subtitleLines: subtitleLines
-            )
-        }
         .sheet(isPresented: $showReport) {
             NavigationStack {
                 List {
@@ -317,6 +281,100 @@ struct PlayerView: View {
                     }
                 }
         )
+    }
+
+    // MARK: - 顶部工具条（系统播放器之外的功能入口）
+
+    private var topTools: some View {
+        VStack {
+            HStack(spacing: 8) {
+                // 画质
+                Menu {
+                    ForEach(qualities) { option in
+                        Button {
+                            selectedQuality = option.qn
+                            Task { await loadStream(cid: currentCID) }
+                        } label: {
+                            if option.qn == selectedQuality {
+                                Label(option.label, systemImage: "checkmark")
+                            } else {
+                                Text(option.label)
+                            }
+                        }
+                    }
+                } label: {
+                    Text(currentQualityLabel)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .frame(height: 30)
+                        .appGlass(.capsule)
+                }
+
+                Spacer()
+
+                // 发弹幕
+                Button { showDanmakuComposer = true } label: {
+                    Image(systemName: "bubble.left.and.bubble.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .appGlass(.capsule)
+                }
+
+                // 弹幕开关
+                Button { PlayerStore.shared.showDanmaku.toggle() } label: {
+                    Image(systemName: PlayerStore.shared.showDanmaku
+                          ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(PlayerStore.shared.showDanmaku ? .white : .white.opacity(0.6))
+                        .frame(width: 30, height: 30)
+                        .appGlass(.capsule)
+                }
+
+                // 下载
+                Button {
+                    DownloadManager.shared.enqueue(video, quality: SettingsStore.shared.downloadQuality)
+                    showNotice("已开始下载")
+                } label: {
+                    Image(systemName: "arrow.down.to.line")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .appGlass(.capsule)
+                }
+
+                // 更多（稍后再看/不感兴趣/举报）
+                Menu {
+                    Button(inWatchLater ? "移出稍后再看" : "稍后再看") {
+                        Task {
+                            let result: ActionResult = inWatchLater
+                                ? await BiliService.shared.removeFromWatchLater(aid: video.aid)
+                                : await BiliService.shared.addToWatchLater(aid: video.aid, bvid: video.bvid)
+                            if result.ok { inWatchLater.toggle() }
+                            showNotice(result.message)
+                        }
+                    }
+                    Button("不感兴趣") {
+                        Task {
+                            let result = await BiliService.shared.dislikeVideo(aid: video.aid, disliked: true)
+                            showNotice(result.message)
+                        }
+                    }
+                    Button("举报", role: .destructive) { showReport = true }
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .appGlass(.capsule)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 6)
+            Spacer()
+        }
+        .allowsHitTesting(true)
     }
 
     // MARK: - 遮罩与控件

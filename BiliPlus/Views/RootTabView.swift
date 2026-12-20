@@ -131,6 +131,10 @@ struct RootTabView: View {
                 }
             }
             .tint(SettingsStore.shared.accent.color)
+            .toolbar(.hidden, for: .tabBar)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                customDock
+            }
             .navigationDestination(for: Route.self) { route in
                 destination(for: route)
             }
@@ -144,6 +148,42 @@ struct RootTabView: View {
         .preferredColorScheme(SettingsStore.shared.appearance.colorScheme)
         .dynamicTypeSize(SettingsStore.shared.dynamicTypeSize)
         .tint(SettingsStore.shared.accent.color)
+    }
+
+    /// 自定义窄底栏（宽度约 72% 屏宽，居中悬浮玻璃胶囊）
+    private var customDock: some View {
+        HStack {
+            Spacer()
+            HStack(spacing: 0) {
+                ForEach(visibleTabs) { tab in
+                    Button {
+                        if SettingsStore.shared.vibrationFeedback {
+                            UISelectionFeedbackGenerator().selectionChanged()
+                        }
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                            selection = tab
+                        }
+                    } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: tab.symbol)
+                                .font(.system(size: 20, weight: selection == tab ? .semibold : .regular))
+                            Text(tab.title)
+                                .font(.system(size: 10, weight: selection == tab ? .semibold : .regular))
+                        }
+                        .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : .secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 6)
+            .frame(width: UIScreen.main.bounds.width * 0.72)
+            .appGlass(.capsule)
+            Spacer()
+        }
+        .padding(.bottom, 8)
     }
 
     @ViewBuilder

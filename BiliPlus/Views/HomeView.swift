@@ -29,6 +29,7 @@ struct HomeView: View {
     @State private var isLoading = false
     @State private var isLoadingLive = false
     @State private var loadedFeeds: Set<HomeFeed> = []
+    @State private var recommendPage = 1
     @Namespace private var tabNamespace
 
     private var visibleFeeds: [HomeFeed] {
@@ -79,71 +80,71 @@ struct HomeView: View {
             loadedFeeds.insert(feed)
         }
         .refreshable {
-            await load()
+            await load(advance: true)
         }
     }
 
     // MARK: - 顶栏（PiliPlus 布局：搜索框 + 头像 + 下划线标签）
 
     private var header: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
             tabs
             NavigationLink(value: Route.search) {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.primary)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 42, height: 42)
                     .appGlass(.circle)
             }
             .buttonStyle(PressableButtonStyle())
             .fixedSize()
         }
+        .padding(.vertical, 2)
     }
 
+    /// 固定不滑动的分段：所有标签均分整行宽度，避免整体横向滚动与搜索按钮重叠。
     private var tabs: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(visibleFeeds) { item in
-                    Button {
-                        if SettingsStore.shared.vibrationFeedback {
-                            UISelectionFeedbackGenerator().selectionChanged()
-                        }
-                        withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
-                            feed = item
-                        }
-                    } label: {
-                        Text(item.title)
-                            .font(.system(size: 16, weight: feed == item ? .semibold : .regular))
-                            .foregroundStyle(feed == item ? .white : .primary)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 9)
-                            .background(
-                                Group {
-                                    if feed == item {
-                                        Capsule()
-                                            .fill(SettingsStore.shared.accent.color)
-                                            .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
-                                    } else {
-                                        Capsule().fill(Color.clear)
-                                    }
-                                }
-                            )
-                            .contentShape(Capsule())
+        HStack(spacing: 0) {
+            ForEach(visibleFeeds) { item in
+                Button {
+                    if SettingsStore.shared.vibrationFeedback {
+                        UISelectionFeedbackGenerator().selectionChanged()
                     }
-                    .buttonStyle(.plain)
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                        feed = item
+                    }
+                } label: {
+                    Text(item.title)
+                        .font(.system(size: 15, weight: feed == item ? .semibold : .regular))
+                        .foregroundStyle(feed == item ? .white : .primary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 9)
+                        .background(
+                            Group {
+                                if feed == item {
+                                    Capsule()
+                                        .fill(SettingsStore.shared.accent.color)
+                                        .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
+                                } else {
+                                    Capsule().fill(Color.clear)
+                                }
+                            }
+                        )
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
             }
-            .padding(4)
-            .background(
-                Capsule()
-                    .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
-            )
-            .overlay(
-                Capsule().stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-            )
         }
-        .scrollClipDisabled()
+        .padding(4)
         .frame(maxWidth: .infinity)
+        .background(
+            Capsule()
+                .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
+        )
+        .overlay(
+            Capsule().stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
+        )
     }
 
     // MARK: - 分段内容
@@ -264,14 +265,21 @@ struct HomeView: View {
     // MARK: - 数据
 
     @MainActor
-    private func load() async {
+    private func load(advance: Bool = false) async {
         isLoading = true
         defer { isLoading = false }
         switch feed {
         case .recommend:
-            videos = await BiliService.shared.recommended()
+            if advance { recommendPage += 1 }
+            let page = recommendPage
+            let newVideos = await BiliService.shared.recommended(page: page)
+            // 与当前列表去重，保证刷新出现新内容
+            let existing = Set(videos.map(\.id))
+            let fresh = newVideos.filter { !existing.contains($0.id) }
+            videos = fresh.isEmpty ? newVideos : fresh
         case .popular:
-            videos = await BiliService.shared.popular()
+            if advance { recommendPage += 1 }
+            videos = await BiliService.shared.popular(page: recommendPage)
         case .live:
             isLoadingLive = true
             liveRooms = await BiliService.shared.liveRecommendations()
