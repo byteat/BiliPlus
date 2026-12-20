@@ -75,12 +75,14 @@ struct RootTabView: View {
         tabRoot(for: tab)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let video = PlayerStore.shared.current, PlayerStore.shared.isMini {
-                    MiniPlayerBar(video: video) {
-                        PlayerStore.shared.expand()
-                        path.append(Route.video(video))
+                    GlassEffectContainer(spacing: 10) {
+                        MiniPlayerBar(video: video) {
+                            PlayerStore.shared.expand()
+                            path.append(Route.video(video))
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 8)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.bottom, 8)
                 }
             }
     }
@@ -215,7 +217,7 @@ private struct MiniPlayerBar: View {
                     .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
             .accessibilityLabel(PlayerStore.shared.isPlaying ? "暂停" : "播放")
 
             Button {
@@ -226,20 +228,12 @@ private struct MiniPlayerBar: View {
                     .frame(width: 32, height: 36)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
             .accessibilityLabel("关闭迷你播放器")
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(
-            .ultraThinMaterial,
-            in: RoundedRectangle(cornerRadius: 22, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .stroke(.white.opacity(0.22), lineWidth: 0.5)
-        )
-        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
+        .appGlass(.rounded)
         .contentShape(Rectangle())
         .onTapGesture(perform: expand)
         .transition(.move(edge: .bottom).combined(with: .opacity))

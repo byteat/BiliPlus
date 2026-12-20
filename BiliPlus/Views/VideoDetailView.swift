@@ -41,8 +41,10 @@ struct VideoDetailView: View {
                 SegmentedPills(items: DetailTab.allCases, label: { $0.rawValue }, selection: detailTabBinding)
                 if tab == .detail {
                     detailSection
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 } else {
                     CommentsView(aid: displayed.aid)
+                        .transition(.opacity.combined(with: .move(edge: .bottom)))
                 }
             }
             .padding(.horizontal, 14)

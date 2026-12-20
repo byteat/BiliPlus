@@ -32,7 +32,18 @@ struct HomeView: View {
     @Namespace private var tabNamespace
 
     private var visibleFeeds: [HomeFeed] {
-        HomeFeed.allCases.filter { $0 != .live || SettingsStore.shared.showLiveOnHome }
+        let order = SettingsStore.shared.homeFeedOrder
+            .split(separator: ",")
+            .compactMap { HomeFeed(rawValue: String($0).trimmingCharacters(in: .whitespaces)) }
+        let disabled = Set(
+            SettingsStore.shared.homeFeedDisabled
+                .split(separator: ",")
+                .map { String($0).trimmingCharacters(in: .whitespaces) }
+        )
+        let base = order.isEmpty ? HomeFeed.allCases : order
+        let ordered = base.filter { !disabled.contains($0.rawValue) }
+        let missing = HomeFeed.allCases.filter { !base.contains($0) && !disabled.contains($0.rawValue) }
+        return ordered + missing
     }
 
     private var gridColumns: [GridItem] {

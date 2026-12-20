@@ -194,6 +194,8 @@ final class SettingsStore {
 
     // 首页与推荐
     var homeDefaultTab: String { didSet { save() } }
+    var homeFeedOrder: String { didSet { save() } }
+    var homeFeedDisabled: String { didSet { save() } }
     var recommendSource: String { didSet { save() } }
     var showLiveOnHome: Bool { didSet { save() } }
     var refreshOnLaunch: Bool { didSet { save() } }
@@ -328,6 +330,10 @@ final class SettingsStore {
         showViewCount = bool("showViewCount", true)
 
         homeDefaultTab = string("homeDefaultTab").isEmpty ? "推荐" : string("homeDefaultTab")
+        homeFeedOrder = string("homeFeedOrder").isEmpty
+            ? "推荐,热门,排行,直播,影视"
+            : string("homeFeedOrder")
+        homeFeedDisabled = string("homeFeedDisabled")
         recommendSource = string("recommendSource").isEmpty ? "app" : string("recommendSource")
         showLiveOnHome = bool("showLiveOnHome", true)
         refreshOnLaunch = bool("refreshOnLaunch", false)
@@ -454,6 +460,8 @@ final class SettingsStore {
         defaults.set(showViewCount, forKey: "showViewCount")
 
         defaults.set(homeDefaultTab, forKey: "homeDefaultTab")
+        defaults.set(homeFeedOrder, forKey: "homeFeedOrder")
+        defaults.set(homeFeedDisabled, forKey: "homeFeedDisabled")
         defaults.set(recommendSource, forKey: "recommendSource")
         defaults.set(showLiveOnHome, forKey: "showLiveOnHome")
         defaults.set(refreshOnLaunch, forKey: "refreshOnLaunch")

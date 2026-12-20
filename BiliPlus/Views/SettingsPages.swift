@@ -25,6 +25,9 @@ struct HomeSettingsView: View {
                 PlainToggleRow(title: L10n.t("启动时自动刷新", "Refresh on Launch"), isOn: settingsBinding(\.refreshOnLaunch))
             }
 
+            SectionHeader(title: L10n.t("首页标签页", "Home Tabs"))
+            HomeFeedEditor()
+
             SectionHeader(title: L10n.t("视频卡片展示", "Video Card Display"))
             SettingsGroup {
                 PlainToggleRow(title: L10n.t("显示 UP 主名称", "Show Uploader"), isOn: settingsBinding(\.showUploaderName))
@@ -1006,5 +1009,68 @@ struct AboutView: View {
             }
             SettingsFooterText(text: "本应用与哔哩哔哩官方无关，仅供学习与个人使用。")
         }
+    }
+}
+
+
+// MARK: - 首页标签页编辑
+
+private struct HomeFeedEditor: View {
+    @State private var order: [HomeFeed] = []
+    @State private var disabled: Set<String> = []
+
+    var body: some View {
+        SettingsGroup {
+            ForEach(order) { feed in
+                HStack(spacing: 10) {
+                    Image(systemName: "line.3.horizontal")
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                    Text(feed.title)
+                        .font(.subheadline)
+                        .foregroundStyle(disabled.contains(feed.rawValue) ? .secondary : .primary)
+                    Spacer()
+                    Toggle("", isOn: binding(for: feed))
+                        .labelsHidden()
+                        .tint(SettingsStore.shared.accent.color)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+            }
+            .onMove { from, to in
+                order.move(fromOffsets: from, toOffset: to)
+                commit()
+            }
+        }
+        .onAppear {
+            let parsed = SettingsStore.shared.homeFeedOrder
+                .split(separator: ",")
+                .compactMap { HomeFeed(rawValue: String($0).trimmingCharacters(in: .whitespaces)) }
+            order = parsed.isEmpty ? HomeFeed.allCases : parsed
+            disabled = Set(
+                SettingsStore.shared.homeFeedDisabled
+                    .split(separator: ",")
+                    .map { String($0).trimmingCharacters(in: .whitespaces) }
+            )
+        }
+    }
+
+    private func binding(for feed: HomeFeed) -> Binding<Bool> {
+        Binding(
+            get: { !disabled.contains(feed.rawValue) },
+            set: { enabled in
+                if enabled {
+                    disabled.remove(feed.rawValue)
+                } else {
+                    disabled.insert(feed.rawValue)
+                }
+                commit()
+            }
+        )
+    }
+
+    private func commit() {
+        SettingsStore.shared.homeFeedOrder = order.map(\.rawValue).joined(separator: ",")
+        SettingsStore.shared.homeFeedDisabled = disabled.sorted().joined(separator: ",")
     }
 }
