@@ -41,8 +41,13 @@ struct HomeView: View {
                 .map { String($0).trimmingCharacters(in: .whitespaces) }
         )
         let base = order.isEmpty ? HomeFeed.allCases : order
-        let ordered = base.filter { !disabled.contains($0.rawValue) }
-        let missing = HomeFeed.allCases.filter { !base.contains($0) && !disabled.contains($0.rawValue) }
+        let isVisible: (HomeFeed) -> Bool = { feed in
+            if disabled.contains(feed.rawValue) { return false }
+            if feed == .live && !SettingsStore.shared.showLiveOnHome { return false }
+            return true
+        }
+        let ordered = base.filter(isVisible)
+        let missing = HomeFeed.allCases.filter { !base.contains($0) && isVisible($0) }
         return ordered + missing
     }
 
