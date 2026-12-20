@@ -1,13 +1,20 @@
 # 复制到目标仓库的 .github/workflows/ios-build.yml
 # 用法：
-#   A) 免签名编译验证（默认开启）：直接 push 即可，验证源码能否在 Xcode 27 下编译，并产出未签名 IPA。
-#   B) TestFlight 包：把证书/描述文件/API 密钥加入仓库 Secrets，然后取消文件末尾签名步骤的注释。
+#   A) 免签名编译验证（默认）：push 只做模拟器免签名编译，不打包、不上传 IPA。
+#   B) 未签名 IPA：Actions 页面手动 Run workflow 并勾选 build_ipa，真机 arm64 免签名编译后上传 BiliPlus-unsigned-ipa。
+#   C) TestFlight 包：把证书/描述文件/API 密钥加入仓库 Secrets，然后取消文件末尾签名步骤的注释。
 name: iOS Build
 
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      build_ipa:
+        description: 'Build unsigned arm64 IPA and upload artifact'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   build:
@@ -47,7 +54,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             build
 
-      # ---------- B. TestFlight 打包（需要 Secrets，按需启用） ----------
+      # ---------- C. TestFlight 打包（需要 Secrets，按需启用） ----------
       # 需要的 Secrets：
       #   BUILD_CERTIFICATE_BASE64      : p12 证书的 base64（security import 用）
       #   P12_PASSWORD                  : p12 密码
@@ -78,10 +85,46 @@ jobs:
       #       --apiKey "$API_KEY_ID" --apiIssuer "$ISSUER_ID"
 
       - name: Upload built app (simulator)
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: BiliPlus-iOS-Simulator
           path: DerivedData/Build/Products/Release-iphonesimulator/BiliPlus.app
+          if-no-files-found: error
+
+      # ---------- B. 真机 arm64 未签名 IPA（仅手动触发且 build_ipa=true） ----------
+      - name: Build for iOS Device (unsigned)
+        if: github.event_name == 'workflow_dispatch' && inputs.build_ipa == true
+        run: |
+          xcodebuild \
+            -project BiliPlus.xcodeproj \
+            -scheme BiliPlus \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath DerivedData \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+      - name: Package unsigned IPA
+        if: github.event_name == 'workflow_dispatch' && inputs.build_ipa == true
+        run: |
+          APP_PATH="DerivedData/Build/Products/Release-iphoneos/BiliPlus.app"
+          test -d "$APP_PATH"
+          rm -rf Payload BiliPlus-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          zip -r -q BiliPlus-unsigned.ipa Payload
+          ls -lh BiliPlus-unsigned.ipa
+
+      - name: Upload unsigned IPA
+        if: github.event_name == 'workflow_dispatch' && inputs.build_ipa == true
+        uses: actions/upload-artifact@v4
+        with:
+          name: BiliPlus-unsigned-ipa
+          path: BiliPlus-unsigned.ipa
           if-no-files-found: error
 
       - name: Upload build log

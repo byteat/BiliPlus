@@ -61,15 +61,20 @@ templates/ios-build.yml             # GitHub Actions 打包模板（见下）
 - **不上传任何数据到自有服务器**；动态等需要登录/WBI 签名的接口在演示版直接返回本地样例。
 - 演示登录只在本地生成凭证并写入 Keychain，不向 B 站发请求。
 
-## GitHub Actions 打包
+## GitHub Actions 构建
 
-工作流使用 `runs-on: xcode-27`（GitHub 托管的 Xcode 27 镜像）：
+工作流 `ios-build.yml` 使用 `runs-on: xcode-27`（GitHub 托管的 Xcode 27 镜像）。
 
-- 模拟器免签名编译，上传 `BiliPlus-iOS-Simulator` artifact
-- 真机 arm64 免签名编译，打包成标准 `Payload/BiliPlus.app` 的未签名 IPA，上传 `BiliPlus-unsigned-ipa` artifact，可用 AltStore / Sideloadly 等工具自签安装
-- 若要做 TestFlight 包，需把签名证书、Provisioning Profile、App Store Connect API 密钥放进 Secrets，并按模板注释启用签名步骤
+| 触发 | 执行内容 | 产物 |
+| --- | --- | --- |
+| `push` / `pull_request`（main） | XcodeGen + 模拟器免签名编译（Release，`CODE_SIGNING_ALLOWED=NO`） | 无 artifact，不打包 IPA |
+| `workflow_dispatch`，`build_ipa=false`（默认） | 同上 | `BiliPlus-iOS-Simulator` |
+| `workflow_dispatch`，`build_ipa=true` | 模拟器编译 + 真机 arm64 免签名编译 + 打包 | `BiliPlus-iOS-Simulator`、`BiliPlus-unsigned-ipa` |
 
-公开仓库可用免费 runner，私有仓库按分钟计费。
+- `BiliPlus-unsigned-ipa` 为 `Payload/BiliPlus.app` 结构的未签名 IPA，可用 AltStore / Sideloadly 等工具自签安装
+- 真机 IPA 只在 Actions 页面手动 Run workflow 并勾选 `build_ipa` 时构建；普通 push / PR 不再打包或上传 IPA
+- 若要做 TestFlight 包，需把签名证书、Provisioning Profile、App Store Connect API 密钥放进 Secrets，并按 `templates/ios-build.yml` 注释启用签名步骤
+- 公开仓库可用免费 runner，私有仓库按分钟计费
 
 ## 免责声明
 
