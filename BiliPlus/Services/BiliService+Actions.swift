@@ -93,6 +93,28 @@ extension BiliService {
         return result.ok ? .success(liked ? "已点赞" : "已取消点赞") : result
     }
 
+    /// 视频举报
+    func reportVideo(aid: Int, reason: Int, content: String? = nil) async -> ActionResult {
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        var form: [String: String] = [
+            "aid": "\(aid)",
+            "reason": "\(reason)",
+        ]
+        if let content { form["content"] = content }
+        let result = await performAction("/x/web-interface/report", form: form)
+        return result.ok ? .success("举报已提交") : result
+    }
+
+    /// 视频点踩 / 取消点踩
+    func dislikeVideo(aid: Int, disliked: Bool) async -> ActionResult {
+        guard aid > 0 else { return .failure("缺少视频 ID") }
+        let result = await performAction(
+            "/x/web-interface/archive/del",
+            form: ["aid": "\(aid)", "dislike": disliked ? "1" : "0"]
+        )
+        return result.ok ? .success(disliked ? "已点踩" : "已取消点踩") : result
+    }
+
     func coinVideo(aid: Int, alsoLike: Bool = false) async -> ActionResult {
         guard aid > 0 else { return .failure("缺少视频 ID") }
         let result = await performAction(

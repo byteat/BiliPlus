@@ -26,6 +26,7 @@ struct VideoDetailView: View {
     @State private var aiConclusion: AIConclusion?
     @State private var favoriteFolders: [FavoriteFolder] = []
     @State private var showFavoritePicker = false
+    @State private var showShareSheet = false
     @State private var loadingFolders = false
 
     private var displayed: Video { fetched ?? video }
@@ -82,6 +83,13 @@ struct VideoDetailView: View {
             }
             .presentationDetents([.medium, .large])
             .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showShareSheet) {
+            NativeShareSheet(
+                items: [
+                    "\(displayed.title) — https://www.bilibili.com/video/\(displayed.bvid)"
+                ]
+            )
         }
         .sheet(isPresented: $showFavoritePicker) {
             NavigationStack {
@@ -345,9 +353,18 @@ struct VideoDetailView: View {
             }
             actionButton("点踩", systemImage: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
                          active: disliked) {
-                disliked.toggle()
-                if disliked { liked = false }
-                toast = disliked ? "已点踩" : "已取消点踩"
+                guard !actionInFlight else { return }
+                let target = !disliked
+                actionInFlight = true
+                Task {
+                    let result = await BiliService.shared.dislikeVideo(aid: displayed.aid, disliked: target)
+                    if result.ok {
+                        disliked = target
+                        if target { liked = false }
+                    }
+                    toast = result.message
+                    actionInFlight = false
+                }
             }
             actionButton("投币", systemImage: coined ? "bitcoinsign.circle.fill" : "bitcoinsign.circle", active: coined) {
                 guard !actionInFlight else { return }
@@ -428,9 +445,7 @@ struct VideoDetailView: View {
                 }
             }
             actionButton("分享", systemImage: "square.and.arrow.up", active: false) {
-                let link = "https://www.bilibili.com/video/\(displayed.bvid)"
-                UIPasteboard.general.string = link
-                toast = "视频链接已复制"
+                showShareSheet = true
             }
         }
     }

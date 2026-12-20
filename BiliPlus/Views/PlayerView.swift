@@ -42,6 +42,9 @@ struct PlayerView: View {
     @State private var sponsorSegments: [SponsorSegment] = []
     @State private var lastSkipKey = ""
     @State private var showDanmakuComposer = false
+    @State private var showReport = false
+    @State private var reportReason = 6
+    @State private var reportDetail = ""
     @State private var showFullscreen = false
     @State private var subtitleLines: [SubtitleLine] = []
 
@@ -158,6 +161,57 @@ struct PlayerView: View {
                 danmakuItems: danmakuItems,
                 subtitleLines: subtitleLines
             )
+        }
+        .sheet(isPresented: $showReport) {
+            NavigationStack {
+                List {
+                    Section("举报原因") {
+                        ForEach([
+                            (1, "政治敏感"), (2, "色情低俗"), (3, "人身攻击"),
+                            (4, "广告垃圾"), (5, "引战"), (6, "其他")
+                        ], id: \.0) { reason in
+                            Button {
+                                reportReason = reason.0
+                            } label: {
+                                HStack {
+                                    Text(reason.1).foregroundStyle(.primary)
+                                    Spacer()
+                                    if reportReason == reason.0 {
+                                        Image(systemName: "checkmark").foregroundStyle(.orange)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Section("补充说明（可选）") {
+                        TextField("请输入", text: $reportDetail)
+                    }
+                }
+                .navigationTitle("举报视频")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("取消") { showReport = false }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("提交") {
+                            let reason = reportReason
+                            let detail = reportDetail
+                            reportDetail = ""
+                            showReport = false
+                            Task {
+                                let result = await BiliService.shared.reportVideo(
+                                    aid: video.aid,
+                                    reason: reason,
+                                    content: detail.isEmpty ? nil : detail
+                                )
+                                showNotice(result.message)
+                            }
+                        }
+                    }
+                }
+                .presentationDetents([.medium, .large])
+            }
         }
         .sheet(isPresented: $showDanmakuComposer) {
             DanmakuComposerView(
@@ -352,8 +406,17 @@ struct PlayerView: View {
                         showNotice(result.message)
                     }
                 }
-                Button("不感兴趣") {}
-                Button("举报", role: .destructive) {}
+                Button("不感兴趣") {
+                    Task {
+                        let result = await BiliService.shared.dislikeVideo(
+                            aid: video.aid, disliked: true
+                        )
+                        showNotice(result.message)
+                    }
+                }
+                Button("举报", role: .destructive) {
+                    showReport = true
+                }
             } label: {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 14, weight: .semibold))
