@@ -61,7 +61,7 @@ struct RootTabView: View {
         } else if args.contains("--screenshot-profile") {
             initialSelection = .mine
         } else if args.contains("--screenshot-search") {
-            initialSelection = .search
+            initialPath.append(Route.search)
         } else if args.contains("--screenshot-category") {
             initialSelection = .category
         }

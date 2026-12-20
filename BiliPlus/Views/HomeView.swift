@@ -117,7 +117,7 @@ struct HomeView: View {
     /// 可横向滚动的分段：六类标签按内容宽度排布，字号放大时不截断，命中高度 ≥ 44pt。
     private var tabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
+            HStack(spacing: 2) {
                 ForEach(visibleFeeds) { item in
                     Button {
                         withAnimation(reduceMotion ? nil : MotionToken.selection) {
@@ -129,7 +129,7 @@ struct HomeView: View {
                             .foregroundStyle(feed == item ? .white : .primary)
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
-                            .padding(.horizontal, 14)
+                            .padding(.horizontal, 8)
                             .frame(minHeight: 44)
                             .background {
                                 if feed == item {
@@ -157,7 +157,6 @@ struct HomeView: View {
                 Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5)
             )
         }
-        .scrollClipDisabled()
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
