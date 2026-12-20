@@ -73,16 +73,20 @@ struct RootTabView: View {
     @ViewBuilder
     private func tabContent(for tab: AppTab) -> some View {
         tabRoot(for: tab)
+            .toolbar(.hidden, for: .tabBar)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if let video = PlayerStore.shared.current, PlayerStore.shared.isMini {
-                    GlassEffectContainer(spacing: 10) {
-                        MiniPlayerBar(video: video) {
-                            PlayerStore.shared.expand()
-                            path.append(Route.video(video))
+                VStack(spacing: 0) {
+                    if let video = PlayerStore.shared.current, PlayerStore.shared.isMini {
+                        GlassEffectContainer(spacing: 10) {
+                            MiniPlayerBar(video: video) {
+                                PlayerStore.shared.expand()
+                                path.append(Route.video(video))
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 6)
                         }
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 8)
                     }
+                    customDock
                 }
             }
     }
@@ -131,10 +135,6 @@ struct RootTabView: View {
                 }
             }
             .tint(SettingsStore.shared.accent.color)
-            .toolbar(.hidden, for: .tabBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                customDock
-            }
             .navigationDestination(for: Route.self) { route in
                 destination(for: route)
             }
