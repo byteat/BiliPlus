@@ -824,7 +824,22 @@ struct PlayerView: View {
 
         // 1) 本地下载文件优先，不依赖网络
         if let local = DownloadManager.shared.localURL(for: video, cid: cid) {
-            await applyItem(makeAssetItem(url: local), resumePosition: resumePosition)
+            let localItem = makeAssetItem(url: local)
+            // 用本地文件实际时长回填：PlayerStore.play 用的是 video.duration（多 P 视频的总时长），
+            // 不回填会导致进度条总时长、剩余时间与可拖动上限错误。
+            var localDuration = 0.0
+            if let seconds = try? await localItem.asset.load(.duration).seconds, seconds.isFinite, seconds > 0 {
+                localDuration = seconds
+            }
+            var localResume = resumePosition
+            if localDuration > 0 {
+                PlayerStore.shared.duration = localDuration
+                if localResume > max(localDuration - 0.5, 0) {
+                    localResume = 0
+                    PlayerStore.shared.position = 0
+                }
+            }
+            await applyItem(localItem, resumePosition: localResume)
             return
         }
 
