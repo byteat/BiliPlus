@@ -36,6 +36,11 @@ struct CommentsView: View {
     @State private var extraReplies: [Int64: [Comment]] = [:]
     @State private var replyPages: [Int64: Int] = [:]
     @State private var loadingReplies: Set<Int64> = []
+    @State private var disliked: Set<Int64> = []
+    @State private var reportTarget: Comment?
+    @State private var reportReason = 6
+    @State private var reportDetail = ""
+    @State private var showReport = false
 
     private var allComments: [Comment] { localComments + comments }
 
@@ -87,6 +92,48 @@ struct CommentsView: View {
         }
         .task(id: sort) {
             await load(reset: true)
+        }
+        .sheet(isPresented: $showReport) {
+            reportSheet
+        }
+    }
+
+    private var reportSheet: some View {
+        NavigationStack {
+            List {
+                Section("举报原因") {
+                    ForEach([
+                        (1, "政治敏感"), (2, "色情低俗"), (3, "人身攻击"),
+                        (4, "广告垃圾"), (5, "引战"), (6, "其他")
+                    ], id: \.0) { reason in
+                        Button {
+                            reportReason = reason.0
+                        } label: {
+                            HStack {
+                                Text(reason.1).foregroundStyle(.primary)
+                                Spacer()
+                                if reportReason == reason.0 {
+                                    Image(systemName: "checkmark").foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                    }
+                }
+                Section("补充说明（可选）") {
+                    TextField("请输入", text: $reportDetail)
+                }
+            }
+            .navigationTitle("举报评论")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { showReport = false }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("提交") { submitReport() }
+                }
+            }
+            .presentationDetents([.medium, .large])
         }
     }
 
@@ -221,6 +268,25 @@ struct CommentsView: View {
                               systemImage: isLiked ? "heart.fill" : "heart")
                             .font(.caption2)
                             .foregroundStyle(isLiked ? .pink : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        toggleDislike(comment.id)
+                    } label: {
+                        Image(systemName: disliked.contains(comment.id)
+                              ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                            .font(.caption2)
+                            .foregroundStyle(disliked.contains(comment.id) ? .orange : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                    Button {
+                        reportTarget = comment
+                        reportDetail = ""
+                        showReport = true
+                    } label: {
+                        Image(systemName: "flag")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
                 }
@@ -401,6 +467,57 @@ struct CommentsView: View {
     }
 
     private func toggleLike(_ id: Int64) {
-        if liked.contains(id) { liked.remove(id) } else { liked.insert(id) }
+        guard AccountStore.shared.isSignedIn else {
+            sendError = "请先登录后点赞评论"
+            return
+        }
+        let target = !liked.contains(id)
+        Task {
+            let result = await BiliService.shared.likeComment(
+                oid: oid, rpid: id, liked: target, type: replyType
+            )
+            if result.ok {
+                if target { liked.insert(id) } else { liked.remove(id) }
+            } else {
+                await MainActor.run { sendError = result.message }
+            }
+        }
+    }
+
+    private func toggleDislike(_ id: Int64) {
+        guard AccountStore.shared.isSignedIn else {
+            sendError = "请先登录后点踩评论"
+            return
+        }
+        let target = !disliked.contains(id)
+        Task {
+            let result = await BiliService.shared.hateComment(
+                oid: oid, rpid: id, hated: target, type: replyType
+            )
+            if result.ok {
+                if target { disliked.insert(id) } else { disliked.remove(id) }
+            } else {
+                await MainActor.run { sendError = result.message }
+            }
+        }
+    }
+
+    private func submitReport() {
+        guard let target = reportTarget else { return }
+        let reason = reportReason
+        let detail = reportDetail
+        reportTarget = nil
+        reportDetail = ""
+        showReport = false
+        Task {
+            let result = await BiliService.shared.reportComment(
+                oid: oid,
+                rpid: target.id,
+                reason: reason,
+                content: detail.isEmpty ? nil : detail,
+                type: replyType
+            )
+            await MainActor.run { sendError = result.message }
+        }
     }
 }

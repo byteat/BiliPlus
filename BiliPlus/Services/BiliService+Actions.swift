@@ -36,6 +36,39 @@ extension BiliService {
         }
     }
 
+    /// 评论点踩
+    func hateComment(oid: Int, rpid: Int64, hated: Bool, type: Int = 1) async -> ActionResult {
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        let result = await performAction(
+            "/x/v2/reply/hate",
+            form: [
+                "oid": "\(oid)",
+                "type": "\(type)",
+                "rpid": "\(rpid)",
+                "action": hated ? "1" : "0",
+            ]
+        )
+        return result.ok ? .success(hated ? "已点踩" : "已取消点踩") : result
+    }
+
+    /// 举报评论
+    func reportComment(oid: Int, rpid: Int64, reason: Int = 6, content: String? = nil, type: Int = 1) async -> ActionResult {
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        var form: [String: String] = [
+            "oid": "\(oid)",
+            "type": "\(type)",
+            "rpid": "\(rpid)",
+            "reason": "\(reason)",
+            "scene": "main",
+            "platform": "android",
+            "gaia_source": "main_h5",
+            "add_blacklist": "0",
+        ]
+        if let content { form["content"] = content }
+        let result = await performAction("/x/v2/reply/report", form: form)
+        return result.ok ? .success("举报已提交") : result
+    }
+
     /// 评论点赞 / 取消点赞
     func likeComment(oid: Int, rpid: Int64, liked: Bool, type: Int = 1) async -> ActionResult {
         guard CredentialStore.current != nil else { return .failure("请先登录") }
