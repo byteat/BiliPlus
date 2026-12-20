@@ -59,33 +59,34 @@ struct VideoCard: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
 
-                // 辅助功能大字号下隐藏次要统计，避免与标题层级倒置及截断
+                // 参考图元数据行：UP 名 + ▶播放量 + · 时长；辅助功能大字号下隐藏次要统计
                 if !isAX {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 5) {
                         if SettingsStore.shared.showUploaderName {
-                            Text(video.uploader.name).font(.caption).lineLimit(1)
+                            Text(video.uploader.name)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                         }
                         if SettingsStore.shared.showViewCount {
-                            Label(video.viewLabel, systemImage: "play.fill").font(.caption)
+                            HStack(spacing: 2) {
+                                Image(systemName: "play.fill")
+                                    .font(.system(size: 8, weight: .bold))
+                                Text(video.viewLabel)
+                            }
+                            .fixedSize()
                         }
-                        if SettingsStore.shared.showDanmakuCount && !video.danmakuLabel.isEmpty {
-                            Label(video.danmakuLabel, systemImage: "text.bubble").font(.caption)
+                        if video.duration > 0 {
+                            Text("· \(video.durationLabel)")
+                                .fixedSize()
                         }
                     }
-                    .foregroundStyle(.white)
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.94))
                     .lineLimit(1)
                 }
             }
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
-
-            VStack {
-                HStack {
-                    Spacer()
-                    badge(video.durationLabel).padding(7)
-                }
-                Spacer()
-            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }

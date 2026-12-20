@@ -51,85 +51,112 @@ struct WatchLaterView: View {
         }
     }
 
+    @Environment(\.dismiss) private var dismiss
+    @State private var sort: WatchSort = .defaultOrder
+    @State private var showSearch = false
+    @State private var gridMode = true
+
+    enum WatchSort: String, CaseIterable, Identifiable {
+        case defaultOrder = "默认顺序"
+        case title = "按标题"
+        case duration = "按时长"
+        case views = "按播放量"
+        var id: String { rawValue }
+    }
+
+    /// 排序只作用于当前已加载的结果；顺序由接口返回顺序决定。
+    private var sortedVideos: [Video] {
+        switch sort {
+        case .defaultOrder: return videos
+        case .title: return videos.sorted { $0.title.localizedCompare($1.title) == .orderedAscending }
+        case .duration: return videos.sorted { $0.duration > $1.duration }
+        case .views: return videos.sorted { $0.stats.view > $1.stats.view }
+        }
+    }
+
+    private var refColumns: [GridItem] {
+        switch SettingsStore.shared.cardStyle {
+        case .double: return [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+        case .single, .compactSingle: return [GridItem(.flexible())]
+        }
+    }
+
     var body: some View {
         ScrollView {
-            if !AccountStore.shared.isSignedIn {
-                SignInRequiredView(message: "登录后即可查看稍后再看列表")
-                    .padding(.top, 20)
-            } else if isLoading && videos.isEmpty {
-                ProgressView("正在加载稍后再看…")
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 80)
-            } else if videos.isEmpty {
-                EmptyStateView(
-                    symbol: "bookmark",
-                    title: keyword.isEmpty ? "稍后再看是空的" : "没有匹配的视频",
-                    message: keyword.isEmpty ? "在视频播放页点击更多菜单加入稍后再看" : "换个关键词再试"
-                )
-                .padding(.top, 50)
-                if hasMore {
-                    loadMoreButton
-                        .padding(.top, 12)
-                }
-            } else {
-                if editing {
-                    LazyVStack(spacing: 10) {
-                        ForEach(videos) { video in
-                            HStack(spacing: 8) {
-                                watchLaterRow(video)
-                                Button(role: .destructive) {
-                                    delete(video)
-                                } label: {
-                                    Image(systemName: "trash.circle.fill")
-                                        .font(.title3)
-                                        .frame(width: 44, height: 44)
-                                }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel("从稍后再看移除 \(video.title)")
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                } else {
-                    LazyVGrid(columns: gridColumns, spacing: 14) {
-                        ForEach(videos) { video in
-                            VideoCard(video: video)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
+            VStack(alignment: .leading, spacing: 14) {
+                topBar
+                Text("稍后再看")
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .padding(.leading, 4)
+                    .accessibilityAddTraits(.isHeader)
+
+                if showSearch && AccountStore.shared.isSignedIn {
+                    searchField
                 }
 
-                if hasMore {
-                    loadMoreButton
-                        .padding(.top, 4)
-                        .padding(.bottom, 24)
+                if !AccountStore.shared.isSignedIn {
+                    SignInRequiredView(message: "登录后即可查看稍后再看列表")
+                        .padding(.top, 20)
+                } else if isLoading && videos.isEmpty {
+                    ProgressView("正在加载稍后再看…")
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 80)
+                } else if videos.isEmpty {
+                    EmptyStateView(
+                        symbol: "bookmark",
+                        title: keyword.isEmpty ? "稍后再看是空的" : "没有匹配的视频",
+                        message: keyword.isEmpty ? "在视频播放页点击更多菜单加入稍后再看" : "换个关键词再试"
+                    )
+                    .padding(.top, 50)
+                    if hasMore {
+                        loadMoreButton
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 12)
+                    }
+                } else {
+                    if !gridMode {
+                        LazyVStack(spacing: 10) {
+                            ForEach(sortedVideos) { video in
+                                HStack(spacing: 8) {
+                                    watchLaterRow(video)
+                                    Button(role: .destructive) {
+                                        delete(video)
+                                    } label: {
+                                        Image(systemName: "trash.circle.fill")
+                                            .font(.title3)
+                                            .frame(width: 44, height: 44)
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel("从稍后再看移除 \(video.title)")
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    } else {
+                        LazyVGrid(columns: refColumns, spacing: 12) {
+                            ForEach(sortedVideos) { video in
+                                VideoCard(video: video)
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+
+                    if hasMore {
+                        loadMoreButton
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 4)
+                            .padding(.bottom, 24)
+                    }
                 }
             }
+            .padding(.horizontal, 14)
+            .padding(.top, 4)
+            .padding(.bottom, 20)
         }
         .background(WallpaperBackground())
-        .navigationTitle("稍后再看")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $searchText, prompt: "搜索稍后再看")
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if AccountStore.shared.isSignedIn && !videos.isEmpty {
-                    Button(editing ? "完成" : "编辑") {
-                        withAnimation(reduceMotion ? nil : MotionToken.ui) { editing.toggle() }
-                    }
-                }
-            }
-            ToolbarItem(placement: .bottomBar) {
-                if editing && !videos.isEmpty {
-                    Button(role: .destructive) {
-                        showClearConfirm = true
-                    } label: {
-                        Label("清空稍后再看", systemImage: "trash")
-                    }
-                }
-            }
-        }
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
         .alert("提示", isPresented: $showNotice) {
             Button("好", role: .cancel) {}
         } message: {
@@ -150,6 +177,105 @@ struct WatchLaterView: View {
             await load(reset: true)
         }
         .refreshable { await load(reset: true) }
+    }
+
+    // MARK: - 顶部工具（参考图：左上圆形玻璃返回，右上玻璃胶囊工具条）
+
+    private var topBar: some View {
+        HStack {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 46, height: 46)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressableButtonStyle())
+            .appGlass(.circle)
+            .accessibilityLabel("返回")
+
+            Spacer()
+
+            HStack(spacing: 0) {
+                Menu {
+                    ForEach(WatchSort.allCases) { option in
+                        Button {
+                            sort = option
+                        } label: {
+                            if sort == option {
+                                Label(option.rawValue, systemImage: "checkmark")
+                            } else {
+                                Text(option.rawValue)
+                            }
+                        }
+                    }
+                    Divider()
+                    Button {
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) { showSearch.toggle() }
+                    } label: {
+                        Label(showSearch ? "收起搜索" : "按关键词筛选", systemImage: "magnifyingglass")
+                    }
+                } label: {
+                    toolIcon("line.3.horizontal.decrease.circle", label: "排序与筛选")
+                }
+                .accessibilityLabel("排序与筛选")
+
+                Button {
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { gridMode.toggle() }
+                } label: {
+                    toolIcon(gridMode ? "list.bullet" : "square.grid.2x2", label: gridMode ? "切换列表" : "切换网格")
+                }
+                .accessibilityLabel(gridMode ? "切换为列表视图" : "切换为网格视图")
+
+                Button(role: .destructive) {
+                    showClearConfirm = true
+                } label: {
+                    toolIcon("trash", label: "清空稍后再看")
+                }
+                .disabled(!AccountStore.shared.isSignedIn || videos.isEmpty)
+                .accessibilityLabel("清空稍后再看")
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 46)
+            .appGlass(.capsule)
+        }
+    }
+
+    private func toolIcon(_ symbol: String, label: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(SettingsStore.shared.accent.color)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            TextField("搜索稍后再看", text: $searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+            if !searchText.isEmpty {
+                Button {
+                    searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索词")
+            }
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 44)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+        .appSurfaceBorder(cornerRadius: 22)
     }
 
     private var loadMoreButton: some View {

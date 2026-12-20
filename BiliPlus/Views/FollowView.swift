@@ -21,6 +21,10 @@ struct FollowView: View {
     @State private var notice = ""
     @State private var showNotice = false
     @State private var showPublish = false
+    @State private var selectedAuthorMid: Int?
+    @State private var watchLaterAdded: Set<String> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
 
     private var confirmBinding: Binding<Bool> {
         let pending = $followConfirmation
@@ -62,6 +66,18 @@ struct FollowView: View {
         }
     }
 
+    /// 当前列表里出现过的 UP 主（去重、保持出现顺序），用于头像栏。
+    private var followedAuthors: [(mid: Int, name: String, face: String)] {
+        var seen = Set<Int>()
+        var result: [(mid: Int, name: String, face: String)] = []
+        for item in items where item.authorMid > 0 && !seen.contains(item.authorMid) {
+            seen.insert(item.authorMid)
+            result.append((item.authorMid, item.author, item.avatar))
+            if result.count >= 12 { break }
+        }
+        return result
+    }
+
     var body: some View {
         Group {
             if !AccountStore.shared.isSignedIn {
@@ -70,22 +86,10 @@ struct FollowView: View {
                         .padding(.horizontal, 20)
                 }
                 .background(WallpaperBackground())
+                .navigationTitle("动态")
+                .navigationBarTitleDisplayMode(.inline)
             } else {
                 feed
-            }
-        }
-        .navigationTitle("动态")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showPublish = true
-                } label: {
-                    Image(systemName: "square.and.pencil")
-                        .font(.system(size: 17, weight: .semibold))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("发布动态")
             }
         }
         .sheet(isPresented: $showPublish) {
@@ -116,12 +120,9 @@ struct FollowView: View {
 
     private var feed: some View {
         ScrollView {
-            VStack(spacing: 14) {
-                SegmentedPills(
-                    items: DynamicItem.Kind.allCases,
-                    label: { $0.rawValue },
-                    selection: $kind
-                )
+            VStack(alignment: .leading, spacing: 14) {
+                topBar
+                avatarBar
 
                 if isLoading && items.isEmpty {
                     ProgressView("正在加载动态…")
@@ -145,12 +146,14 @@ struct FollowView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(SettingsStore.shared.accent.fillColor)
                     }
+                    .frame(maxWidth: .infinity)
                 } else if visibleItems.isEmpty {
                     EmptyStateView(
                         symbol: "flower",
-                        title: "这里还没有动态",
-                        message: "关注喜欢的 UP 主后，最新动态会出现在这里"
+                        title: selectedAuthorMid == nil ? "这里还没有动态" : "这位 UP 主暂时没有符合条件的动态",
+                        message: selectedAuthorMid == nil ? "关注喜欢的 UP 主后，最新动态会出现在这里" : "点上方「全部」查看其他 UP 主的动态"
                     )
+                    .frame(maxWidth: .infinity)
                 } else {
                     LazyVStack(spacing: 14) {
                         ForEach(visibleItems) { item in
@@ -177,170 +180,332 @@ struct FollowView: View {
                     }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            .padding(.bottom, 24)
         }
         .background(WallpaperBackground())
+        .toolbar(.hidden, for: .navigationBar)
         .task { await load(reset: true) }
         .refreshable { await load(reset: true) }
     }
 
-    // MARK: - 动态卡片
+    // MARK: - 顶部：玻璃胶囊分段 + 发布圆钮
+
+    private var topBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 2) {
+                ForEach(DynamicItem.Kind.allCases) { item in
+                    Button {
+                        withAnimation(reduceMotion ? nil : MotionToken.selection) {
+                            kind = item
+                        }
+                    } label: {
+                        Text(item.rawValue)
+                            .font(.subheadline.weight(kind == item ? .semibold : .regular))
+                            .foregroundStyle(kind == item ? Color.white : Color.primary)
+                            .padding(.horizontal, 18)
+                            .frame(minHeight: 44)
+                            .background {
+                                if kind == item {
+                                    Capsule().fill(SettingsStore.shared.accent.fillColor)
+                                }
+                            }
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(kind == item ? .isSelected : [])
+                }
+            }
+            .padding(4)
+            .appGlass(.capsule)
+
+            Spacer(minLength: 0)
+
+            Button {
+                showPublish = true
+            } label: {
+                Image(systemName: "square.and.pencil")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(SettingsStore.shared.accent.color)
+                    .frame(width: 46, height: 46)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressableButtonStyle())
+            .appGlass(.circle)
+            .accessibilityLabel("发布动态")
+        }
+    }
+
+    // MARK: - 横向头像栏（全部 + 已关注 UP 头像；最新一位有未读时显示红点）
+
+    private var avatarBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 16) {
+                Button {
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { selectedAuthorMid = nil }
+                } label: {
+                    VStack(spacing: 6) {
+                        ZStack {
+                            Circle()
+                                .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                                .frame(width: 54, height: 54)
+                            Image(systemName: "play.tv.fill")
+                                .font(.system(size: 22, weight: .semibold))
+                                .foregroundStyle(SettingsStore.shared.accent.color)
+                        }
+                        .overlay(alignment: .bottomTrailing) {
+                            if selectedAuthorMid == nil {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .font(.system(size: 18, weight: .bold))
+                                    .foregroundStyle(SettingsStore.shared.accent.color)
+                                    .background(Circle().fill(.white))
+                                    .offset(x: 2, y: 2)
+                            }
+                        }
+                        Text("全部")
+                            .font(.caption2.weight(selectedAuthorMid == nil ? .semibold : .regular))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                    }
+                    .frame(width: 62)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("全部动态")
+                .accessibilityAddTraits(selectedAuthorMid == nil ? .isSelected : [])
+
+                ForEach(followedAuthors, id: \.mid) { author in
+                    Button {
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) {
+                            selectedAuthorMid = selectedAuthorMid == author.mid ? nil : author.mid
+                        }
+                    } label: {
+                        VStack(spacing: 6) {
+                            AsyncAvatar(url: author.face, size: 54)
+                                .overlay(
+                                    Circle().stroke(
+                                        selectedAuthorMid == author.mid
+                                            ? SettingsStore.shared.accent.color
+                                            : Color.clear,
+                                        lineWidth: 2.5
+                                    )
+                                )
+                                .overlay(alignment: .topTrailing) {
+                                    if AccountStore.shared.hasNewDynamics,
+                                       followedAuthors.first?.mid == author.mid,
+                                       selectedAuthorMid != author.mid {
+                                        Circle()
+                                            .fill(Color.red)
+                                            .frame(width: 11, height: 11)
+                                            .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                                            .offset(x: 1, y: -1)
+                                    }
+                                }
+                            Text(author.name)
+                                .font(.caption2.weight(selectedAuthorMid == author.mid ? .semibold : .regular))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                .frame(width: 62)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(author.name) 的动态")
+                    .accessibilityAddTraits(selectedAuthorMid == author.mid ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 8)
+        }
+        .appGlass(.capsule)
+    }
+
+    // MARK: - 动态卡片（内容卡片用系统材质 + 主题着色近似参考图半透明卡片，不用 glassEffect）
 
     private func dynamicCard(_ item: DynamicItem) -> some View {
         let following = followOverrides[item.authorMid] ?? item.followed
         let liked = likedIDs.contains(item.id)
         let shareURL = URL(string: "https://t.bilibili.com/\(item.id)")
+        let cardShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let tint = SettingsStore.shared.accent.fillColor
 
-        return GlassCard(cornerRadius: 18) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 10) {
-                    AsyncAvatar(url: item.avatar, size: 40)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(item.author)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
-                        Text(item.timeText)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                AsyncAvatar(url: item.avatar, size: 44)
+                    .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 1.5))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.author)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SettingsStore.shared.accent.color)
+                        .lineLimit(1)
+                    Text(item.timeText)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                if SettingsStore.shared.showFollowStatus && item.authorMid > 0 {
+                    Button {
+                        followConfirmation = PendingFollow(
+                            mid: item.authorMid,
+                            author: item.author,
+                            willFollow: !following
+                        )
+                    } label: {
+                        Text(following ? "已关注" : "+ 关注")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(following ? .secondary : SettingsStore.shared.accent.color)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 44)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .overlay(Capsule().stroke(.white.opacity(0.4), lineWidth: 0.8))
+                            .contentShape(Rectangle())
                     }
-                    Spacer(minLength: 4)
-                    if SettingsStore.shared.showFollowStatus && item.authorMid > 0 {
-                        Button {
-                            followConfirmation = PendingFollow(
-                                mid: item.authorMid,
-                                author: item.author,
-                                willFollow: !following
-                            )
-                        } label: {
-                            Text(following ? "已关注" : "+ 关注")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(following ? .secondary : .primary)
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 6)
-                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
+                    .buttonStyle(PressableButtonStyle())
+                    .disabled(followBusy)
+                }
+            }
+
+            DynamicContentView(item: item, textLineLimit: 6)
+
+            if SettingsStore.shared.showDynInteraction {
+                HStack(spacing: 10) {
+                    Label("\(compactNumber(item.likes)) 人点赞", systemImage: "hand.thumbsup")
+                    Label("\(compactNumber(item.comments)) 条评论", systemImage: "bubble.left")
+                    Label("\(compactNumber(item.shares)) 次转发", systemImage: "arrow.2.squarepath")
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+
+            if SettingsStore.shared.showDynActionBar {
+                HStack(spacing: 8) {
+                    Button {
+                        guard AccountStore.shared.isSignedIn else {
+                            notice = "请先登录后点赞"
+                            showNotice = true
+                            return
+                        }
+                        let target = !liked
+                        Task {
+                            let result = await BiliService.shared.thumbDynamic(dynamicID: item.id, like: target)
+                            if result.ok {
+                                if target {
+                                    likedIDs.insert(item.id)
+                                } else {
+                                    likedIDs.remove(item.id)
+                                }
+                            } else {
+                                notice = result.message
+                                showNotice = true
+                            }
+                        }
+                    } label: {
+                        capsuleLabel(
+                            symbol: liked ? "heart.fill" : "heart",
+                            text: compactNumber(item.likes + (liked ? 1 : 0)),
+                            active: liked
+                        )
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityLabel("点赞 \(item.likes)")
+
+                    NavigationLink(value: Route.dynamic(item)) {
+                        capsuleLabel(symbol: "bubble.left", text: compactNumber(item.comments), active: false)
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityLabel("评论 \(item.comments)")
+
+                    if let shareURL {
+                        ShareLink(item: shareURL) {
+                            capsuleLabel(symbol: "arrowshape.turn.up.right", text: "转发", active: false)
                         }
                         .buttonStyle(PressableButtonStyle())
-                        .disabled(followBusy)
+                        .accessibilityLabel("分享动态")
                     }
-                }
 
-                DynamicContentView(item: item, textLineLimit: 6)
-
-                if SettingsStore.shared.showDynInteraction {
-                    HStack(spacing: 10) {
-                        Label("\(compactNumber(item.likes)) 人点赞", systemImage: "hand.thumbsup")
-                        Label("\(compactNumber(item.comments)) 条评论", systemImage: "bubble.left")
-                        Label("\(compactNumber(item.shares)) 次转发", systemImage: "arrow.2.squarepath")
+                    Button {
+                        addToWatchLater(item)
+                    } label: {
+                        capsuleLabel(
+                            symbol: watchLaterAdded.contains(item.id) ? "clock.fill" : "clock",
+                            text: nil,
+                            active: watchLaterAdded.contains(item.id),
+                            fixedWidth: true
+                        )
                     }
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                }
-
-                if SettingsStore.shared.showDynActionBar {
-                    Divider().opacity(0.4)
-
-                    HStack(spacing: 0) {
-                        actionButton(
-                            system: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
-                            count: item.likes + (liked ? 1 : 0),
-                            active: liked
-                        ) {
-                            guard AccountStore.shared.isSignedIn else {
-                                notice = "请先登录后点赞"
-                                showNotice = true
-                                return
-                            }
-                            let target = !liked
-                            Task {
-                                let result = await BiliService.shared.thumbDynamic(dynamicID: item.id, like: target)
-                                if result.ok {
-                                    if target {
-                                        likedIDs.insert(item.id)
-                                    } else {
-                                        likedIDs.remove(item.id)
-                                    }
-                                } else {
-                                    notice = result.message
-                                    showNotice = true
-                                }
-                            }
-                        }
-
-                        NavigationLink(value: Route.dynamic(item)) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "bubble.left")
-                                    .font(.system(size: 15, weight: .medium))
-                                Text(compactNumber(item.comments))
-                                    .font(.caption)
-                            }
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("评论 \(item.comments)")
-
-                        if let shareURL {
-                            ShareLink(item: shareURL) {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "square.and.arrow.up")
-                                        .font(.system(size: 15, weight: .medium))
-                                    Text(compactNumber(item.shares))
-                                        .font(.caption)
-                                }
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity)
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("分享动态")
-                        }
-
-                        NavigationLink(value: Route.dynamic(item)) {
-                            HStack(spacing: 5) {
-                                Image(systemName: "list.bullet.rectangle")
-                                    .font(.system(size: 15, weight: .medium))
-                                Text("详情")
-                                    .font(.caption)
-                            }
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityLabel(watchLaterAdded.contains(item.id) ? "已加入稍后再看" : "稍后再看")
                 }
             }
-            .padding(14)
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.ultraThinMaterial, in: cardShape)
+        .background(
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(colorScheme == .dark ? 0.10 : 0.34),
+                    tint.opacity(colorScheme == .dark ? 0.10 : 0.14),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: cardShape
+        )
+        .overlay(cardShape.stroke(Color.white.opacity(colorScheme == .dark ? 0.22 : 0.55), lineWidth: 1))
+        .shadow(color: .black.opacity(0.06), radius: 12, x: 0, y: 4)
     }
 
-    private func actionButton(
-        system: String,
-        count: Int,
+    private func capsuleLabel(
+        symbol: String,
+        text: String?,
         active: Bool,
-        action: @escaping () -> Void
+        fixedWidth: Bool = false
     ) -> some View {
-        Button(action: action) {
-            HStack(spacing: 5) {
-                Image(systemName: system)
-                    .font(.system(size: 15, weight: .medium))
-                Text(compactNumber(count))
-                    .font(.caption)
+        let accent = SettingsStore.shared.accent.color
+        return HStack(spacing: 5) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .medium))
+            if let text {
+                Text(text)
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(1)
             }
-            .foregroundStyle(active ? SettingsStore.shared.accent.color : .secondary)
-            .frame(maxWidth: .infinity)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .foregroundStyle(active ? Color.white : accent)
+        .padding(.horizontal, fixedWidth ? 0 : 12)
+        .frame(maxWidth: fixedWidth ? nil : .infinity)
+        .frame(width: fixedWidth ? 48 : nil)
+        .frame(minHeight: 40)
+        .background(
+            active ? AnyShapeStyle(accent) : AnyShapeStyle(.ultraThinMaterial),
+            in: Capsule()
+        )
+        .overlay(Capsule().stroke(Color.white.opacity(active ? 0 : 0.5), lineWidth: 0.8))
+        .contentShape(Capsule())
+    }
+
+    private func addToWatchLater(_ item: DynamicItem) {
+        guard AccountStore.shared.isSignedIn else {
+            notice = "请先登录后加入稍后再看"
+            showNotice = true
+            return
+        }
+        guard let video = item.video else {
+            notice = "这条动态没有可加入稍后再看的视频"
+            showNotice = true
+            return
+        }
+        if watchLaterAdded.contains(item.id) { return }
+        Task {
+            let result = await BiliService.shared.addToWatchLater(aid: video.aid, bvid: video.bvid)
+            if result.ok {
+                watchLaterAdded.insert(item.id)
+            } else {
+                notice = result.message
+                showNotice = true
+            }
+        }
     }
 
     // MARK: - 数据

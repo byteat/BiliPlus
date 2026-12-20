@@ -145,14 +145,9 @@ struct HomeView: View {
                     }
                 }
                 .padding(4)
-                .background(
-                    Capsule()
-                        .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
-                )
-                .overlay(
-                    Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5)
-                )
+                .appGlass(.capsule)
             }
+            .scrollClipDisabled()
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
