@@ -105,6 +105,12 @@ struct PlayerView: View {
                 }
             }
 
+            // 2.5 仅视频背景区域接收「点按显隐控件」：放在控件层之下，
+            // 拖动音量/进度 Slider 或点按按钮不会被父级 onTapGesture 误判为点背景而把控件隐藏。
+            Color.clear
+                .contentShape(Rectangle())
+                .onTapGesture { toggleControls() }
+
             // 3. 加载 / 失败状态
             if isLoadingStream {
                 HStack(spacing: 8) {
@@ -152,8 +158,6 @@ struct PlayerView: View {
             }
         }
         .animation(reduceMotion ? MotionToken.fade : .snappy(duration: 0.22), value: actionNotice)
-        .contentShape(Rectangle())
-        .onTapGesture { toggleControls() }
         .clipped()
         .fullScreenCover(isPresented: Binding(
             get: { PlayerStore.shared.fullscreenPresented },
@@ -579,6 +583,28 @@ struct PlayerView: View {
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white)
                 .frame(minWidth: 40, alignment: .trailing)
+            // 播放倍速：新自绘控件里恢复 1.5x 等倍速切换入口（长按暂停圆钮仍为长按倍速）
+            Menu {
+                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { value in
+                    Button {
+                        PlayerStore.shared.setSpeed(value)
+                        revealControls()
+                    } label: {
+                        if abs(PlayerStore.shared.speed - value) < 0.01 {
+                            Label(speedLabel(value), systemImage: "checkmark")
+                        } else {
+                            Text(speedLabel(value))
+                        }
+                    }
+                }
+            } label: {
+                Text(speedLabel(PlayerStore.shared.speed))
+                    .font(.caption2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .frame(minWidth: 42, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityLabel("播放倍速")
             Button {
                 PlayerStore.shared.moreMenuPresented = true
             } label: {

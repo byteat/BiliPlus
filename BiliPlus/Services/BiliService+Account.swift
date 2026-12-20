@@ -479,15 +479,23 @@ extension BiliService {
 
     /// 用户收藏夹列表（`/x/v3/fav/folder/created/list-all`；公开收藏夹无需登录即可读取）
     func favoriteFolders(mid: Int) async -> [FavoriteFolder] {
-        guard mid > 0 else { return [] }
+        await favoriteFoldersOutcome(mid: mid).folders
+    }
+
+    /// 收藏夹列表（带失败标记与日志）：供收藏夹选择面板区分「加载失败」与「真实为空」
+    func favoriteFoldersOutcome(mid: Int) async -> (folders: [FavoriteFolder], failed: Bool) {
+        guard mid > 0 else { return ([], true) }
+        let started = Date()
         do {
             let envelope = try await APIClient.shared.envelope(
                 "/x/v3/fav/folder/created/list-all",
                 query: ["up_mid": "\(mid)"],
                 as: FavFoldersData.self
             )
-            guard envelope.code == 0, let list = envelope.data?.list else { return [] }
-            return list.compactMap { item in
+            let elapsed = Date().timeIntervalSince(started)
+            NSLog("%@", String(format: "[FavPicker] api favoriteFolders mid=%d code=%d raw=%d elapsed=%.2fs", mid, envelope.code, envelope.data?.list?.count ?? -1, elapsed))
+            guard envelope.code == 0, let list = envelope.data?.list else { return ([], true) }
+            let folders = list.compactMap { item -> FavoriteFolder? in
                 guard let id = item.id else { return nil }
                 return FavoriteFolder(
                     id: id,
@@ -496,8 +504,10 @@ extension BiliService {
                     coverURL: item.cover ?? ""
                 )
             }
+            return (folders, false)
         } catch {
-            return []
+            NSLog("%@", "[FavPicker] api favoriteFolders mid=\(mid) error=\(error.localizedDescription)")
+            return ([], true)
         }
     }
 
