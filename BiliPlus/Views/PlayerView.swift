@@ -354,7 +354,7 @@ struct PlayerView: View {
 
                 // 下载
                 Button {
-                    DownloadManager.shared.enqueue(video, quality: SettingsStore.shared.downloadQuality)
+                    DownloadManager.shared.enqueue(video, cid: currentCID, quality: SettingsStore.shared.downloadQuality)
                     showNotice("已开始下载")
                 } label: {
                     Image(systemName: "arrow.down.to.line")
@@ -451,7 +451,7 @@ struct PlayerView: View {
         let resumePosition = PlayerStore.shared.position > 1 ? PlayerStore.shared.position : 0
         var item: AVPlayerItem?
 
-        if let local = DownloadManager.shared.localURL(for: video) {
+        if let local = DownloadManager.shared.localURL(for: video, cid: cid) {
             item = makeAssetItem(url: local)
         } else if preferMuxed, let muxed = await BiliService.shared.muxedPlayURL(for: video, cid: cid) {
             item = makeAssetItem(url: muxed)

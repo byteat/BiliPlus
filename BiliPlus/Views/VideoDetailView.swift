@@ -500,7 +500,8 @@ struct VideoDetailView: View {
                     }
                 } else {
                     let quality = SettingsStore.shared.downloadQuality
-                    DownloadManager.shared.enqueue(displayed, quality: quality)
+                    let cid = PlayerStore.shared.selectedPageID ?? (displayed.pages.first?.cid ?? displayed.cid)
+                    DownloadManager.shared.enqueue(displayed, cid: cid > 0 ? cid : nil, quality: quality)
                     toast = "已开始下载 \(quality)"
                 }
             }

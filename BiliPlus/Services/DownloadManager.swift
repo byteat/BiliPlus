@@ -1,8 +1,12 @@
 import SwiftUI
 import Foundation
+import AVFoundation
 
-/// 真实下载管理：先解析合流 MP4 地址，再下载到 Documents/Downloads，
-/// 完成后可离线播放；元数据持久化到 UserDefaults，重启后仍能看到已完成任务。
+/// 真实下载管理：
+/// - 通过 playStream 解析 DASH 音视频分轨，按下载画质/音质设置选择轨道，下载后用 AVAssetExportSession 合流为可离线播放的 mp4；
+/// - 按分 P（cid）独立建任务；
+/// - 暂停时用 URLSessionDownloadTask 的 resumeData 真续传，进度不归零；
+/// - 元数据持久化到 UserDefaults，重启后仍能看到已完成任务。
 @MainActor
 @Observable
 final class DownloadManager {
@@ -10,15 +14,13 @@ final class DownloadManager {
 
     var tasks: [DownloadTask] = []
 
-    private var delegates: [String: DownloadDelegate] = [:]
-    private var activeTasks: [String: URLSessionDownloadTask] = [:]
-    private var sessions: [String: URLSession] = [:]
+    private var jobs: [String: DownloadJob] = [:]
     private let storageKey = "biliplus.downloads.v1"
 
     var activeDownloads: [DownloadTask] { tasks.filter { $0.state == .waiting || $0.state == .downloading || $0.state == .paused || $0.state == .failed } }
     var finishedTasks: [DownloadTask] { tasks.filter { $0.state == .finished } }
 
-    /// 官网 1072：已完成按视频分组，同一视频的多个分 P 折成一行
+    /// 已完成按视频分组，同一视频的多个分 P 折成一行
     var groupedFinished: [(key: String, tasks: [DownloadTask])] {
         let grouped = Dictionary(grouping: finishedTasks) { $0.video.id }
         return grouped.map { key, value in
@@ -38,20 +40,20 @@ final class DownloadManager {
         return documents.appendingPathComponent("Downloads", isDirectory: true)
     }
 
-    private func fileURL(for video: Video) -> URL {
-        let safeID = video.id.replacingOccurrences(of: "/", with: "_")
+    private func fileURL(for taskID: String) -> URL {
+        let safeID = taskID.replacingOccurrences(of: "/", with: "_")
         return downloadsDirectory.appendingPathComponent("\(safeID).mp4")
     }
 
-    /// 播放器优先使用本地文件
-    func localURL(for video: Video) -> URL? {
-        if let task = tasks.first(where: { $0.video.id == video.id && $0.state == .finished }),
+    /// 播放器优先使用本地文件；给定 cid 时优先匹配对应分 P。
+    func localURL(for video: Video, cid: Int? = nil) -> URL? {
+        if let cid, let task = tasks.first(where: { $0.video.id == video.id && $0.pageCID == cid && $0.state == .finished }),
            let url = task.localURL, FileManager.default.fileExists(atPath: url.path) {
             return url
         }
-        let candidate = fileURL(for: video)
-        if FileManager.default.fileExists(atPath: candidate.path) {
-            return candidate
+        if let task = tasks.first(where: { $0.video.id == video.id && $0.state == .finished }),
+           let url = task.localURL, FileManager.default.fileExists(atPath: url.path) {
+            return url
         }
         return nil
     }
@@ -60,62 +62,114 @@ final class DownloadManager {
         tasks.contains { $0.video.id == video.id && $0.state == .finished }
     }
 
-    func task(for video: Video) -> DownloadTask? {
-        tasks.first { $0.video.id == video.id }
+    func task(for video: Video, cid: Int? = nil) -> DownloadTask? {
+        if let cid, let match = tasks.first(where: { $0.video.id == video.id && $0.pageCID == cid }) {
+            return match
+        }
+        return tasks.first { $0.video.id == video.id }
+    }
+
+    // MARK: - 画质映射
+
+    private func qn(for qualityLabel: String) -> Int {
+        switch qualityLabel.uppercased() {
+        case "1080P": return 80
+        case "720P": return 64
+        case "480P": return 32
+        case "360P": return 16
+        default: return SettingsStore.shared.defaultQuality
+        }
     }
 
     // MARK: - 下载流程
 
-    func enqueue(_ video: Video, quality: String = "720P") {
-        if let existing = tasks.first(where: { $0.video.id == video.id }) {
+    func enqueue(_ video: Video, cid: Int? = nil, quality: String? = nil) {
+        let targetCID = cid ?? video.pages.first?.cid ?? video.cid
+        let taskID = "\(video.id)-p\(targetCID)"
+        if let existing = tasks.first(where: { $0.id == taskID }) {
             if existing.state == .failed || existing.state == .paused {
                 Task { await start(existing.id) }
             }
             return
         }
-        let task = DownloadTask(video: video, quality: quality)
+        let pageTitle = video.pages.first(where: { $0.cid == targetCID })?.part
+        let task = DownloadTask(
+            video: video,
+            quality: quality ?? SettingsStore.shared.downloadQuality,
+            id: taskID,
+            pageCID: targetCID,
+            pageTitle: pageTitle
+        )
         tasks.insert(task, at: 0)
         Task { await start(task.id) }
     }
 
     private func start(_ id: String) async {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        // 已暂停的任务：优先用 job 里保存的 resumeData 续传
+        if let job = jobs[id] {
+            tasks[index].state = .downloading
+            tasks[index].errorMessage = nil
+            job.resume()
+            return
+        }
         let video = tasks[index].video
         tasks[index].state = .downloading
         tasks[index].errorMessage = nil
+        let cid = tasks[index].pageCID ?? video.pages.first?.cid ?? video.cid
+        let wantedQuality = tasks[index].quality
+        let destination = fileURL(for: id)
 
-        let cid = video.pages.first?.cid ?? video.cid
-        guard let url = await BiliService.shared.muxedPlayURL(for: video, cid: cid > 0 ? cid : nil) else {
+        guard let stream = await BiliService.shared.playStream(
+            for: video,
+            cid: cid > 0 ? cid : nil,
+            preferredQuality: qn(for: wantedQuality)
+        ) else {
             fail(id, message: "无法获取视频地址（可能需要登录或视频受限）")
             return
         }
-
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         guard tasks[index].state == .downloading else { return }
 
-        let destination = fileURL(for: video)
-        let delegate = DownloadDelegate(
-            destination: destination,
-            onProgress: { [weak self] progress in
-                Task { @MainActor in self?.updateProgress(id, progress: progress) }
-            },
-            onFinish: { [weak self] result in
-                Task { @MainActor in self?.finish(id, result: result) }
-            }
-        )
-        let configuration = URLSessionConfiguration.default
-        configuration.timeoutIntervalForRequest = 30
-        configuration.timeoutIntervalForResource = 3600
-        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-        var request = URLRequest(url: url)
-        for (key, value) in APIClient.playbackHeaders {
-            request.setValue(value, forHTTPHeaderField: key)
+        if let videoTrack = stream.bestVideoTrack(preferring: qn(for: wantedQuality)),
+           let audioTrack = stream.audioTrack(preference: SettingsStore.shared.downloadAudioQuality) {
+            let actualLabel = stream.qualities.first { $0.qn == videoTrack.qn }?.label ?? tasks[index].quality
+            tasks[index].quality = actualLabel
+            let job = DownloadJob(
+                id: id,
+                videoURLs: [videoTrack.url] + videoTrack.fallbackURLs,
+                audioURLs: [audioTrack.url] + audioTrack.fallbackURLs,
+                destination: destination,
+                headers: APIClient.playbackHeaders,
+                onProgress: { [weak self] progress in
+                    Task { @MainActor in self?.updateProgress(id, progress: progress) }
+                },
+                onFinish: { [weak self] result in
+                    Task { @MainActor in self?.finish(id, result: result) }
+                }
+            )
+            jobs[id] = job
+            job.start()
+        } else if let muxed = stream.muxedURL {
+            tasks[index].quality = "合流 MP4"
+            let job = DownloadJob(
+                id: id,
+                videoURLs: [muxed],
+                audioURLs: [],
+                destination: destination,
+                headers: APIClient.playbackHeaders,
+                onProgress: { [weak self] progress in
+                    Task { @MainActor in self?.updateProgress(id, progress: progress) }
+                },
+                onFinish: { [weak self] result in
+                    Task { @MainActor in self?.finish(id, result: result) }
+                }
+            )
+            jobs[id] = job
+            job.start()
+        } else {
+            fail(id, message: "该视频没有可下载的音视频轨")
         }
-        let downloadTask = session.downloadTask(with: request)
-        delegates[id] = delegate
-        sessions[id] = session
-        activeTasks[id] = downloadTask
-        downloadTask.resume()
     }
 
     private func updateProgress(_ id: String, progress: Double) {
@@ -124,11 +178,7 @@ final class DownloadManager {
     }
 
     private func finish(_ id: String, result: Result<URL, Error>) {
-        delegates[id] = nil
-        sessions[id]?.invalidateAndCancel()
-        sessions[id] = nil
-        activeTasks[id] = nil
-
+        jobs[id] = nil
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         switch result {
         case .success(let url):
@@ -144,6 +194,7 @@ final class DownloadManager {
     }
 
     private func fail(_ id: String, message: String) {
+        jobs[id] = nil
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[index].state = .failed
         tasks[index].errorMessage = message
@@ -152,24 +203,16 @@ final class DownloadManager {
     func pause(_ id: String) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         if tasks[index].state == .downloading {
-            activeTasks[id]?.cancel()
-            activeTasks[id] = nil
-            delegates[id] = nil
-            sessions[id]?.invalidateAndCancel()
-            sessions[id] = nil
+            jobs[id]?.pause()
             tasks[index].state = .paused
         } else if tasks[index].state == .paused || tasks[index].state == .failed {
-            tasks[index].progress = 0
             Task { await start(id) }
         }
     }
 
     func cancel(_ id: String) {
-        activeTasks[id]?.cancel()
-        activeTasks[id] = nil
-        delegates[id] = nil
-        sessions[id]?.invalidateAndCancel()
-        sessions[id] = nil
+        jobs[id]?.cancel()
+        jobs[id] = nil
         if let task = tasks.first(where: { $0.id == id }), let url = task.localURL {
             try? FileManager.default.removeItem(at: url)
         }
@@ -197,13 +240,15 @@ final class DownloadManager {
         let quality: String
         let fileName: String
         let createdAt: Date
+        let pageCID: Int?
+        let pageTitle: String?
     }
 
     private func persist() {
         let saved: [SavedDownload] = finishedTasks.compactMap { task in
             guard let url = task.localURL else { return nil }
             return SavedDownload(
-                id: task.video.id,
+                id: task.id,
                 bvid: task.video.bvid,
                 title: task.video.title,
                 coverURL: task.video.coverURL,
@@ -211,7 +256,9 @@ final class DownloadManager {
                 duration: task.video.duration,
                 quality: task.quality,
                 fileName: url.lastPathComponent,
-                createdAt: task.createdAt
+                createdAt: task.createdAt,
+                pageCID: task.pageCID,
+                pageTitle: task.pageTitle
             )
         }
         if let data = try? JSONEncoder().encode(saved) {
@@ -242,65 +289,265 @@ final class DownloadManager {
                     state: .finished,
                     progress: 1,
                     localURL: url,
-                    createdAt: item.createdAt
+                    createdAt: item.createdAt,
+                    pageCID: item.pageCID,
+                    pageTitle: item.pageTitle
                 )
             )
         }
     }
 }
 
-// MARK: - URLSession 下载代理
+// MARK: - 双轨下载 + 合流
 
-private final class DownloadDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+/// 一个下载任务：分别下载视频轨与音频轨（或单路合流 MP4），全部完成后用 AVAssetExportSession 合流为 mp4。
+private final class DownloadJob: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
+    let id: String
+    private let videoURLs: [URL]
+    private let audioURLs: [URL]
+    private var videoIndex = 0
+    private var audioIndex = 0
     private let destination: URL
+    private let headers: [String: String]
     private let onProgress: (Double) -> Void
     private let onFinish: (Result<URL, Error>) -> Void
-    private var finished = false
 
-    init(
-        destination: URL,
-        onProgress: @escaping (Double) -> Void,
-        onFinish: @escaping (Result<URL, Error>) -> Void
-    ) {
+    private var session: URLSession?
+    private var videoTask: URLSessionDownloadTask?
+    private var audioTask: URLSessionDownloadTask?
+    private var videoResumeData: Data?
+    private var audioResumeData: Data?
+    private var paused = false
+    private var finished = false
+    private var videoDone = false
+    private var audioDone = false
+    private var videoLocal: URL?
+    private var audioLocal: URL?
+    private var videoWritten: Int64 = 0
+    private var videoTotal: Int64 = 0
+    private var audioWritten: Int64 = 0
+    private var audioTotal: Int64 = 0
+    private var videoCompletedBytes: Int64 = 0
+    private var audioCompletedBytes: Int64 = 0
+
+    private let tempDirectory: URL
+
+    init(id: String, videoURLs: [URL], audioURLs: [URL], destination: URL, headers: [String: String],
+         onProgress: @escaping (Double) -> Void, onFinish: @escaping (Result<URL, Error>) -> Void) {
+        self.id = id
+        self.videoURLs = videoURLs
+        self.audioURLs = audioURLs
         self.destination = destination
+        self.headers = headers
         self.onProgress = onProgress
         self.onFinish = onFinish
+        self.tempDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("BiliPlusDownload-\(id)", isDirectory: true)
+        super.init()
     }
 
-    func urlSession(
-        _ session: URLSession,
-        downloadTask: URLSessionDownloadTask,
-        didWriteData bytesWritten: Int64,
-        totalBytesWritten: Int64,
-        totalBytesExpectedToWrite: Int64
-    ) {
-        guard totalBytesExpectedToWrite > 0 else { return }
-        onProgress(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
+    func start() {
+        paused = false
+        finished = false
+        try? FileManager.default.createDirectory(at: tempDirectory, withIntermediateDirectories: true)
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 3600
+        let session = URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
+        self.session = session
+        videoTask = makeTask(url: videoURLs[videoIndex], resumeData: videoResumeData, description: "video", session: session)
+        videoTask?.resume()
+        if !audioURLs.isEmpty {
+            audioTask = makeTask(url: audioURLs[audioIndex], resumeData: audioResumeData, description: "audio", session: session)
+            audioTask?.resume()
+        } else {
+            audioDone = true
+        }
+    }
+
+    func resume() {
+        if let session {
+            session.invalidateAndCancel()
+            self.session = nil
+        }
+        start()
+    }
+
+    private func makeTask(url: URL, resumeData: Data?, description: String, session: URLSession) -> URLSessionDownloadTask {
+        let task: URLSessionDownloadTask
+        if let resumeData {
+            task = session.downloadTask(withResumeData: resumeData)
+        } else {
+            task = session.downloadTask(with: makeRequest(url: url))
+        }
+        task.taskDescription = description
+        return task
+    }
+
+    private func makeRequest(url: URL) -> URLRequest {
+        var request = URLRequest(url: url)
+        for (key, value) in headers {
+            request.setValue(value, forHTTPHeaderField: key)
+        }
+        return request
+    }
+
+    func pause() {
+        paused = true
+        let group = DispatchGroup()
+        if let videoTask {
+            group.enter()
+            videoTask.cancel { [weak self] data in
+                self?.videoResumeData = data
+                group.leave()
+            }
+        }
+        if let audioTask {
+            group.enter()
+            audioTask.cancel { [weak self] data in
+                self?.audioResumeData = data
+                group.leave()
+            }
+        }
+        group.notify(queue: .main) { [weak self] in
+            self?.session?.invalidateAndCancel()
+            self?.session = nil
+        }
+    }
+
+    func cancel() {
+        paused = true
+        finished = true
+        videoTask?.cancel()
+        audioTask?.cancel()
+        session?.invalidateAndCancel()
+        session = nil
+        try? FileManager.default.removeItem(at: tempDirectory)
+    }
+
+    // MARK: URLSessionDownloadDelegate
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64,
+                    totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
+        guard !paused else { return }
+        if downloadTask.taskDescription == "video" {
+            videoWritten = totalBytesWritten
+            if totalBytesExpectedToWrite > 0 { videoTotal = totalBytesExpectedToWrite }
+        } else {
+            audioWritten = totalBytesWritten
+            if totalBytesExpectedToWrite > 0 { audioTotal = totalBytesExpectedToWrite }
+        }
+        let total = videoTotal + audioTotal
+        guard total > 0 else { return }
+        let done = videoCompletedBytes + audioCompletedBytes + videoWritten + audioWritten
+        onProgress(min(0.99, Double(done) / Double(total)))
     }
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
-        guard !finished else { return }
-        finished = true
+        guard !paused, !finished else { return }
+        let isVideo = downloadTask.taskDescription == "video"
+        let target = tempDirectory.appendingPathComponent(isVideo ? "video.mp4" : "audio.mp4")
         do {
-            let directory = destination.deletingLastPathComponent()
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            if FileManager.default.fileExists(atPath: destination.path) {
-                try FileManager.default.removeItem(at: destination)
+            try? FileManager.default.removeItem(at: target)
+            try FileManager.default.moveItem(at: location, to: target)
+            if isVideo {
+                videoDone = true
+                videoLocal = target
+                videoCompletedBytes = videoTotal
+            } else {
+                audioDone = true
+                audioLocal = target
+                audioCompletedBytes = audioTotal
             }
-            try FileManager.default.moveItem(at: location, to: destination)
-            onFinish(.success(destination))
+            if videoDone && audioDone {
+                mergeAndFinish()
+            }
         } catch {
-            onFinish(.failure(error))
+            finishOnce(.failure(error))
         }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        guard !paused, !finished else { return }
+        if let error {
+            let isVideo = task.taskDescription == "video"
+            // 当前 CDN 候选失败：换下一个备用地址重试该轨
+            if isVideo, videoIndex + 1 < videoURLs.count {
+                videoIndex += 1
+                videoResumeData = nil
+                videoWritten = 0
+                videoTotal = 0
+                videoTask = makeTask(url: videoURLs[videoIndex], resumeData: nil, description: "video", session: session)
+                videoTask?.resume()
+                return
+            }
+            if !isVideo, audioIndex + 1 < audioURLs.count {
+                audioIndex += 1
+                audioResumeData = nil
+                audioWritten = 0
+                audioTotal = 0
+                audioTask = makeTask(url: audioURLs[audioIndex], resumeData: nil, description: "audio", session: session)
+                audioTask?.resume()
+                return
+            }
+            // 断点数据：URLSession 在部分错误下会附带 resumeData，保留以便重试续传
+            if let data = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
+                if isVideo { videoResumeData = data } else { audioResumeData = data }
+            }
+            finishOnce(.failure(error))
+        }
+    }
+
+    private func finishOnce(_ result: Result<URL, Error>) {
         guard !finished else { return }
         finished = true
-        if let error {
-            onFinish(.failure(error))
-        } else {
-            onFinish(.failure(URLError(.unknown)))
+        session?.invalidateAndCancel()
+        session = nil
+        onFinish(result)
+    }
+
+    // MARK: 合流
+
+    private func mergeAndFinish() {
+        guard let videoLocal else {
+            finishOnce(.failure(URLError(.badURL)))
+            return
+        }
+        let audioLocal = self.audioLocal
+        Task {
+            do {
+                let directory = destination.deletingLastPathComponent()
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                try? FileManager.default.removeItem(at: destination)
+                let videoAsset = AVURLAsset(url: videoLocal)
+                let composition = AVMutableComposition()
+                let videoTracks = try await videoAsset.loadTracks(withMediaType: .video)
+                guard let sourceVideo = videoTracks.first else { throw URLError(.cannotDecodeContentData) }
+                let videoDuration = try await videoAsset.load(.duration)
+                let compVideo = composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid)
+                try compVideo?.insertTimeRange(CMTimeRange(start: .zero, duration: videoDuration), of: sourceVideo, at: .zero)
+                compVideo?.preferredTransform = try await sourceVideo.load(.preferredTransform)
+
+                if let audioLocal {
+                    let audioAsset = AVURLAsset(url: audioLocal)
+                    if let sourceAudio = try await audioAsset.loadTracks(withMediaType: .audio).first {
+                        let audioDuration = try await audioAsset.load(.duration)
+                        let compAudio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+                        try compAudio?.insertTimeRange(
+                            CMTimeRange(start: .zero, duration: CMTimeMinimum(videoDuration, audioDuration)),
+                            of: sourceAudio,
+                            at: .zero
+                        )
+                    }
+                }
+                guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
+                    throw URLError(.cannotCreateFile)
+                }
+                try await exporter.export(to: destination, as: .mp4)
+                try? FileManager.default.removeItem(at: tempDirectory)
+                self.finishOnce(.success(destination))
+            } catch {
+                self.finishOnce(.failure(error))
+            }
         }
     }
 }

@@ -45,6 +45,8 @@ struct RootTabView: View {
     @State private var selection: AppTab = RootTabView.initialTab
     @State private var path = NavigationPath()
     @State private var pendingBVID: String?
+    @State private var pendingDownloadBVID: String?
+    @State private var downloadPauseAfter: Double?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var dockNamespace
     @ScaledMetric(relativeTo: .caption) private var dockHeight: CGFloat = 62
@@ -58,6 +60,15 @@ struct RootTabView: View {
             let value = args[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
             if !value.isEmpty { bvid = value }
         }
+        var downloadBVID: String?
+        if let index = args.firstIndex(of: "--screenshot-download"), args.indices.contains(index + 1) {
+            let value = args[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty { downloadBVID = value }
+        }
+        var pauseAfter: Double?
+        if let index = args.firstIndex(of: "--screenshot-download-pause"), args.indices.contains(index + 1) {
+            pauseAfter = Double(args[index + 1])
+        }
         if args.contains("--screenshot-settings") {
             initialPath.append(Route.settings)
         } else if args.contains("--screenshot-video") {
@@ -68,12 +79,16 @@ struct RootTabView: View {
             initialSelection = .mine
         } else if args.contains("--screenshot-search") || args.contains("--screenshot-search-query") || args.contains("--screenshot-search-kind") {
             initialPath.append(Route.search)
+        } else if args.contains("--screenshot-downloads") || args.contains("--screenshot-download") {
+            initialPath.append(Route.downloads)
         } else if args.contains("--screenshot-category") {
             initialSelection = .category
         }
         _selection = State(initialValue: initialSelection)
         _path = State(initialValue: initialPath)
         _pendingBVID = State(initialValue: bvid)
+        _pendingDownloadBVID = State(initialValue: downloadBVID)
+        _downloadPauseAfter = State(initialValue: pauseAfter)
     }
 
     /// 只展示设置里开启的标签
@@ -171,10 +186,26 @@ struct RootTabView: View {
         }
         .task {
             // --screenshot-bvid <BV号>：通过真实 BiliService 拉取视频详情后进入详情页，不走 DemoData
-            guard let bvid = pendingBVID else { return }
-            pendingBVID = nil
-            if let video = await BiliService.shared.video(bvid: bvid) {
-                path.append(Route.video(video))
+            if let bvid = pendingBVID {
+                pendingBVID = nil
+                if let video = await BiliService.shared.video(bvid: bvid) {
+                    path.append(Route.video(video))
+                }
+            }
+            // --screenshot-download <BV号> [--screenshot-download-pause 秒]：验证真实下载与暂停/续传
+            if let bvid = pendingDownloadBVID {
+                pendingDownloadBVID = nil
+                if let video = await BiliService.shared.video(bvid: bvid) {
+                    DownloadManager.shared.enqueue(video, quality: SettingsStore.shared.downloadQuality)
+                    if let delay = downloadPauseAfter {
+                        try? await Task.sleep(for: .seconds(delay))
+                        if let task = DownloadManager.shared.tasks.first {
+                            DownloadManager.shared.pause(task.id)
+                            try? await Task.sleep(for: .seconds(2))
+                            DownloadManager.shared.pause(task.id)
+                        }
+                    }
+                }
             }
         }
     }

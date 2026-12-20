@@ -14,6 +14,9 @@ struct DownloadTask: Identifiable, Hashable {
     var localURL: URL?
     var totalBytes: Int64
     var errorMessage: String?
+    /// 该任务对应的分 P cid 与标题
+    var pageCID: Int?
+    var pageTitle: String?
 
     init(
         video: Video,
@@ -23,7 +26,9 @@ struct DownloadTask: Identifiable, Hashable {
         progress: Double = 0,
         localURL: URL? = nil,
         createdAt: Date = Date(),
-        totalBytes: Int64 = 0
+        totalBytes: Int64 = 0,
+        pageCID: Int? = nil,
+        pageTitle: String? = nil
     ) {
         self.id = id ?? video.id
         self.video = video
@@ -33,5 +38,7 @@ struct DownloadTask: Identifiable, Hashable {
         self.createdAt = createdAt
         self.localURL = localURL
         self.totalBytes = totalBytes
+        self.pageCID = pageCID
+        self.pageTitle = pageTitle
     }
 }

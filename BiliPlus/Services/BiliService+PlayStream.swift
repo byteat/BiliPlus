@@ -15,6 +15,7 @@ struct DashVideoTrack: Hashable {
     let height: Int
     let bandwidth: Int
     let frameRate: Int
+    var fallbackURLs: [URL] = []
 }
 
 struct DashAudioTrack: Hashable {
@@ -22,6 +23,7 @@ struct DashAudioTrack: Hashable {
     let url: URL
     let codecs: String
     let bandwidth: Int
+    var fallbackURLs: [URL] = []
 }
 
 struct PlayStream {
@@ -243,20 +245,24 @@ extension BiliService {
     /// 从 baseUrl 与 backupUrl 中挑选更可靠的播放地址：
     /// 优先常规 CDN 域名/端口；带 4483 端口的 P2P 边缘节点（mountaintoys.cn）在本机代理网络下会被直接断开，
     /// 仅在没有任何常规候选时才退回使用。
-    private static func preferredPlaybackURL(base: String?, backups: [String]?) -> URL? {
+    private static func orderedPlaybackURLs(base: String?, backups: [String]?) -> [URL] {
         let candidates = ([base] + (backups ?? [])).compactMap { $0 }.compactMap { resolvedHTTPSURL($0) }
-        if let regular = candidates.first(where: { url in
+        var seen = Set<String>()
+        let unique = candidates.filter { seen.insert($0.absoluteString).inserted }
+        let regular = unique.filter { url in
             let host = url.host ?? ""
-            return url.port != 4483 && !host.contains("mountaintoys.cn")
-        }) {
-            return regular
+            // 排除 4483 的 P2P 边缘节点与 8082 的 mcdn 节点（后者强制 https 时 TLS 握手失败）
+            return url.port != 4483 && url.port != 8082
+                && !host.contains("mountaintoys.cn") && !host.contains("mcdn.bilivideo.cn")
         }
-        return candidates.first
+        let fallback = unique.filter { !regular.contains($0) }
+        return regular + fallback
     }
 
     private func makeStream(from data: WbiPlayURLData) -> PlayStream? {
         let videos: [DashVideoTrack] = (data.dash?.video ?? []).compactMap { item in
-            guard let url = Self.preferredPlaybackURL(base: item.baseUrl, backups: item.backupUrl) else { return nil }
+            let urls = Self.orderedPlaybackURLs(base: item.baseUrl, backups: item.backupUrl)
+            guard let url = urls.first else { return nil }
             return DashVideoTrack(
                 qn: item.id ?? 0,
                 url: url,
@@ -265,16 +271,19 @@ extension BiliService {
                 width: item.width ?? 0,
                 height: item.height ?? 0,
                 bandwidth: item.bandwidth ?? 0,
-                frameRate: item.frameRate ?? 0
+                frameRate: item.frameRate ?? 0,
+                fallbackURLs: Array(urls.dropFirst())
             )
         }
         let audios: [DashAudioTrack] = (data.dash?.audio ?? []).compactMap { item in
-            guard let url = Self.preferredPlaybackURL(base: item.baseUrl, backups: item.backupUrl) else { return nil }
+            let urls = Self.orderedPlaybackURLs(base: item.baseUrl, backups: item.backupUrl)
+            guard let url = urls.first else { return nil }
             return DashAudioTrack(
                 id: item.id ?? 0,
                 url: url,
                 codecs: item.codecs ?? "",
-                bandwidth: item.bandwidth ?? 0
+                bandwidth: item.bandwidth ?? 0,
+                fallbackURLs: Array(urls.dropFirst())
             )
         }
 
