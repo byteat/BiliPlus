@@ -10,15 +10,12 @@ private struct DanmuInfoPayload: Decodable {
             case wssPort = "wss_port"
         }
     }
-    struct Data: Decodable {
-        let token: String?
-        let hostList: [Host]?
-        private enum CodingKeys: String, CodingKey {
-            case token
-            case hostList = "host_list"
-        }
+    let token: String?
+    let hostList: [Host]?
+    private enum CodingKeys: String, CodingKey {
+        case token
+        case hostList = "host_list"
     }
-    let data: Data?
 }
 
 /// 直播间弹幕 WebSocket 客户端（B 站直播开放协议）
