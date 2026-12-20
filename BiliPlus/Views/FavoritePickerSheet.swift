@@ -115,11 +115,13 @@ struct FavoritePickerSheet: View {
         isLoading = true
         failed = false
         let started = Date()
-        let result = await BiliService.shared.favoriteFoldersOutcome(mid: mid)
+        // 双重保险：若传入 mid 无效，回退到当前账号资料里的 mid（不依赖呈现闭包的 @State 捕获）
+        let effectiveMid = mid > 0 ? mid : AccountStore.shared.profile.mid
+        let result = await BiliService.shared.favoriteFoldersOutcome(mid: effectiveMid)
         let elapsed = Date().timeIntervalSince(started)
         folders = result.folders
         failed = result.failed
         isLoading = false
-        NSLog("%@", String(format: "[FavPicker] mid=%d count=%d failed=%@ elapsed=%.2fs", mid, result.folders.count, result.failed ? "true" : "false", elapsed))
+        NSLog("%@", String(format: "[FavPicker] mid=%d (input=%d) count=%d failed=%@ elapsed=%.2fs", effectiveMid, mid, result.folders.count, result.failed ? "true" : "false", elapsed))
     }
 }

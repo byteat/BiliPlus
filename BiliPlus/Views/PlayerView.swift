@@ -605,6 +605,7 @@ struct PlayerView: View {
                     .contentShape(Rectangle())
             }
             .accessibilityLabel("播放倍速")
+            .accessibilityValue(speedLabel(PlayerStore.shared.speed))
             Button {
                 PlayerStore.shared.moreMenuPresented = true
             } label: {

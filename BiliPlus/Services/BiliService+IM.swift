@@ -4,6 +4,12 @@ private struct IMSessionsPayload: Decodable {
     struct Session: Decodable {
         struct LastMsg: Decodable {
             let text: String?
+            let content: String?
+            let msgType: Int?
+            private enum CodingKeys: String, CodingKey {
+                case text, content
+                case msgType = "msg_type"
+            }
         }
         let talkerID: Int?
         let lastMsg: LastMsg?
@@ -75,30 +81,43 @@ extension BiliService {
     func imSessions() async -> [IMSession] {
         guard CredentialStore.current != nil else { return [] }
         do {
+            // get_sessions 需要 WBI 签名（w_rid/wts），参数与网页端一致
+            let query: [String: String] = [
+                "session_type": "1",
+                "group_id": "0",
+                "group_fold": "1",
+                "unfold_fold": "0",
+                "sort_rule": "2",
+                "build": "0",
+                "mobi_app": "web",
+            ]
             let envelope = try await APIClient.shared.envelope(
                 "/session_svr/v1/session_svr/get_sessions",
-                query: [
-                    "session_type": "1",
-                    "group_id": "0",
-                    "build": "0",
-                    "mobi_app": "web",
-                ],
+                query: query,
                 host: "https://api.vc.bilibili.com",
+                signed: true,
                 as: IMSessionsPayload.self
             )
+            let rawList = envelope.data?.sessionList ?? []
+            let withContent = rawList.filter { !($0.lastMsg?.content ?? "").isEmpty }.count
+            NSLog("%@", "[IM] get_sessions signed=true code=\(envelope.code) message=\(envelope.message ?? "") sessions=\(rawList.count) withLastMsgContent=\(withContent) keys=\(rawList.first.map { Mirror(reflecting: $0).children.compactMap { $0.label }.joined(separator: ",") } ?? "none")")
             guard envelope.code == 0, let list = envelope.data?.sessionList else { return [] }
             return list.compactMap { item in
                 guard let talkerID = item.talkerID, talkerID > 0 else { return nil }
+                // last_msg.content 是 JSON 字符串（如 {"content":"你好"}），text 字段可能是纯文本，两者都兼容
+                let raw = item.lastMsg?.content ?? item.lastMsg?.text
+                let summary = Self.imText(from: raw)
                 return IMSession(
                     talkerID: talkerID,
                     name: "用户 \(talkerID)",
                     faceURL: "",
-                    lastMessage: item.lastMsg?.text ?? "",
+                    lastMessage: summary,
                     timestamp: item.atTime ?? 0,
                     unread: item.unreadCount ?? 0
                 )
             }
         } catch {
+            NSLog("%@", "[IM] get_sessions signed=true error=\(error.localizedDescription)")
             return []
         }
     }
@@ -106,18 +125,26 @@ extension BiliService {
     func imMessages(talkerID: Int, size: Int = 50) async -> [IMMessage] {
         guard CredentialStore.current != nil else { return [] }
         do {
+            // fetch_session_msgs 需要 WBI 签名 + sender_device_id / web_location 参数
+            let query: [String: String] = [
+                "talker_id": "\(talkerID)",
+                "session_type": "1",
+                "size": "\(max(1, size))",
+                "sender_device_id": "1",
+                "build": "0",
+                "mobi_app": "web",
+                "web_location": "333.1296",
+            ]
             let envelope = try await APIClient.shared.envelope(
                 "/svr_sync/v1/svr_sync/fetch_session_msgs",
-                query: [
-                    "talker_id": "\(talkerID)",
-                    "session_type": "1",
-                    "size": "\(max(1, size))",
-                    "build": "0",
-                    "mobi_app": "web",
-                ],
+                query: query,
                 host: "https://api.vc.bilibili.com",
+                signed: true,
                 as: IMMessagesPayload.self
             )
+            let rawMessages = envelope.data?.messages ?? []
+            let rawKeys = rawMessages.first.map { Mirror(reflecting: $0).children.compactMap { $0.label }.joined(separator: ",") } ?? "none"
+            NSLog("%@", "[IM] fetch_session_msgs talker=\(talkerID) signed=true code=\(envelope.code) message=\(envelope.message ?? "") raw=\(rawMessages.count) keys=\(rawKeys)")
             guard envelope.code == 0, let list = envelope.data?.messages else { return [] }
             return list.compactMap { item in
                 guard let key = item.msgKey, !key.isEmpty else { return nil }
@@ -132,6 +159,7 @@ extension BiliService {
                 )
             }.sorted { $0.timestamp < $1.timestamp }
         } catch {
+            NSLog("%@", "[IM] fetch_session_msgs talker=\(talkerID) error=\(error.localizedDescription)")
             return []
         }
     }
@@ -204,7 +232,10 @@ extension BiliService {
             ],
             host: "https://api.vc.bilibili.com"
         ), response.code == 0 {
+            NSLog("%@", "[IM] update_ack POST talker=\(talkerID) seqno=\(seqno) code=0")
             return true
+        } else {
+            NSLog("%@", "[IM] update_ack POST talker=\(talkerID) seqno=\(seqno) failed, falling back to GET")
         }
         if let envelope = try? await APIClient.shared.envelope(
             "/session_svr/v1/session_svr/update_ack",

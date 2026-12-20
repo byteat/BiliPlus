@@ -1,6 +1,11 @@
 import SwiftUI
 import UIKit
 
+/// 收藏夹选择面板的呈现载体：mid 随 item 一起传入 `.sheet(item:)`，不依赖 sheet 闭包捕获 @State
+struct FavoritePickerTarget: Identifiable, Equatable {
+    let id: Int
+}
+
 /// 视频详情：播放器 + 弹幕 + 详情/评论分段 + 互动操作 + 分 P 列表
 struct VideoDetailView: View {
     let video: Video
@@ -24,8 +29,7 @@ struct VideoDetailView: View {
     @State private var related: [Video] = []
     @State private var showCommentSheet = false
     @State private var aiConclusion: AIConclusion?
-    @State private var favoritePickerMid = 0
-    @State private var showFavoritePicker = false
+    @State private var favoritePickerTarget: FavoritePickerTarget?
     @State private var showShareSheet = false
     @State private var loadingFolders = false
     @State private var tags: [String] = []
@@ -182,11 +186,11 @@ struct VideoDetailView: View {
         .sheet(isPresented: $showCoinSheet) {
             coinSheet
         }
-        .sheet(isPresented: $showFavoritePicker) {
+        .sheet(item: $favoritePickerTarget) { target in
             FavoritePickerSheet(
-                mid: favoritePickerMid,
+                mid: target.id,
                 onPick: { folder in pickFavoriteFolder(folder) },
-                onCancel: { showFavoritePicker = false }
+                onCancel: { favoritePickerTarget = nil }
             )
         }
         .task {
@@ -200,8 +204,7 @@ struct VideoDetailView: View {
             }
             if let probeIndex = launchArgs.firstIndex(of: "--screenshot-fav-picker"), launchArgs.indices.contains(probeIndex + 1),
                let probeMid = Int(launchArgs[probeIndex + 1]) {
-                favoritePickerMid = probeMid
-                showFavoritePicker = true
+                favoritePickerTarget = FavoritePickerTarget(id: probeMid)
             }
             if !SettingsStore.shared.autoPlayOnEnter {
                 PlayerStore.shared.isPlaying = false
@@ -908,9 +911,8 @@ struct VideoDetailView: View {
                     return
                 }
                 // 先呈现面板，由 FavoritePickerSheet 自己持有状态并在 .task 中加载收藏夹，
-                // 避免「先赋值再设 showFavoritePicker」时 sheet 捕获旧空数组停在加载占位。
-                favoritePickerMid = mid
-                showFavoritePicker = true
+                // 由 FavoritePickerSheet 自行加载收藏夹，避免 sheet 闭包捕获旧值。
+                favoritePickerTarget = FavoritePickerTarget(id: mid)
                 NSLog("%@", "[FavPicker] open mid=\(mid)")
             }
         }
@@ -1157,7 +1159,7 @@ struct VideoDetailView: View {
     /// 在收藏夹选择面板里点选某个收藏夹后：关闭面板并调用真实收藏接口
     private func pickFavoriteFolder(_ folder: FavoriteFolder) {
         guard !actionInFlight else { return }
-        showFavoritePicker = false
+        favoritePickerTarget = nil
         actionInFlight = true
         let targetAid = displayed.aid
         let folderTitle = folder.title
