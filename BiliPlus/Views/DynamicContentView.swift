@@ -226,19 +226,26 @@ struct DynamicImageGrid: View {
         let shown = Array(urls.prefix(9))
         LazyVGrid(columns: columns, spacing: 6) {
             ForEach(Array(shown.enumerated()), id: \.offset) { index, url in
-                ZStack(alignment: .bottomTrailing) {
-                    CoverImage(url: url, cornerRadius: 8)
-                        .aspectRatio(shown.count == 1 ? 16 / 9 : 1, contentMode: .fill)
-                        .clipped()
-                    if index == 8 && urls.count > 9 {
-                        Text("+\(urls.count - 9)")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(.white)
-                            .padding(6)
-                            .background(.black.opacity(0.55), in: Capsule())
-                            .padding(6)
+                // 与首页沉浸式卡片同一套稳定写法：先用 Color.clear + aspectRatio(.fit) 确定格子尺寸，
+                // 再让 CoverImage 作为 overlay 填满该尺寸。直接给 CoverImage 加 .aspectRatio(.fill)
+                // 会在 ScrollView 中按原图尺寸撑开（实测单图铺满全屏并盖住互动栏/评论区）。
+                Color.clear
+                    .aspectRatio(shown.count == 1 ? 16 / 9 : 1, contentMode: .fit)
+                    .overlay(
+                        CoverImage(url: url, cornerRadius: 8, expand: false)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .overlay(alignment: .bottomTrailing) {
+                        if index == 8 && urls.count > 9 {
+                            Text("+\(urls.count - 9)")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white)
+                                .padding(6)
+                                .background(.black.opacity(0.55), in: Capsule())
+                                .padding(6)
+                        }
                     }
-                }
             }
         }
     }

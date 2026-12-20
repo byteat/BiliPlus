@@ -50,6 +50,8 @@ struct RootTabView: View {
     @State private var path = NavigationPath()
     @State private var pendingBVID: String?
     @State private var pendingDownloadBVID: String?
+    @State private var pendingDynamicDetailID: String?
+    @State private var pendingDynamicSpaceMID: Int?
     @State private var downloadPauseAfter: Double?
     @State private var pendingUserMID: Int?
     @State private var showLoginCover = false
@@ -78,6 +80,15 @@ struct RootTabView: View {
         var userMID: Int?
         if let index = args.firstIndex(of: "--screenshot-user"), args.indices.contains(index + 1) {
             userMID = Int(args[index + 1])
+        }
+        var dynamicDetailID: String?
+        if let index = args.firstIndex(of: "--screenshot-dynamic-detail"), args.indices.contains(index + 1) {
+            let value = args[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
+            if !value.isEmpty { dynamicDetailID = value }
+        }
+        var dynamicSpaceMID: Int?
+        if let index = args.firstIndex(of: "--screenshot-dynamic-space"), args.indices.contains(index + 1) {
+            dynamicSpaceMID = Int(args[index + 1])
         }
         if args.contains("--screenshot-settings") {
             initialPath.append(Route.settings)
@@ -112,6 +123,8 @@ struct RootTabView: View {
         _path = State(initialValue: initialPath)
         _pendingBVID = State(initialValue: bvid)
         _pendingDownloadBVID = State(initialValue: downloadBVID)
+        _pendingDynamicDetailID = State(initialValue: dynamicDetailID)
+        _pendingDynamicSpaceMID = State(initialValue: dynamicSpaceMID)
         _downloadPauseAfter = State(initialValue: pauseAfter)
         _pendingUserMID = State(initialValue: userMID)
         _showLoginCover = State(initialValue: args.contains("--screenshot-login-sms") || args.contains("--screenshot-login-qr"))
@@ -242,6 +255,28 @@ struct RootTabView: View {
                             DownloadManager.shared.pause(task.id)
                         }
                     }
+                }
+            }
+            // --screenshot-dynamic-detail <id_str>：拉取真实动态详情后进入动态详情页（验证图文网格布局）
+            if let dynamicID = pendingDynamicDetailID {
+                pendingDynamicDetailID = nil
+                if let item = await BiliService.shared.dynamicDetailItem(id: dynamicID) {
+                    path.append(Route.dynamic(item))
+                }
+            }
+            // --screenshot-dynamic-space <mid>：匿名拉取 UP 主空间真实动态，打开首条带图动态的详情页
+            if let mid = pendingDynamicSpaceMID {
+                pendingDynamicSpaceMID = nil
+                let page = await BiliService.shared.memberDynamics(mid: mid)
+                NSLog("%@", "[Dynamic] space probe mid=\(mid) items=\(page.items.count) imageCounts=\(page.items.map { $0.imageURLs.count })")
+                // 优先选单图动态验证 16:9 大图，其次多图动态
+                if let item = page.items.first(where: { $0.imageURLs.count == 1 })
+                    ?? page.items.first(where: { !$0.imageURLs.isEmpty })
+                    ?? page.items.first {
+                    NSLog("%@", "[Dynamic] space probe mid=\(mid) picked=\(item.id) images=\(item.imageURLs.count)")
+                    path.append(Route.dynamic(item))
+                } else {
+                    NSLog("%@", "[Dynamic] space probe mid=\(mid) items=0 failed=\(page.failed)")
                 }
             }
             // --screenshot-user <mid>：进入真实 UP 主空间（公开接口，无需登录）

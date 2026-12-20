@@ -516,6 +516,37 @@ extension BiliService {
         }
     }
 
+    /// 动态详情完整条目（`--screenshot-dynamic-detail <id>` 诊断探针用）：匿名下依次尝试 WBI 签名/不签名请求
+    func dynamicDetailItem(id: String) async -> DynamicItem? {
+        guard !id.isEmpty else { return nil }
+        for signed in [true, false] {
+            do {
+                let envelope = try await APIClient.shared.envelope(
+                    "/x/polymer/web-dynamic/v1/detail",
+                    query: [
+                        "id": id,
+                        "timezone_offset": "-480",
+                        "features": Self.dynamicFeatures,
+                        "gaia_source": "Athena",
+                        "web_location": "333.1330",
+                    ],
+                    signed: signed,
+                    referer: "https://t.bilibili.com/",
+                    origin: "https://t.bilibili.com",
+                    as: DynamicFeedPayload.self
+                )
+                if let raw = envelope.data?.item, let mapped = Self.mapDynamic(raw) {
+                    NSLog("%@", "[Dynamic] detail item id=\(id) signed=\(signed) code=\(envelope.code) images=\(mapped.imageURLs.count) commentType=\(mapped.commentType)")
+                    return mapped
+                }
+                NSLog("%@", "[Dynamic] detail item id=\(id) signed=\(signed) code=\(envelope.code) message=\(envelope.message ?? "")")
+            } catch {
+                NSLog("%@", "[Dynamic] detail item id=\(id) signed=\(signed) error=\(error.localizedDescription)")
+            }
+        }
+        return nil
+    }
+
     private static func parseDuration(_ text: String) -> Int {
         let parts = text.split(separator: ":").compactMap { Int($0) }
         guard !parts.isEmpty else { return 0 }
