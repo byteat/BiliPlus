@@ -238,7 +238,7 @@ struct PlayerView: View {
                         try? await Task.sleep(for: .milliseconds(100))
                         waited += 1
                     }
-                    print("[PlayerProbe] firstFrame=\(playbackStarted) waited=\(Double(waited) / 10.0)s")
+                    NSLog("%@", "[PlayerProbe] firstFrame=\(playbackStarted) waited=\(Double(waited) / 10.0)s")
                     guard playbackStarted else { return }
                     PlayerStore.shared.setSpeed(1.5)
                     try? await Task.sleep(for: .milliseconds(500))
@@ -252,7 +252,7 @@ struct PlayerView: View {
                     try? await Task.sleep(for: .seconds(2))
                     PlayerStore.shared.toggle()
                     try? await Task.sleep(for: .seconds(14))
-                    print("[PlayerProbe] after-interactions playbackStarted=\(playbackStarted) streamError=\(streamError) isLoading=\(isLoadingStream) rate=\(player.rate)")
+                    NSLog("%@", "[PlayerProbe] after-interactions playbackStarted=\(playbackStarted) streamError=\(streamError) isLoading=\(isLoadingStream) rate=\(player.rate)")
                 }
             }
         }
@@ -432,15 +432,15 @@ struct PlayerView: View {
                                 PlayerStore.shared.fullscreenPresented = true
                                 revealControls()
                             }
-                            mediaControlButton("pictureinpicture", label: "画中画") {
+                            mediaControlButton("pip.enter", label: "画中画") {
                                 requestPiP()
                             }
                             RoutePickerView()
-                                .frame(width: 36, height: 36)
+                                .frame(width: 44, height: 44)
                                 .accessibilityLabel("投屏")
                         }
-                        .padding(.horizontal, 4)
-                        .frame(height: 42)
+                        .padding(.horizontal, 2)
+                        .frame(height: 46)
                         .appGlass(.capsule, onMedia: true)
 
                         Spacer(minLength: 4)
@@ -468,18 +468,18 @@ struct PlayerView: View {
                                 Image(systemName: volumeSymbol)
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(.white)
-                                    .frame(width: 38, height: 38)
+                                    .frame(width: 44, height: 44)
                                     .contentShape(Circle())
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel("音量")
                         }
-                        .padding(.horizontal, 4)
-                        .frame(height: 42)
+                        .padding(.horizontal, 2)
+                        .frame(height: 46)
                         .appGlass(.capsule, onMedia: true)
                     }
-                    .padding(.horizontal, 8)
-                    .padding(.top, 8)
+                    .padding(.horizontal, 6)
+                    .padding(.top, 4)
 
                     Spacer(minLength: 0)
 
@@ -520,9 +520,9 @@ struct PlayerView: View {
     private func mediaControlButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 38, height: 38)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -584,14 +584,14 @@ struct PlayerView: View {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(.white)
-                    .frame(width: 32, height: 32)
+                    .frame(width: 44, height: 44)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("更多")
         }
-        .padding(.horizontal, 12)
-        .frame(height: 42)
+        .padding(.horizontal, 8)
+        .frame(height: 46)
         .appGlass(.capsule, onMedia: true)
     }
 

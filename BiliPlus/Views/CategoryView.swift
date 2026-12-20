@@ -95,7 +95,14 @@ struct CategoryDetailView: View {
         SortOption(id: "stow", name: "最多收藏"),
     ]
 
-    @State private var order = "pubdate"
+    @State private var order: String = {
+        let args = ProcessInfo.processInfo.arguments
+        if let index = args.firstIndex(of: "--screenshot-category-order"), args.indices.contains(index + 1) {
+            let value = args[index + 1]
+            if ["pubdate", "click", "stow"].contains(value) { return value }
+        }
+        return "pubdate"
+    }()
     @State private var videos: [Video] = []
     @State private var page = 1
     @State private var hasMore = false

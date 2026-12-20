@@ -4,7 +4,8 @@ import UIKit
 enum AppTab: Int, Identifiable, CaseIterable {
     case home, follow, category, mine, search, favorites
 
-    static var allCases: [AppTab] { [.home, .follow, .category, .mine, .search, .favorites] }
+    /// 显示顺序对齐参考图底栏：首页 / 动态 / 收藏 / 我的（分区、搜索为可选标签，排在后面）
+    static var allCases: [AppTab] { [.home, .follow, .favorites, .mine, .category, .search] }
     static var allKeys: [String] { allCases.map(\.key) }
     /// PiliPlus 默认底栏：首页 / 动态 / 我的；分区与搜索保留为可选标签。
     static let defaultEnabledKeys: Set<String> = [AppTab.home.key, AppTab.follow.key, AppTab.favorites.key, AppTab.mine.key]

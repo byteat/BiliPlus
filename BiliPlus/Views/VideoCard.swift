@@ -32,7 +32,7 @@ struct VideoCard: View {
     private var immersiveCard: some View {
         ZStack(alignment: .bottomLeading) {
             Color.clear
-                .aspectRatio(3 / 4, contentMode: .fit)
+                .aspectRatio(0.86, contentMode: .fit)
                 .overlay(
                     CoverImage(url: video.coverURL, cornerRadius: 22, expand: false)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)

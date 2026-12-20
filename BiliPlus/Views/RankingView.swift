@@ -14,7 +14,16 @@ struct RankingFeedView: View {
         var id: String { rawValue }
     }
 
-    @State private var mode: Mode = .ranking
+    @State private var mode: Mode = RankingFeedView.initialMode
+    private static var initialMode: Mode {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--screenshot-ranking-precious") { return .precious }
+        if args.contains("--screenshot-ranking-weekly") || args.contains("--screenshot-ranking-weekly-one") { return .weekly }
+        return .ranking
+    }
+    private var autoOpenWeeklyFirst: Bool {
+        ProcessInfo.processInfo.arguments.contains("--screenshot-ranking-weekly-one")
+    }
     @State private var region = RankRegion(id: 0, name: "全站")
     @State private var videos: [Video] = []
     @State private var isLoading = true
@@ -277,6 +286,9 @@ struct RankingFeedView: View {
         let list = await BiliService.shared.weeklyIssues()
         weeklyIssues = list
         weeklyFailed = list.isEmpty
+        if autoOpenWeeklyFirst, let first = list.first {
+            await loadWeeklyVideos(first)
+        }
     }
 
     @MainActor

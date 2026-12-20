@@ -79,3 +79,17 @@ templates/ios-build.yml             # GitHub Actions 打包模板（见下）
 ## 免责声明
 
 仅供学习与个人使用。与哔哩哔哩官方、MiniBili 及其作者无关；未使用其商标、图标、源码或私有接口。第三方客户端的账号风险请自行评估。
+
+## 本地模拟器构建（带钥匙串权限）
+
+模拟器构建需要 ad-hoc 签名并嵌入模拟器 entitlements（`application-identifier`、`keychain-access-groups`，见 `BiliPlus/BiliPlus.simulator.entitlements`），否则钥匙串写入返回 `errSecMissingEntitlement(-34018)`，登录态无法跨重启保存。`project.yml` 已按 `sdk=iphonesimulator*` 配置 `CODE_SIGN_ENTITLEMENTS` 与 `CODE_SIGN_IDENTITY = "-"`，真机签名配置保持不变。
+
+```sh
+xcodegen generate
+xcodebuild -project BiliPlus.xcodeproj -scheme BiliPlus -configuration Debug \
+  -sdk iphonesimulator -destination "generic/platform=iOS Simulator" \
+  -derivedDataPath .build/DerivedData \
+  CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY="-" build
+```
+
+验证：`codesign -d --entitlements :- <app>` 在模拟器产物上可能显示空字典，因为模拟器把 entitlements 写入二进制 `__TEXT,__entitlements` 段（`BiliPlus.app-Simulated.xcent`）；以 App 内 `--probe-keychain`（写入并读回）与杀进程后 `--probe-keychain-read` 的输出 `status=0`、`probeMatch=true` 为准。
