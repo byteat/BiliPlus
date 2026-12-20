@@ -13,6 +13,14 @@ struct ActionResult {
     }
 }
 
+/// 当前登录用户对某个视频的互动状态（用于详情页进入时回填）。
+struct VideoRelationState {
+    let liked: Bool
+    let disliked: Bool
+    let coin: Int
+    let favorited: Bool
+}
+
 private struct RelationStatusPayload: Decodable {
     let attribute: Int?
 }
@@ -115,17 +123,64 @@ extension BiliService {
         return result.ok ? .success(disliked ? "已点踩" : "已取消点踩") : result
     }
 
-    func coinVideo(aid: Int, alsoLike: Bool = false) async -> ActionResult {
+    /// 投币：multiply 为 1 或 2 枚，可选同时点赞。
+    func coinVideo(aid: Int, multiply: Int = 1, alsoLike: Bool = false) async -> ActionResult {
         guard aid > 0 else { return .failure("缺少视频 ID") }
+        let coins = max(1, min(2, multiply))
         let result = await performAction(
             "/x/web-interface/coin/add",
             form: [
                 "aid": "\(aid)",
-                "multiply": "1",
+                "multiply": "\(coins)",
                 "select_like": alsoLike ? "1" : "0",
             ]
         )
-        return result.ok ? .success("投币成功") : result
+        return result.ok ? .success("已投 \(coins) 枚硬币") : result
+    }
+
+    /// 已登录时回填当前用户对视频的点赞/点踩/投币/收藏状态；未登录或接口失败返回 nil。
+    func videoRelation(aid: Int) async -> VideoRelationState? {
+        guard aid > 0, CredentialStore.current != nil else { return nil }
+        struct RelationData: Decodable {
+            let like: Int?
+            let dislike: Int?
+            let coin: Int?
+            let favorite: Bool?
+            let fav: Int?
+
+            private enum CodingKeys: String, CodingKey { case like, dislike, coin, favorite, fav }
+
+            init(from decoder: Decoder) throws {
+                let c = try decoder.container(keyedBy: CodingKeys.self)
+                like = try? c.decodeIfPresent(Int.self, forKey: .like)
+                dislike = try? c.decodeIfPresent(Int.self, forKey: .dislike)
+                coin = try? c.decodeIfPresent(Int.self, forKey: .coin)
+                if let flag = try? c.decodeIfPresent(Bool.self, forKey: .favorite) {
+                    favorite = flag
+                } else if let number = try? c.decodeIfPresent(Int.self, forKey: .favorite) {
+                    favorite = number != 0
+                } else {
+                    favorite = nil
+                }
+                fav = try? c.decodeIfPresent(Int.self, forKey: .fav)
+            }
+        }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/archive/relation",
+                query: ["aid": "\(aid)"],
+                as: RelationData.self
+            )
+            guard envelope.code == 0, let data = envelope.data else { return nil }
+            return VideoRelationState(
+                liked: (data.like ?? 0) != 0,
+                disliked: (data.dislike ?? 0) != 0,
+                coin: data.coin ?? 0,
+                favorited: data.favorite ?? ((data.fav ?? 0) != 0)
+            )
+        } catch {
+            return nil
+        }
     }
 
     func addComment(aid: Int, message: String, root: Int64? = nil, parent: Int64? = nil) async -> ActionResult {

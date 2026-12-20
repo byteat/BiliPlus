@@ -29,6 +29,9 @@ struct VideoDetailView: View {
     @State private var showShareSheet = false
     @State private var loadingFolders = false
     @State private var tags: [String] = []
+    @State private var showCoinSheet = false
+    @State private var coinAmount = 1
+    @State private var coinAlsoLike = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var displayed: Video { fetched ?? video }
@@ -89,6 +92,10 @@ struct VideoDetailView: View {
                 ]
             )
         }
+        .animation(reduceMotion ? nil : MotionToken.ui, value: toast)
+        .sheet(isPresented: $showCoinSheet) {
+            coinSheet
+        }
         .sheet(isPresented: $showFavoritePicker) {
             NavigationStack {
                 ScrollView {
@@ -103,7 +110,10 @@ struct VideoDetailView: View {
                                         favorite: true,
                                         folderID: folder.id
                                     )
-                                    if result.ok { favorited = true }
+                                    if result.ok {
+                                        favorited = true
+                                        await refreshVideo()
+                                    }
                                     toast = result.message
                                     actionInFlight = false
                                 }
@@ -161,6 +171,13 @@ struct VideoDetailView: View {
             }
             tags = await BiliService.shared.videoTags(bvid: video.bvid)
             let aid = displayed.aid > 0 ? displayed.aid : video.aid
+            if aid > 0, AccountStore.shared.isSignedIn,
+               let relation = await BiliService.shared.videoRelation(aid: aid) {
+                liked = relation.liked
+                disliked = relation.disliked
+                coined = relation.coin > 0
+                favorited = relation.favorited
+            }
             if aid > 0 {
                 let list = await BiliService.shared.relatedVideos(aid: aid)
                 related = list.filter { $0.bvid != displayed.bvid && $0.id != displayed.id }.prefix(8).map { $0 }
@@ -173,6 +190,13 @@ struct VideoDetailView: View {
                     upMid: displayed.uploader.id
                 )
             }
+        }
+        .task(id: toast) {
+            // toast 自动消失：2.2 秒后清空，transition 由 .animation(value:) 驱动
+            guard let message = toast else { return }
+            try? await Task.sleep(for: .seconds(2.2))
+            guard !Task.isCancelled, toast == message else { return }
+            withAnimation(reduceMotion ? nil : MotionToken.ui) { toast = nil }
         }
         .onDisappear {
             // 返回时若仍是当前视频：收起为 Mini 播放器，AVPlayer 由 PlayerStore 持有，音频继续
@@ -345,11 +369,21 @@ struct VideoDetailView: View {
         }
     }
 
+    private func refreshVideo() async {
+        if let fresh = await BiliService.shared.video(bvid: displayed.bvid) {
+            fetched = fresh
+        }
+    }
+
     private var actionButtons: some View {
         HStack(spacing: 6) {
-            actionButton("点赞", systemImage: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
+            actionButton("点赞", count: displayed.stats.like, systemImage: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
                          active: liked) {
                 guard !actionInFlight else { return }
+                guard AccountStore.shared.isSignedIn else {
+                    toast = "请先登录后点赞"
+                    return
+                }
                 actionInFlight = true
                 let target = !liked
                 Task {
@@ -357,6 +391,7 @@ struct VideoDetailView: View {
                     if result.ok {
                         liked = target
                         if liked { disliked = false }
+                        await refreshVideo()
                     }
                     toast = result.message
                     actionInFlight = false
@@ -365,6 +400,10 @@ struct VideoDetailView: View {
             actionButton("点踩", systemImage: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
                          active: disliked) {
                 guard !actionInFlight else { return }
+                guard AccountStore.shared.isSignedIn else {
+                    toast = "请先登录后点踩"
+                    return
+                }
                 let target = !disliked
                 actionInFlight = true
                 Task {
@@ -372,32 +411,40 @@ struct VideoDetailView: View {
                     if result.ok {
                         disliked = target
                         if target { liked = false }
+                        await refreshVideo()
                     }
                     toast = result.message
                     actionInFlight = false
                 }
             }
-            actionButton("投币", systemImage: coined ? "bitcoinsign.circle.fill" : "bitcoinsign.circle", active: coined) {
+            actionButton("投币", count: displayed.stats.coin, systemImage: coined ? "bitcoinsign.circle.fill" : "bitcoinsign.circle", active: coined) {
                 guard !actionInFlight else { return }
                 if coined {
                     toast = "已经投过币了"
                     return
                 }
-                actionInFlight = true
-                Task {
-                    let result = await BiliService.shared.coinVideo(aid: displayed.aid)
-                    if result.ok { coined = true }
-                    toast = result.message
-                    actionInFlight = false
+                guard AccountStore.shared.isSignedIn else {
+                    toast = "请先登录后投币"
+                    return
                 }
+                coinAmount = 1
+                coinAlsoLike = false
+                showCoinSheet = true
             }
-            actionButton("收藏", systemImage: favorited ? "star.fill" : "star", active: favorited) {
+            actionButton("收藏", count: displayed.stats.favorite, systemImage: favorited ? "star.fill" : "star", active: favorited) {
                 guard !actionInFlight else { return }
+                guard AccountStore.shared.isSignedIn else {
+                    toast = "请先登录后收藏"
+                    return
+                }
                 if favorited {
                     actionInFlight = true
                     Task {
                         let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: false)
-                        if result.ok { favorited = false }
+                        if result.ok {
+                            favorited = false
+                            await refreshVideo()
+                        }
                         toast = result.message
                         actionInFlight = false
                     }
@@ -407,15 +454,14 @@ struct VideoDetailView: View {
                     actionInFlight = true
                     Task {
                         let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: true)
-                        if result.ok { favorited = true }
+                        if result.ok {
+                            favorited = true
+                            await refreshVideo()
+                        }
                         toast = result.message
                         actionInFlight = false
                     }
                 } else {
-                    guard AccountStore.shared.isSignedIn else {
-                        toast = "请先登录"
-                        return
-                    }
                     loadingFolders = true
                     Task {
                         if AccountStore.shared.profile.mid == 0 {
@@ -428,7 +474,10 @@ struct VideoDetailView: View {
                         } else if favoriteFolders.count == 1 {
                             let folder = favoriteFolders[0]
                             let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: true, folderID: folder.id)
-                            if result.ok { favorited = true }
+                            if result.ok {
+                                favorited = true
+                                await refreshVideo()
+                            }
                             toast = result.message
                         } else {
                             showFavoritePicker = true
@@ -461,9 +510,13 @@ struct VideoDetailView: View {
         }
     }
 
-    private func actionButton(_ title: String, systemImage: String, active: Bool,
+    private func actionButton(_ title: String, count: Int? = nil, systemImage: String, active: Bool,
                               action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+        let label: String = {
+            if let count, count > 0 { return "\(title) \(compactNumber(count))" }
+            return title
+        }()
+        return Button(action: action) {
             VStack(spacing: 4) {
                 Group {
                     if reduceMotion {
@@ -474,20 +527,111 @@ struct VideoDetailView: View {
                     }
                 }
                 .font(.system(size: 19, weight: .medium))
-                Text(title)
-                    .font(.caption)
+                Text(label)
+                    .font(.caption2)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             .foregroundStyle(active ? SettingsStore.shared.accent.color : .primary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 10)
             .contentShape(Rectangle())
         }
+        .accessibilityLabel(title)
+        .accessibilityValue(count.map { compactNumber($0) } ?? "")
+        .accessibilityAddTraits(active ? .isSelected : [])
         .buttonStyle(PressableButtonStyle())
         .background(
             Color(uiColor: .tertiarySystemFill),
             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
         )
+    }
+
+    private var coinSheet: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                Text("《\(displayed.title)》")
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 12) {
+                    ForEach([1, 2], id: \.self) { amount in
+                        Button {
+                            coinAmount = amount
+                        } label: {
+                            VStack(spacing: 6) {
+                                Image(systemName: amount == 1 ? "bitcoinsign.circle" : "bitcoinsign.circle.fill")
+                                    .font(.title2)
+                                Text("\(amount) 枚硬币")
+                                    .font(.subheadline.weight(.semibold))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 14)
+                            .background(
+                                Color(uiColor: coinAmount == amount ? .tertiarySystemFill : .secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .stroke(
+                                        coinAmount == amount ? SettingsStore.shared.accent.color : Color(uiColor: .separator),
+                                        lineWidth: coinAmount == amount ? 1.5 : 0.5
+                                    )
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(coinAmount == amount ? .isSelected : [])
+                    }
+                }
+                Toggle("同时点赞", isOn: $coinAlsoLike)
+                    .tint(SettingsStore.shared.accent.color)
+                    .padding(.horizontal, 4)
+                Button {
+                    Task { await submitCoin() }
+                } label: {
+                    HStack(spacing: 6) {
+                        if actionInFlight { ProgressView().controlSize(.small) }
+                        Text("确认投币")
+                            .font(.headline)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(SettingsStore.shared.accent.fillColor)
+                .disabled(actionInFlight)
+                Spacer()
+            }
+            .padding(18)
+            .background(WallpaperBackground())
+            .navigationTitle("投币")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { showCoinSheet = false }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+
+    private func submitCoin() async {
+        guard !actionInFlight else { return }
+        actionInFlight = true
+        let result = await BiliService.shared.coinVideo(
+            aid: displayed.aid,
+            multiply: coinAmount,
+            alsoLike: coinAlsoLike
+        )
+        if result.ok {
+            coined = true
+            if coinAlsoLike { liked = true }
+            await refreshVideo()
+            await AccountStore.shared.refreshProfile()
+        }
+        actionInFlight = false
+        showCoinSheet = false
+        toast = result.message
     }
 
     private var descriptionCard: some View {
