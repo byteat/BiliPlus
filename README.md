@@ -102,3 +102,9 @@ xcodebuild -project BiliPlus.xcodeproj -scheme BiliPlus -configuration Debug \
 - **分区视频列表**：`/x/web-interface/newlist` 返回的 `archives[].stat` 全为 0 且 `order` 参数不生效。App 对「最新」用 newlist 并逐条调用 `/x/web-interface/view` 回填真实统计；对「最多播放 / 最多收藏」改用该分区真实排行榜 `/x/web-interface/ranking/v2`（带真实统计）后本地按 view / favorite 排序，排行榜不可用时回退 newlist + 回填统计 + 本地排序。
 - **短信登录**：B 站 web 短信登录需要极验/图形安全验证，当前未接入验证码组件，短信面板已标注「暂不可用」并禁用按钮，请使用扫码登录。
 - **动态详情已赞 / 投票**：投票提交已传真实 `dynamic_id`；动态点赞初始态同上条。
+- **直播列表/房间信息接口**：`/xlive/web-interface/v1/second/getList` 与 `/xlive/web-room/v1/index/getInfoByRoom` 匿名访问返回 `-352` 风控；直播列表改用公开可用的 `/xlive/web-interface/v1/index/getList?platform=web&page=N`，房间详情用 `/room/v1/Room/get_info` + `/x/web-interface/card` 补主播昵称/头像，弹幕 token 用 WBI 签名的 `getDanmuInfo?id=&web_location=444.8`。
+- **直播弹幕发送**：改为真实 HTTP `/msg/sendmsg`（需登录 + csrf），按群规未实际公开发送，登录态发送未验证；未登录时界面提示「请先登录后发送弹幕」。
+- **直播聊天历史**：`/xlive/web-room/v1/dM/gethistory` 匿名返回 `room: []`，未登录时聊天列表由 WebSocket 实时弹幕填充；登录态历史记录未验证。
+- **PGC 番剧/影视播放**：`/pgc/view/web/season` 与 `/pgc/player/web/v2/playurl` 响应内容在顶层 `result`；匿名播放地址为 PCDN（`edge.mountaintoys.cn:4483` 或 302 到 `yirujs.com`），本 App 将 `upos-sz-mirrorhw*` 地址替换为常规 `upos-sz-mirrorcos/ali/08c.bilivideo.com` 镜像并给 AVURLAsset 加 out-of-band MIME `video/mp4`/`audio/mp4`，实测可出帧但首帧较慢（约 20 秒），匿名最高 480P；大会员/付费剧集仅播放试看片段或返回受限，未验证。
+- **下载断点续传跨重启**：同一次运行内暂停/继续使用 URLSession `resumeData` 续传；进行中/暂停/失败任务会持久化（重开 App 队列仍在，恢复为「已暂停」并可点继续），但跨进程复用 resumeData 的续传未在真机实测；暂停后直接重试会从 0 重新下载。
+- **离线播放**：下载完成后播放器优先读取本地 mp4（实测重开 App 从本地文件播放并续播 13.5s）；模拟器未单独切换飞行模式/断网验证。

@@ -257,7 +257,7 @@ extension BiliService {
     /// 从 baseUrl 与 backupUrl 中挑选更可靠的播放地址：
     /// 优先常规 CDN 域名/端口；带 4483 端口的 P2P 边缘节点（mountaintoys.cn）在本机代理网络下会被直接断开，
     /// 仅在没有任何常规候选时才退回使用。
-    private static func orderedPlaybackURLs(base: String?, backups: [String]?) -> [URL] {
+    private static func orderedPlaybackURLs(base: String?, backups: [String]?, preferMirrors: Bool = false) -> [URL] {
         let candidates = ([base] + (backups ?? [])).compactMap { $0 }.compactMap { resolvedHTTPSURL($0) }
         var seen = Set<String>()
         let unique = candidates.filter { seen.insert($0.absoluteString).inserted }
@@ -282,10 +282,12 @@ extension BiliService {
         for url in unique {
             let host = url.host ?? ""
             let isBad = url.port == 4483 || url.port == 8082 || badHosts.contains(where: { host.contains($0) })
-            let isRedirectingMirror = host.hasPrefix("upos-sz-mirrorhw")
             if isBad {
-                mirrors(url).forEach(append)
-            } else if isRedirectingMirror {
+                // PCDN 路径（/v1/resource/upgcxcode/… 或 edge.mountaintoys:4483）换到 upos 镜像也会 403，
+                // 直接跳过，使用同响应的常规 upos 备用地址（backupUrl）或对常规 upos 地址做镜像替换
+                continue
+            } else if preferMirrors, host.contains("bilivideo.com") {
+                // PGC：upos-sz-mirrorhw* 会 302 到不可用的 yirujs PCDN，优先用常规镜像
                 mirrors(url).forEach(append)
                 append(url)
             } else {
@@ -296,9 +298,9 @@ extension BiliService {
         return result
     }
 
-    private func makeStream(from data: WbiPlayURLData) -> PlayStream? {
+    private func makeStream(from data: WbiPlayURLData, preferMirrors: Bool = false) -> PlayStream? {
         let videos: [DashVideoTrack] = (data.dash?.video ?? []).compactMap { item in
-            let urls = Self.orderedPlaybackURLs(base: item.baseUrl, backups: item.backupUrl)
+            let urls = Self.orderedPlaybackURLs(base: item.baseUrl, backups: item.backupUrl, preferMirrors: preferMirrors)
             guard let url = urls.first else { return nil }
             return DashVideoTrack(
                 qn: item.id ?? 0,
@@ -313,7 +315,7 @@ extension BiliService {
             )
         }
         let audios: [DashAudioTrack] = (data.dash?.audio ?? []).compactMap { item in
-            let urls = Self.orderedPlaybackURLs(base: item.baseUrl, backups: item.backupUrl)
+            let urls = Self.orderedPlaybackURLs(base: item.baseUrl, backups: item.backupUrl, preferMirrors: preferMirrors)
             guard let url = urls.first else { return nil }
             return DashAudioTrack(
                 id: item.id ?? 0,
@@ -406,7 +408,7 @@ extension BiliService {
                 referer: referer
             )
             let envelope = try JSONDecoder().decode(PGCPlayV2Envelope.self, from: data)
-            if envelope.code == 0, let videoInfo = envelope.result?.videoInfo, let stream = makeStream(from: videoInfo) {
+            if envelope.code == 0, let videoInfo = envelope.result?.videoInfo, let stream = makeStream(from: videoInfo, preferMirrors: true) {
                 NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) code=0 qualities=\(stream.qualities.count) tracks=\(stream.videoTracks.count) muxed=\(stream.muxedURL != nil)")
                 return stream
             }
@@ -424,7 +426,7 @@ extension BiliService {
                 referer: referer
             )
             let envelope = try JSONDecoder().decode(PGCPlayV1Envelope.self, from: data)
-            if envelope.code == 0, let playData = envelope.result, let stream = makeStream(from: playData) {
+            if envelope.code == 0, let playData = envelope.result, let stream = makeStream(from: playData, preferMirrors: true) {
                 NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=0 qualities=\(stream.qualities.count) tracks=\(stream.videoTracks.count) muxed=\(stream.muxedURL != nil)")
                 return stream
             }

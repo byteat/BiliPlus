@@ -16,6 +16,8 @@ final class DownloadManager {
 
     private var jobs: [String: DownloadJob] = [:]
     private let storageKey = "biliplus.downloads.v1"
+    /// 正在下载/暂停/失败的任务也要落盘，重开 App 后队列仍在
+    private var persistThrottleTask: Task<Void, Never>?
 
     var activeDownloads: [DownloadTask] { tasks.filter { $0.state == .waiting || $0.state == .downloading || $0.state == .paused || $0.state == .failed } }
     var finishedTasks: [DownloadTask] { tasks.filter { $0.state == .finished } }
@@ -51,6 +53,8 @@ final class DownloadManager {
            let url = task.localURL, FileManager.default.fileExists(atPath: url.path) {
             return url
         }
+        // 指定了分 P 但该分 P 没有下载时，不能拿同视频其它分 P 的本地文件顶替（会播错集）
+        if let cid, cid > 0 { return nil }
         if let task = tasks.first(where: { $0.video.id == video.id && $0.state == .finished }),
            let url = task.localURL, FileManager.default.fileExists(atPath: url.path) {
             return url
@@ -101,6 +105,7 @@ final class DownloadManager {
             pageTitle: pageTitle
         )
         tasks.insert(task, at: 0)
+        persist()
         Task { await start(task.id) }
     }
 
@@ -141,8 +146,9 @@ final class DownloadManager {
         if !forceMuxed,
            let videoTrack = stream.bestVideoTrack(preferring: qn(for: wantedQuality)),
            let audioTrack = stream.audioTrack(preference: SettingsStore.shared.downloadAudioQuality) {
-            let actualLabel = stream.qualities.first { $0.qn == videoTrack.qn }?.label ?? tasks[index].quality
+            let actualLabel = stream.qualities.first { $0.qn == videoTrack.qn }?.label ?? (videoTrack.height > 0 ? "\(videoTrack.height)P" : tasks[index].quality)
             tasks[index].quality = actualLabel
+            NSLog("%@", "[Download] start DASH id=\(id) videoHosts=\(([videoTrack.url] + videoTrack.fallbackURLs).prefix(4).map { $0.host ?? "" }) audioHosts=\(([audioTrack.url] + audioTrack.fallbackURLs).prefix(4).map { $0.host ?? "" })")
             let job = DownloadJob(
                 id: id,
                 videoURLs: [videoTrack.url] + videoTrack.fallbackURLs,
@@ -196,6 +202,16 @@ final class DownloadManager {
     private func updateProgress(_ id: String, progress: Double) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[index].progress = min(max(progress, 0), 0.99)
+        // 进度写盘节流：每 2 秒最多一次，保证重开 App 后能看到中断时的进度
+        if persistThrottleTask == nil {
+            persistThrottleTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(2))
+                await MainActor.run {
+                    self?.persistThrottleTask = nil
+                    self?.persist()
+                }
+            }
+        }
     }
 
     private func finish(_ id: String, result: Result<URL, Error>) {
@@ -294,6 +310,7 @@ final class DownloadManager {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[index].state = .failed
         tasks[index].errorMessage = message
+        persist()
     }
 
     func pause(_ id: String) {
@@ -301,6 +318,7 @@ final class DownloadManager {
         if tasks[index].state == .downloading {
             jobs[id]?.pause()
             tasks[index].state = .paused
+            persist()
         } else if tasks[index].state == .paused || tasks[index].state == .failed {
             Task { await start(id) }
         }
@@ -325,6 +343,27 @@ final class DownloadManager {
         persist()
     }
 
+    /// 删除单个已完成任务及其本地文件（下载管理页单项删除）
+    func deleteFinished(_ id: String) {
+        guard let task = tasks.first(where: { $0.id == id }) else { return }
+        if let url = task.localURL { try? FileManager.default.removeItem(at: url) }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("BiliPlusDownload-\(id)", isDirectory: true)
+        try? FileManager.default.removeItem(at: dir)
+        tasks.removeAll { $0.id == id }
+        persist()
+    }
+
+    /// 本地文件大小（字节）
+    func fileSize(for task: DownloadTask) -> Int64 {
+        guard let url = task.localURL,
+              let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+              let size = attrs[.size] as? NSNumber else { return 0 }
+        return size.int64Value
+    }
+
+    /// 下载目录路径（用于下载管理页展示）
+    var storageDirectoryPath: String { downloadsDirectory.path }
+
     // MARK: - 持久化
 
     private struct SavedDownload: Codable {
@@ -339,11 +378,21 @@ final class DownloadManager {
         let createdAt: Date
         let pageCID: Int?
         let pageTitle: String?
+        var stateRaw: String?
+        var progress: Double?
+        var errorMessage: String?
     }
 
     private func persist() {
-        let saved: [SavedDownload] = finishedTasks.compactMap { task in
-            guard let url = task.localURL else { return nil }
+        let saved: [SavedDownload] = tasks.compactMap { task in
+            // 已完成任务记录文件路径；进行中/暂停/失败任务记录状态与进度，重启后以「已暂停」恢复
+            let fileName: String
+            if task.state == .finished {
+                guard let url = task.localURL else { return nil }
+                fileName = url.lastPathComponent
+            } else {
+                fileName = ""
+            }
             return SavedDownload(
                 id: task.id,
                 bvid: task.video.bvid,
@@ -352,10 +401,13 @@ final class DownloadManager {
                 uploaderName: task.video.uploader.name,
                 duration: task.video.duration,
                 quality: task.quality,
-                fileName: url.lastPathComponent,
+                fileName: fileName,
                 createdAt: task.createdAt,
                 pageCID: task.pageCID,
-                pageTitle: task.pageTitle
+                pageTitle: task.pageTitle,
+                stateRaw: task.state == .finished ? "finished" : (task.state == .failed ? "failed" : "paused"),
+                progress: task.progress,
+                errorMessage: task.errorMessage
             )
         }
         if let data = try? JSONEncoder().encode(saved) {
@@ -369,8 +421,6 @@ final class DownloadManager {
         else { return }
         let directory = downloadsDirectory
         for item in saved {
-            let url = directory.appendingPathComponent(item.fileName)
-            guard FileManager.default.fileExists(atPath: url.path) else { continue }
             let video = Video(
                 bvid: item.bvid,
                 title: item.title,
@@ -378,20 +428,41 @@ final class DownloadManager {
                 duration: item.duration,
                 uploader: Uploader(name: item.uploaderName)
             )
-            tasks.append(
-                DownloadTask(
-                    video: video,
-                    quality: item.quality,
-                    id: item.id,
-                    state: .finished,
-                    progress: 1,
-                    localURL: url,
-                    createdAt: item.createdAt,
-                    pageCID: item.pageCID,
-                    pageTitle: item.pageTitle
+            if (item.stateRaw ?? "finished") == "finished" {
+                let url = directory.appendingPathComponent(item.fileName)
+                guard FileManager.default.fileExists(atPath: url.path) else { continue }
+                tasks.append(
+                    DownloadTask(
+                        video: video,
+                        quality: item.quality,
+                        id: item.id,
+                        state: .finished,
+                        progress: 1,
+                        localURL: url,
+                        createdAt: item.createdAt,
+                        pageCID: item.pageCID,
+                        pageTitle: item.pageTitle
+                    )
                 )
-            )
+            } else {
+                // 上次退出时未完成的任务：恢复为「已暂停」，保留进度提示；点继续会重新解析地址并用临时目录里的 resumeData 续传
+                tasks.append(
+                    DownloadTask(
+                        video: video,
+                        quality: item.quality,
+                        id: item.id,
+                        state: .paused,
+                        progress: item.progress ?? 0,
+                        createdAt: item.createdAt,
+                        pageCID: item.pageCID,
+                        pageTitle: item.pageTitle,
+                        errorMessage: "上次退出时未完成，点继续恢复下载"
+                    )
+                )
+            }
         }
+        // 保持入队顺序：新的在前
+        tasks.sort { $0.createdAt > $1.createdAt }
     }
 }
 
@@ -450,6 +521,11 @@ private final class DownloadJob: NSObject, URLSessionDownloadDelegate, @unchecke
         self.onProgress = onProgress
         self.onFinish = onFinish
         self.tempDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("BiliPlusDownload-\(id)", isDirectory: true)
+        // 上次运行暂停/退出时落盘的 resumeData，重启后继续断点续传
+        let videoResumeURL = tempDirectory.appendingPathComponent("video.resume")
+        let audioResumeURL = tempDirectory.appendingPathComponent("audio.resume")
+        if let data = try? Data(contentsOf: videoResumeURL) { videoResumeData = data }
+        if let data = try? Data(contentsOf: audioResumeURL) { audioResumeData = data }
         super.init()
     }
 
@@ -517,6 +593,11 @@ private final class DownloadJob: NSObject, URLSessionDownloadDelegate, @unchecke
             }
         }
         group.notify(queue: .main) { [weak self] in
+            if let self {
+                // 落盘 resumeData：App 重开后可继续断点续传
+                if let data = self.videoResumeData { try? data.write(to: self.tempDirectory.appendingPathComponent("video.resume")) }
+                if let data = self.audioResumeData { try? data.write(to: self.tempDirectory.appendingPathComponent("audio.resume")) }
+            }
             self?.session?.invalidateAndCancel()
             self?.session = nil
         }
@@ -553,6 +634,13 @@ private final class DownloadJob: NSObject, URLSessionDownloadDelegate, @unchecke
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard !paused, !finished else { return }
         let isVideo = downloadTask.taskDescription == "video"
+        let status = (downloadTask.response as? HTTPURLResponse)?.statusCode ?? 0
+        if !(200..<300).contains(status) {
+            // CDN 返回 403/404 等错误页时 URLSession 仍会走 didFinishDownloadingTo，必须按状态码判失败并换下一个候选地址
+            NSLog("%@", "[Download] track=\(downloadTask.taskDescription ?? "") HTTP \(status) url=\((downloadTask.originalRequest?.url?.absoluteString ?? "").prefix(200)) -> next candidate")
+            advanceToNextCandidate(isVideo: isVideo, session: session)
+            return
+        }
         let target = tempDirectory.appendingPathComponent(isVideo ? "video.mp4" : "audio.mp4")
         do {
             try? FileManager.default.removeItem(at: target)
@@ -579,30 +667,39 @@ private final class DownloadJob: NSObject, URLSessionDownloadDelegate, @unchecke
         if let error {
             let isVideo = task.taskDescription == "video"
             // 当前 CDN 候选失败：换下一个备用地址重试该轨
-            if isVideo, videoIndex + 1 < videoURLs.count {
-                videoIndex += 1
-                videoResumeData = nil
-                videoWritten = 0
-                videoTotal = 0
-                videoTask = makeTask(url: videoURLs[videoIndex], resumeData: nil, description: "video", session: session)
-                videoTask?.resume()
-                return
-            }
-            if !isVideo, audioIndex + 1 < audioURLs.count {
-                audioIndex += 1
-                audioResumeData = nil
-                audioWritten = 0
-                audioTotal = 0
-                audioTask = makeTask(url: audioURLs[audioIndex], resumeData: nil, description: "audio", session: session)
-                audioTask?.resume()
-                return
-            }
+            if advanceToNextCandidate(isVideo: isVideo, session: session) { return }
             // 断点数据：URLSession 在部分错误下会附带 resumeData，保留以便重试续传
             if let data = (error as NSError).userInfo[NSURLSessionDownloadTaskResumeData] as? Data {
                 if isVideo { videoResumeData = data } else { audioResumeData = data }
             }
             finishOnce(.failure(error))
         }
+    }
+
+    /// 当前轨道的 CDN 候选失败（网络错误或非 2xx）：换下一个备用地址；没有更多候选返回 false
+    @discardableResult
+    private func advanceToNextCandidate(isVideo: Bool, session: URLSession) -> Bool {
+        if isVideo, videoIndex + 1 < videoURLs.count {
+            videoIndex += 1
+            videoResumeData = nil
+            videoWritten = 0
+            videoTotal = 0
+            NSLog("%@", "[Download] video fallback #\(videoIndex) host=\(videoURLs[videoIndex].host ?? "")")
+            videoTask = makeTask(url: videoURLs[videoIndex], resumeData: nil, description: "video", session: session)
+            videoTask?.resume()
+            return true
+        }
+        if !isVideo, audioIndex + 1 < audioURLs.count {
+            audioIndex += 1
+            audioResumeData = nil
+            audioWritten = 0
+            audioTotal = 0
+            NSLog("%@", "[Download] audio fallback #\(audioIndex) host=\(audioURLs[audioIndex].host ?? "")")
+            audioTask = makeTask(url: audioURLs[audioIndex], resumeData: nil, description: "audio", session: session)
+            audioTask?.resume()
+            return true
+        }
+        return false
     }
 
     private func finishOnce(_ result: Result<URL, Error>) {

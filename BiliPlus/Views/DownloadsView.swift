@@ -2,6 +2,9 @@ import SwiftUI
 
 /// 下载管理：真实下载任务、进度、暂停/继续、取消，已完成可离线播放。
 struct DownloadsView: View {
+    @State private var pendingDelete: DownloadTask?
+    @State private var showClearConfirm = false
+
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
@@ -18,7 +21,7 @@ struct DownloadsView: View {
                         finishedGroup(DownloadManager.shared.groupedFinished[index])
                     }
                     Button("清除已完成") {
-                        DownloadManager.shared.clearFinished()
+                        showClearConfirm = true
                     }
                     .buttonStyle(.bordered)
                 }
@@ -30,6 +33,16 @@ struct DownloadsView: View {
                         message: "在视频播放页点击「下载」即可离线缓存"
                     )
                 }
+
+                if !DownloadManager.shared.finishedTasks.isEmpty {
+                    VStack(spacing: 4) {
+                        Text("保存位置：App 文稿/Downloads（可在「文件」App 的“我的 iPhone → BiliPlus”中查看）")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.top, 4)
+                }
             }
             .padding(16)
             .padding(.bottom, 40)
@@ -37,6 +50,24 @@ struct DownloadsView: View {
         .background(WallpaperBackground())
         .navigationTitle("下载管理")
         .navigationBarTitleDisplayMode(.inline)
+        .alert("删除已下载视频？", isPresented: Binding(
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }
+        )) {
+            Button("删除", role: .destructive) {
+                if let task = pendingDelete { DownloadManager.shared.deleteFinished(task.id) }
+                pendingDelete = nil
+            }
+            Button("取消", role: .cancel) { pendingDelete = nil }
+        } message: {
+            Text("将同时删除本地文件「\(pendingDelete?.video.title ?? "")」，删除后需重新下载。")
+        }
+        .alert("清除全部已完成下载？", isPresented: $showClearConfirm) {
+            Button("清除全部", role: .destructive) { DownloadManager.shared.clearFinished() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将删除 \(DownloadManager.shared.finishedTasks.count) 个已下载视频的本地文件。")
+        }
     }
 
     @ViewBuilder
@@ -140,25 +171,38 @@ struct DownloadsView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(group.tasks) { task in
-                    NavigationLink(value: Route.video(task.video)) {
-                        HStack(spacing: 6) {
-                            Image(systemName: "play.circle.fill")
-                                .font(.caption2)
-                                .foregroundStyle(SettingsStore.shared.accent.color)
-                            Text(task.quality)
-                                .font(.caption2)
-                            Text("离线可播放")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                    HStack(spacing: 6) {
+                        NavigationLink(value: Route.video(task.video)) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "play.circle.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(SettingsStore.shared.accent.color)
+                                Text(task.quality)
+                                    .font(.caption2)
+                                Text("离线可播放 · \(fileSizeText(task))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.leading, 12)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                         }
-                        .padding(.leading, 12)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        Button(role: .destructive) {
+                            pendingDelete = task
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.caption)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("删除下载 \(task.video.title)")
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(12)
@@ -174,5 +218,11 @@ struct DownloadsView: View {
         case .finished: return "已完成"
         case .failed: return "失败"
         }
+    }
+
+    private func fileSizeText(_ task: DownloadTask) -> String {
+        let bytes = DownloadManager.shared.fileSize(for: task)
+        guard bytes > 0 else { return "未知大小" }
+        return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 }

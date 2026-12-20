@@ -855,6 +855,7 @@ struct PlayerView: View {
 
         // 1) 本地下载文件优先，不依赖网络
         if let local = DownloadManager.shared.localURL(for: video, cid: cid) {
+            NSLog("%@", "[Player] local file cid=\(cid) file=\(local.lastPathComponent) resume=\(resumePosition)")
             let localItem = makeAssetItem(url: local)
             // 用本地文件实际时长回填：PlayerStore.play 用的是 video.duration（多 P 视频的总时长），
             // 不回填会导致进度条总时长、剩余时间与可拖动上限错误。

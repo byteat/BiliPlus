@@ -28,7 +28,8 @@ struct DownloadTask: Identifiable, Hashable {
         createdAt: Date = Date(),
         totalBytes: Int64 = 0,
         pageCID: Int? = nil,
-        pageTitle: String? = nil
+        pageTitle: String? = nil,
+        errorMessage: String? = nil
     ) {
         self.id = id ?? video.id
         self.video = video
@@ -40,5 +41,6 @@ struct DownloadTask: Identifiable, Hashable {
         self.totalBytes = totalBytes
         self.pageCID = pageCID
         self.pageTitle = pageTitle
+        self.errorMessage = errorMessage
     }
 }
