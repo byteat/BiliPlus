@@ -15,6 +15,8 @@ struct LiveRoomView: View {
     }()
     @State private var isLoadingStream = true
     @State private var danmakuConnection: LiveDanmakuService?
+    @State private var roomDetail: LiveRoomDetail?
+    @State private var wsStatus = "正在连接弹幕…"
     @State private var streamError = ""
     @State private var isPlaying = true
     @State private var messages: [LiveChatMessage] = []
@@ -30,6 +32,25 @@ struct LiveRoomView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var roomNumber: Int { room.id }
+    private var displayTitle: String {
+        let value = roomDetail?.title ?? ""
+        return value.isEmpty ? room.title : value
+    }
+    private var displayUname: String {
+        let value = roomDetail?.uname ?? ""
+        return value.isEmpty ? room.uname : value
+    }
+    private var displayFace: String { (roomDetail?.faceURL.isEmpty == false) ? roomDetail!.faceURL : room.faceURL }
+    private var displayCover: String { (roomDetail?.coverURL.isEmpty == false) ? roomDetail!.coverURL : room.coverURL }
+    private var displayArea: String { (roomDetail?.areaName.isEmpty == false) ? roomDetail!.areaName : room.areaName }
+    private var displayWatched: String {
+        if let detail = roomDetail {
+            if !detail.watchedText.isEmpty { return detail.watchedText }
+            if detail.online > 0 { return "人气 \(detail.online)" }
+        }
+        return room.watchedText
+    }
+    private var isLiveNow: Bool { roomDetail?.liveStatus != 0 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,27 +59,34 @@ struct LiveRoomView: View {
             composer
         }
         .background(WallpaperBackground())
-        .navigationTitle(room.title)
+        .navigationTitle(displayTitle)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { moreMenu }
         }
         .task {
+            if let detail = await BiliService.shared.liveRoomDetail(roomID: room.id) {
+                roomDetail = detail
+            }
             await loadStream()
-            if AccountStore.shared.isSignedIn, room.uid > 0 {
-                following = await BiliService.shared.relationStatus(mid: room.uid) ?? false
+            let anchorUID = roomDetail?.uid ?? room.uid
+            if AccountStore.shared.isSignedIn, anchorUID > 0 {
+                following = await BiliService.shared.relationStatus(mid: anchorUID) ?? false
             }
             let service = LiveDanmakuService.shared
-            service.onMessage = { text in
+            service.onMessage = { author, text in
                 messages.append(
                     LiveChatMessage(
                         id: "ws-\(UUID().uuidString)",
-                        author: "弹幕",
+                        author: author,
                         text: text,
                         timeText: "",
                         isMine: false
                     )
                 )
+            }
+            service.onStatus = { status in
+                wsStatus = status
             }
             danmakuConnection = service
             await service.connect(roomID: room.id)
@@ -95,15 +123,18 @@ struct LiveRoomView: View {
     private func refreshChat() async {
         let history = await BiliService.shared.liveChatHistory(roomID: room.id)
         guard !history.isEmpty else { return }
-        let mine = messages.filter(\.isMine)
-        messages = history + mine
+        // 只合并历史消息，不用历史整表覆盖已通过 WebSocket 收到的实时弹幕/本地提示
+        let keep = messages.filter { message in
+            message.isMine || message.id.hasPrefix("ws-") || message.id.hasPrefix("local-") || message.id.hasPrefix("sys-")
+        }
+        messages = history + keep
     }
 
     // MARK: 直播画面
 
     private var stage: some View {
         ZStack {
-            CoverImage(url: room.coverURL, cornerRadius: 0)
+            CoverImage(url: displayCover, cornerRadius: 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(Color.black.opacity(0.35))
 
@@ -140,17 +171,23 @@ struct LiveRoomView: View {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(spacing: 6) {
-                            PillLabel("直播中", symbol: "dot.radiowaves.left.and.right")
-                            if !room.watchedText.isEmpty {
-                                PillLabel(room.watchedText, symbol: "eye.fill")
+                            PillLabel(isLiveNow ? "直播中" : "未开播", symbol: "dot.radiowaves.left.and.right")
+                            if !displayWatched.isEmpty {
+                                PillLabel(displayWatched, symbol: "eye.fill")
                             }
                         }
                         HStack(spacing: 6) {
-                            AsyncAvatar(url: room.faceURL, size: 22)
-                            Text(room.uname)
+                            AsyncAvatar(url: displayFace, size: 22)
+                            Text(displayUname)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.white)
                                 .lineLimit(1)
+                            if !displayArea.isEmpty {
+                                Text("· \(displayArea)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.white.opacity(0.85))
+                                    .lineLimit(1)
+                            }
                         }
                     }
                     Spacer()
@@ -209,7 +246,7 @@ struct LiveRoomView: View {
         streamError = ""
         defer { isLoadingStream = false }
         guard let info = await BiliService.shared.livePlayInfo(roomID: room.id) else {
-            streamError = "暂无可用的直播流（可能未开播或仅提供 FLV）"
+            streamError = isLiveNow ? "暂无可用的直播流（尝试 HLS/FLV 均未取到地址）" : "主播暂未开播"
             return
         }
         let asset = AVURLAsset(
@@ -340,19 +377,24 @@ struct LiveRoomView: View {
             messages.append(LiveChatMessage(id: "sys-\(UUID().uuidString)", author: "系统", text: "请先登录后发送弹幕", timeText: "", isMine: false))
             return
         }
-        messages.append(
-            LiveChatMessage(
-                id: "local-\(UUID().uuidString)",
-                author: "我",
-                text: text,
-                timeText: "",
-                isMine: true
-            )
-        )
+        guard isLiveNow else {
+            messages.append(LiveChatMessage(id: "sys-\(UUID().uuidString)", author: "系统", text: "主播未开播，无法发送弹幕", timeText: "", isMine: false))
+            return
+        }
         draft = ""
         Task {
             let ok = await LiveDanmakuService.shared.send(text)
-            if !ok {
+            if ok {
+                messages.append(
+                    LiveChatMessage(
+                        id: "local-\(UUID().uuidString)",
+                        author: "我",
+                        text: text,
+                        timeText: "",
+                        isMine: true
+                    )
+                )
+            } else {
                 messages.append(LiveChatMessage(id: "sys-\(UUID().uuidString)", author: "系统", text: "弹幕发送失败，请检查登录状态", timeText: "", isMine: false))
             }
         }
@@ -364,10 +406,11 @@ struct LiveRoomView: View {
             messages.append(LiveChatMessage(id: "sys-\(UUID().uuidString)", author: "系统", text: "请先登录后关注主播", timeText: "", isMine: false))
             return
         }
-        guard room.uid > 0 else { return }
+        let anchorUID = roomDetail?.uid ?? room.uid
+        guard anchorUID > 0 else { return }
         followBusy = true
         Task {
-            let result = await BiliService.shared.followUser(mid: room.uid, follow: target)
+            let result = await BiliService.shared.followUser(mid: anchorUID, follow: target)
             if result.ok { following = target }
             messages.append(LiveChatMessage(id: "sys-\(UUID().uuidString)", author: "系统", text: result.message, timeText: "", isMine: false))
             followBusy = false

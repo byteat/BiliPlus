@@ -19,6 +19,7 @@ struct MovieFeedView: View {
     @State private var notice = ""
     @State private var showNotice = false
     @State private var isLoadingMore = false
+    @State private var loadError = ""
 
     private let columns = [
         GridItem(.flexible(), spacing: 12),
@@ -52,11 +53,23 @@ struct MovieFeedView: View {
                 ProgressView("正在加载\(category.name)…")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 60)
+            } else if items.isEmpty, !loadError.isEmpty {
+                VStack(spacing: 12) {
+                    EmptyStateView(
+                        symbol: "wifi.exclamationmark",
+                        title: "加载失败",
+                        message: loadError
+                    )
+                    Button("重试") {
+                        Task { await load(reset: true) }
+                    }
+                    .buttonStyle(.bordered)
+                }
             } else if items.isEmpty {
                 EmptyStateView(
                     symbol: "film",
                     title: "暂无内容",
-                    message: "换个分类或稍后重试"
+                    message: "换个分类看看"
                 )
             } else {
                 LazyVGrid(columns: columns, spacing: 14) {
@@ -91,10 +104,14 @@ struct MovieFeedView: View {
 
     private func posterCard(_ item: BangumiItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            CoverImage(url: item.coverURL, cornerRadius: 12)
-                .frame(maxWidth: .infinity)
-                .aspectRatio(3 / 4, contentMode: .fill)
-                .clipped()
+            // 与首页/动态网格相同的稳定写法：先定 3:4 格子尺寸再 overlay 图片，避免 fill 按原图尺寸撑开
+            Color.clear
+                .aspectRatio(3 / 4, contentMode: .fit)
+                .overlay(
+                    CoverImage(url: item.coverURL, cornerRadius: 12, expand: false)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                )
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(alignment: .topLeading) {
                     if !item.badge.isEmpty {
                         Text(item.badge)
@@ -123,6 +140,7 @@ struct MovieFeedView: View {
     private func load(reset: Bool) async {
         if reset {
             isLoading = true
+            loadError = ""
             page = 1
             items = []
             hasNext = false
@@ -134,6 +152,16 @@ struct MovieFeedView: View {
             isLoadingMore = false
         }
         let result = await BiliService.shared.pgcIndex(seasonType: category.id, page: page)
+        if result.failed {
+            if reset {
+                items = []
+                loadError = "网络异常或接口风控，请稍后重试"
+            } else {
+                loadError = "加载更多失败，请稍后重试"
+            }
+            hasNext = !reset && hasNext
+            return
+        }
         if reset {
             items = result.items
         } else {
@@ -358,13 +386,9 @@ struct BangumiDetailView: View {
         isLoading = true
         defer { isLoading = false }
         season = await BiliService.shared.pgcSeason(seasonID: item.id)
-        if AccountStore.shared.isSignedIn {
-            let list = await BiliService.shared.followingPGC(type: 1, page: 1)
-            followed = list.0.contains { $0.id == item.id }
-            if !followed {
-                let movies = await BiliService.shared.followingPGC(type: 2, page: 1)
-                followed = movies.0.contains { $0.id == item.id }
-            }
+        // 追番状态直接取详情接口的 user_status.follow（旧实现只在「我的追番」第一页里查找，追番超过 20 条会误判未追番）
+        if let season {
+            followed = season.followed
         }
         if let season, let first = season.episodes.first {
             selectedEpisodeID = first.id

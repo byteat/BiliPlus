@@ -327,14 +327,16 @@ final class APIClient {
         query: [String: String] = [:],
         host: String = "https://api.bilibili.com",
         signed: Bool = false,
-        bootstrapDevice: Bool = true
+        bootstrapDevice: Bool = true,
+        referer: String? = nil
     ) async throws -> Data {
         let request = try await makeRequest(
             path,
             query: query,
             host: host,
             signed: signed,
-            bootstrapDevice: bootstrapDevice
+            bootstrapDevice: bootstrapDevice,
+            referer: referer
         )
         let (data, response) = try await dataWithRetry(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {

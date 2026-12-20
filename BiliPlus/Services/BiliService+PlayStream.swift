@@ -169,9 +169,21 @@ private struct WbiPlayURLData: Decodable {
     }
 }
 
-private struct PGCPlayPayload: Decodable {
-    let videoInfo: WbiPlayURLData?
-    private enum CodingKeys: String, CodingKey { case videoInfo = "video_info" }
+/// `/pgc/player/web/v2/playurl` 与 `/pgc/player/web/playurl` 都把内容放在顶层 `result`（不是 `data`）
+private struct PGCPlayV2Envelope: Decodable {
+    struct Result: Decodable {
+        let videoInfo: WbiPlayURLData?
+        private enum CodingKeys: String, CodingKey { case videoInfo = "video_info" }
+    }
+    let code: Int?
+    let message: String?
+    let result: Result?
+}
+
+private struct PGCPlayV1Envelope: Decodable {
+    let code: Int?
+    let message: String?
+    let result: WbiPlayURLData?
 }
 
 extension BiliService {
@@ -250,13 +262,38 @@ extension BiliService {
         var seen = Set<String>()
         let unique = candidates.filter { seen.insert($0.absoluteString).inserted }
         let badHosts = ["mountaintoys.cn", "mcdn.bilivideo.cn", "yirujs.com"]
-        // 排除 4483 的 P2P 边缘节点、8082 的 mcdn 节点与已知 TLS 握手失败的 yirujs 系 CDN；
-        // 这些节点不再作为兜底尝试，全部被过滤时由调用方回退 html5 合流线路
-        return unique.filter { url in
-            let host = url.host ?? ""
-            return url.port != 4483 && url.port != 8082
-                && !badHosts.contains(where: { host.contains($0) })
+        // PGC 等接口返回的 PCDN 边缘节点（mountaintoys:4483）与 upos-sz-mirrorhw* 会 302 到 yirujs 系 PCDN，
+        // 在本机网络下不可用；同一 path+query 换到常规 upos 镜像即可正常 206 返回（已用 curl 验证）。
+        let mirrorHosts = ["upos-sz-mirrorcos.bilivideo.com", "upos-sz-mirrorali.bilivideo.com", "upos-sz-mirror08c.bilivideo.com"]
+        func mirrors(_ url: URL) -> [URL] {
+            guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return [] }
+            return mirrorHosts.compactMap { host in
+                var copy = comps
+                copy.host = host
+                copy.port = nil
+                return copy.url
+            }
         }
+        var result: [URL] = []
+        var resultSeen = Set<String>()
+        func append(_ url: URL) {
+            if resultSeen.insert(url.absoluteString).inserted { result.append(url) }
+        }
+        for url in unique {
+            let host = url.host ?? ""
+            let isBad = url.port == 4483 || url.port == 8082 || badHosts.contains(where: { host.contains($0) })
+            let isRedirectingMirror = host.hasPrefix("upos-sz-mirrorhw")
+            if isBad {
+                mirrors(url).forEach(append)
+            } else if isRedirectingMirror {
+                mirrors(url).forEach(append)
+                append(url)
+            } else {
+                append(url)
+                if host.contains("bilivideo.com") { mirrors(url).forEach(append) }
+            }
+        }
+        return result
     }
 
     private func makeStream(from data: WbiPlayURLData) -> PlayStream? {
@@ -359,25 +396,41 @@ extension BiliService {
         if let cid, cid > 0 { query["cid"] = "\(cid)" }
         if !bvid.isEmpty { query["bvid"] = bvid }
 
-        if let envelope = try? await APIClient.shared.envelope(
-            "/pgc/player/web/v2/playurl",
-            query: query,
-            signed: true,
-            as: PGCPlayPayload.self
-        ), envelope.code == 0, let videoInfo = envelope.data?.videoInfo,
-           let stream = makeStream(from: videoInfo) {
-            return stream
+        let referer = "https://www.bilibili.com/bangumi/play/ep\(episodeID)"
+        // 线路 1：v2 接口（顶层 result.video_info）
+        do {
+            let data = try await APIClient.shared.getData(
+                "/pgc/player/web/v2/playurl",
+                query: query,
+                signed: true,
+                referer: referer
+            )
+            let envelope = try JSONDecoder().decode(PGCPlayV2Envelope.self, from: data)
+            if envelope.code == 0, let videoInfo = envelope.result?.videoInfo, let stream = makeStream(from: videoInfo) {
+                NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) code=0 qualities=\(stream.qualities.count) tracks=\(stream.videoTracks.count) muxed=\(stream.muxedURL != nil)")
+                return stream
+            }
+            NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) code=\(envelope.code ?? -1) message=\(envelope.message ?? "") videoInfo=\(envelope.result?.videoInfo != nil)")
+        } catch {
+            NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) error=\(error.localizedDescription)")
         }
 
-        // 旧版回退接口
-        if let envelope = try? await APIClient.shared.envelope(
-            "/pgc/player/web/playurl",
-            query: query,
-            signed: true,
-            as: WbiPlayURLData.self
-        ), envelope.code == 0, let data = envelope.data,
-           let stream = makeStream(from: data) {
-            return stream
+        // 线路 2：旧版回退接口（顶层 result 即播放数据）
+        do {
+            let data = try await APIClient.shared.getData(
+                "/pgc/player/web/playurl",
+                query: query,
+                signed: true,
+                referer: referer
+            )
+            let envelope = try JSONDecoder().decode(PGCPlayV1Envelope.self, from: data)
+            if envelope.code == 0, let playData = envelope.result, let stream = makeStream(from: playData) {
+                NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=0 qualities=\(stream.qualities.count) tracks=\(stream.videoTracks.count) muxed=\(stream.muxedURL != nil)")
+                return stream
+            }
+            NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=\(envelope.code ?? -1) message=\(envelope.message ?? "")")
+        } catch {
+            NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) error=\(error.localizedDescription)")
         }
         return nil
     }

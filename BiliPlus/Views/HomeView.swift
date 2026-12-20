@@ -30,6 +30,10 @@ struct HomeView: View {
     @State private var liveRooms: [LiveRoomItem] = []
     @State private var isLoading = false
     @State private var isLoadingLive = false
+    @State private var livePage = 1
+    @State private var liveHasMore = false
+    @State private var liveError = ""
+    @State private var isLoadingMoreLive = false
     @State private var loadedFeeds: Set<HomeFeed> = []
     @State private var recommendPage = 1
     @Namespace private var tabNamespace
@@ -84,6 +88,15 @@ struct HomeView: View {
         .onAppear {
             if ProcessInfo.processInfo.arguments.contains("--screenshot-ranking") {
                 feed = .ranking
+            }
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-live") {
+                feed = .live
+            }
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-bangumi") {
+                feed = .bangumi
+            }
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-movie") {
+                feed = .movie
             }
         }
         .task(id: feed) {
@@ -230,6 +243,18 @@ struct HomeView: View {
     private var liveList: some View {
         if isLoadingLive && liveRooms.isEmpty {
             loadingView
+        } else if liveRooms.isEmpty, !liveError.isEmpty {
+            VStack(spacing: 12) {
+                EmptyStateView(
+                    symbol: "wifi.exclamationmark",
+                    title: "直播加载失败",
+                    message: liveError
+                )
+                Button("重试") {
+                    Task { await load() }
+                }
+                .buttonStyle(.bordered)
+            }
         } else if liveRooms.isEmpty {
             EmptyStateView(
                 symbol: "dot.radiowaves.left.and.right",
@@ -243,6 +268,22 @@ struct HomeView: View {
                         liveRow(room)
                     }
                     .buttonStyle(PressableButtonStyle())
+                }
+                if liveHasMore {
+                    Button {
+                        Task { await loadMoreLive() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            if isLoadingMoreLive { ProgressView().controlSize(.small) }
+                            Text(isLoadingMoreLive ? "加载中…" : "加载更多")
+                                .font(.caption.weight(.medium))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 44)
+                    }
+                    .buttonStyle(.plain)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .disabled(isLoadingMoreLive)
                 }
             }
         }
@@ -332,10 +373,35 @@ struct HomeView: View {
             videos = await BiliService.shared.popular(page: recommendPage)
         case .live:
             isLoadingLive = true
-            liveRooms = await BiliService.shared.liveRecommendations()
+            liveError = ""
+            livePage = 1
+            let outcome = await BiliService.shared.liveRecommendationsOutcome(page: 1)
+            liveRooms = outcome.rooms
+            liveHasMore = !outcome.rooms.isEmpty && !outcome.failed
+            if outcome.failed {
+                liveError = "网络异常或接口风控，请稍后重试"
+            }
             isLoadingLive = false
         case .ranking, .bangumi, .movie:
             break
         }
+    }
+
+    @MainActor
+    private func loadMoreLive() async {
+        guard !isLoadingMoreLive, liveHasMore else { return }
+        isLoadingMoreLive = true
+        defer { isLoadingMoreLive = false }
+        let next = livePage + 1
+        let outcome = await BiliService.shared.liveRecommendationsOutcome(page: next)
+        if outcome.failed {
+            liveError = "加载更多失败，请稍后重试"
+            return
+        }
+        let existing = Set(liveRooms.map(\.id))
+        let fresh = outcome.rooms.filter { !existing.contains($0.id) }
+        liveRooms.append(contentsOf: fresh)
+        livePage = next
+        liveHasMore = !outcome.rooms.isEmpty && !fresh.isEmpty
     }
 }

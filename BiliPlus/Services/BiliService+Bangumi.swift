@@ -3,6 +3,7 @@ import Foundation
 struct BangumiIndexPage {
     let items: [BangumiItem]
     let hasNext: Bool
+    var failed: Bool = false
 }
 
 private struct PGCIndexPayload: Decodable {
@@ -29,6 +30,7 @@ private struct PGCIndexPayload: Decodable {
 private struct PGCSeasonPayload: Decodable {
     struct Rating: Decodable { let score: Double? }
     struct Area: Decodable { let name: String? }
+    struct UserStatus: Decodable { let follow: Int? }
     struct Episode: Decodable {
         let id: Int?
         let epID: Int?
@@ -39,10 +41,13 @@ private struct PGCSeasonPayload: Decodable {
         let longTitle: String?
         let cover: String?
         let duration: Int?
+        let badge: String?
+        let showTitle: String?
         private enum CodingKeys: String, CodingKey {
-            case id, aid, bvid, cid, title, cover, duration
+            case id, aid, bvid, cid, title, cover, duration, badge
             case epID = "ep_id"
             case longTitle = "long_title"
+            case showTitle = "show_title"
         }
     }
     let seasonID: Int?
@@ -52,10 +57,19 @@ private struct PGCSeasonPayload: Decodable {
     let rating: Rating?
     let areas: [Area]?
     let episodes: [Episode]?
+    let userStatus: UserStatus?
     private enum CodingKeys: String, CodingKey {
         case title, cover, evaluate, rating, areas, episodes
         case seasonID = "season_id"
+        case userStatus = "user_status"
     }
+}
+
+/// `/pgc/view/web/season` 的响应把内容放在顶层 `result`（不是 `data`）
+private struct PGCSeasonEnvelope: Decodable {
+    let code: Int?
+    let message: String?
+    let result: PGCSeasonPayload?
 }
 
 extension BiliService {
@@ -85,7 +99,8 @@ extension BiliService {
                 as: PGCIndexPayload.self
             )
             guard envelope.code == 0, let payload = envelope.data else {
-                return BangumiIndexPage(items: [], hasNext: false)
+                NSLog("%@", "[Bangumi] index seasonType=\(seasonType) page=\(page) code=\(envelope.code) message=\(envelope.message ?? "") failed=true")
+                return BangumiIndexPage(items: [], hasNext: false, failed: true)
             }
             let items = (payload.list ?? []).compactMap { item -> BangumiItem? in
                 guard let id = item.seasonID, id > 0 else { return nil }
@@ -97,9 +112,11 @@ extension BiliService {
                     badge: item.badge ?? ""
                 )
             }
+            NSLog("%@", "[Bangumi] index seasonType=\(seasonType) page=\(page) code=0 count=\(items.count) hasNext=\(payload.hasNext ?? 0)")
             return BangumiIndexPage(items: items, hasNext: (payload.hasNext ?? 0) != 0)
         } catch {
-            return BangumiIndexPage(items: [], hasNext: false)
+            NSLog("%@", "[Bangumi] index seasonType=\(seasonType) page=\(page) error=\(error.localizedDescription)")
+            return BangumiIndexPage(items: [], hasNext: false, failed: true)
         }
     }
 
@@ -107,12 +124,16 @@ extension BiliService {
     func pgcSeason(seasonID: Int) async -> BangumiSeason? {
         guard seasonID > 0 else { return nil }
         do {
-            let envelope = try await APIClient.shared.envelope(
+            // 该接口返回顶层 result，不是 data：用原始 Data 解码 PGCSeasonEnvelope
+            let data = try await APIClient.shared.getData(
                 "/pgc/view/web/season",
-                query: ["season_id": "\(seasonID)"],
-                as: PGCSeasonPayload.self
+                query: ["season_id": "\(seasonID)"]
             )
-            guard envelope.code == 0, let payload = envelope.data else { return nil }
+            let envelope = try JSONDecoder().decode(PGCSeasonEnvelope.self, from: data)
+            guard envelope.code == 0, let payload = envelope.result else {
+                NSLog("%@", "[Bangumi] season id=\(seasonID) code=\(envelope.code ?? -1) message=\(envelope.message ?? "") failed=true")
+                return nil
+            }
             let episodes = (payload.episodes ?? []).compactMap { item -> BangumiEpisode? in
                 let epID = item.epID ?? item.id ?? 0
                 guard epID > 0 else { return nil }
@@ -124,19 +145,24 @@ extension BiliService {
                     title: item.title ?? "第 \(epID) 话",
                     longTitle: item.longTitle ?? "",
                     coverURL: item.cover ?? payload.cover ?? "",
-                    duration: (item.duration ?? 0) / 1000
+                    duration: (item.duration ?? 0) / 1000,
+                    badge: item.badge ?? ""
                 )
             }
-            return BangumiSeason(
+            let season = BangumiSeason(
                 id: payload.seasonID ?? seasonID,
                 title: payload.title ?? "番剧",
                 coverURL: payload.cover ?? "",
                 evaluate: payload.evaluate ?? "",
                 score: payload.rating?.score ?? 0,
                 areas: (payload.areas ?? []).compactMap(\.name),
-                episodes: episodes
+                episodes: episodes,
+                followed: (payload.userStatus?.follow ?? 0) != 0
             )
+            NSLog("%@", "[Bangumi] season id=\(seasonID) code=0 title=\(season.title.prefix(24)) episodes=\(episodes.count) score=\(season.score) follow=\(season.followed)")
+            return season
         } catch {
+            NSLog("%@", "[Bangumi] season id=\(seasonID) error=\(error.localizedDescription)")
             return nil
         }
     }

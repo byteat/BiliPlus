@@ -42,10 +42,13 @@ struct FollowPGCView: View {
                         ForEach(items) { item in
                             NavigationLink(value: Route.bangumi(item)) {
                                 VStack(alignment: .leading, spacing: 6) {
-                                    CoverImage(url: item.coverURL, cornerRadius: 10)
-                                        .frame(maxWidth: .infinity)
-                                        .aspectRatio(3 / 4, contentMode: .fill)
-                                        .clipped()
+                                    Color.clear
+                                        .aspectRatio(3 / 4, contentMode: .fit)
+                                        .overlay(
+                                            CoverImage(url: item.coverURL, cornerRadius: 10, expand: false)
+                                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                        )
+                                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                     Text(item.title)
                                         .font(.caption.weight(.semibold))
                                         .foregroundStyle(.primary)

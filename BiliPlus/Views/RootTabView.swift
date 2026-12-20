@@ -52,6 +52,8 @@ struct RootTabView: View {
     @State private var pendingDownloadBVID: String?
     @State private var pendingDynamicDetailID: String?
     @State private var pendingDynamicSpaceMID: Int?
+    @State private var pendingLiveRoomID: Int?
+    @State private var pendingBangumiID: Int?
     @State private var downloadPauseAfter: Double?
     @State private var pendingUserMID: Int?
     @State private var showLoginCover = false
@@ -90,6 +92,14 @@ struct RootTabView: View {
         if let index = args.firstIndex(of: "--screenshot-dynamic-space"), args.indices.contains(index + 1) {
             dynamicSpaceMID = Int(args[index + 1])
         }
+        var liveRoomID: Int?
+        if let index = args.firstIndex(of: "--screenshot-live"), args.indices.contains(index + 1) {
+            liveRoomID = Int(args[index + 1])
+        }
+        var bangumiID: Int?
+        if let index = args.firstIndex(of: "--screenshot-bangumi"), args.indices.contains(index + 1) {
+            bangumiID = Int(args[index + 1])
+        }
         if args.contains("--screenshot-settings") {
             initialPath.append(Route.settings)
         } else if args.contains("--screenshot-video") {
@@ -125,6 +135,8 @@ struct RootTabView: View {
         _pendingDownloadBVID = State(initialValue: downloadBVID)
         _pendingDynamicDetailID = State(initialValue: dynamicDetailID)
         _pendingDynamicSpaceMID = State(initialValue: dynamicSpaceMID)
+        _pendingLiveRoomID = State(initialValue: liveRoomID)
+        _pendingBangumiID = State(initialValue: bangumiID)
         _downloadPauseAfter = State(initialValue: pauseAfter)
         _pendingUserMID = State(initialValue: userMID)
         _showLoginCover = State(initialValue: args.contains("--screenshot-login-sms") || args.contains("--screenshot-login-qr"))
@@ -278,6 +290,30 @@ struct RootTabView: View {
                 } else {
                     NSLog("%@", "[Dynamic] space probe mid=\(mid) items=0 failed=\(page.failed)")
                 }
+            }
+            // --screenshot-live <room_id>：拉取真实直播间信息后进入直播间（验证直播流/弹幕）
+            if let roomID = pendingLiveRoomID {
+                pendingLiveRoomID = nil
+                if let detail = await BiliService.shared.liveRoomDetail(roomID: roomID) {
+                    let item = LiveRoomItem(
+                        id: detail.roomID,
+                        uid: detail.uid,
+                        title: detail.title.isEmpty ? "直播间 \(roomID)" : detail.title,
+                        uname: detail.uname.isEmpty ? "主播" : detail.uname,
+                        coverURL: detail.coverURL,
+                        faceURL: detail.faceURL,
+                        areaName: detail.areaName,
+                        watchedText: detail.watchedText
+                    )
+                    path.append(Route.live(item))
+                } else {
+                    NSLog("%@", "[Live] probe room=\(roomID) detail unavailable")
+                }
+            }
+            // --screenshot-bangumi <season_id>：进入真实番剧/影视详情
+            if let seasonID = pendingBangumiID {
+                pendingBangumiID = nil
+                path.append(Route.bangumi(BangumiItem(id: seasonID, title: "番剧详情", coverURL: "", indexShow: "", badge: "")))
             }
             // --screenshot-user <mid>：进入真实 UP 主空间（公开接口，无需登录）
             if let mid = pendingUserMID {

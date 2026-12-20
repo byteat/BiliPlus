@@ -17,6 +17,7 @@ struct BangumiEpisode: Identifiable, Hashable {
     let longTitle: String
     let coverURL: String
     let duration: Int
+    var badge: String = ""
 
     var displayTitle: String {
         longTitle.isEmpty ? title : "\(title) · \(longTitle)"
@@ -31,4 +32,5 @@ struct BangumiSeason: Identifiable, Hashable {
     let score: Double
     let areas: [String]
     let episodes: [BangumiEpisode]
+    var followed: Bool = false
 }

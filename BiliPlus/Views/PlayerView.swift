@@ -371,6 +371,7 @@ struct PlayerView: View {
         }
         .onReceive(player.publisher(for: \.currentItem?.status)) { status in
             guard status == .failed, let error = player.currentItem?.error, !streamError else { return }
+            NSLog("%@", "[Player] item failed cid=\(currentCID) error=\(error.localizedDescription) retry=\(streamRetryCount)")
             // CDN 断连或 DASH 合流失败时切到 html5 合流 MP4 备用线路，最多再重试 1 次
             if streamRetryCount < 2 {
                 streamRetryCount += 1
@@ -841,7 +842,8 @@ struct PlayerView: View {
         // 总超时从 loadStream 开始计时，覆盖整个加载流程（解析 + 首帧），最迟 15 秒进入失败态；
         // 一旦真实出帧（playbackStarted）立即取消，倍速/长按/弹幕开关/暂停等后续交互不会再触发超时。
         loadWatchdog = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(15))
+            // PGC 的 m4s 走 upos 镜像 + out-of-band MIME 时首帧较慢（实测约 20s），给 30s；普通视频保持 15s
+            try? await Task.sleep(for: .seconds(pgcEpisode != nil ? 30 : 15))
             guard !Task.isCancelled, generation == loadGeneration, !playbackStarted else { return }
             failWithTimeout(generation: generation)
         }
@@ -885,6 +887,7 @@ struct PlayerView: View {
             }
         } else if let stream = await awaitWithTimeout(seconds: 10, operation: { await resolveStream(cid: cid) }) {
             guard !Task.isCancelled, generation == loadGeneration else { return }
+            NSLog("%@", "[Player] resolved cid=\(cid) pgc=\(pgcEpisode?.id ?? 0) tracks=\(stream.videoTracks.count) audio=\(stream.audioTracks.count) muxed=\(stream.muxedURL != nil)")
             if !stream.qualities.isEmpty { qualities = stream.qualities }
             if stream.duration > 0 { PlayerStore.shared.duration = stream.duration }
 
@@ -902,13 +905,16 @@ struct PlayerView: View {
                 }
                 if let item {
                     guard !Task.isCancelled, generation == loadGeneration else { return }
+                    NSLog("%@", "[Player] apply DASH cid=\(cid) qn=\(videoTrack.qn) url=\(videoTrack.url.absoluteString.prefix(260)) audio=\(audioTrack != nil) composed=\(item.asset is AVMutableComposition)")
                     await applyItem(item, resumePosition: resumePosition)
-                    // DASH 首帧看门狗：8 秒内未真正开始播放则切合流 MP4
-                    scheduleDashFallback(
-                        generation: generation,
-                        resumePosition: resumePosition,
-                        muxedTask: muxedTask
-                    )
+                    // DASH 首帧看门狗：8 秒内未真正开始播放则切合流 MP4；PGC 没有 html5 合流回退，直接等 DASH 起播
+                    if pgcEpisode == nil {
+                        scheduleDashFallback(
+                            generation: generation,
+                            resumePosition: resumePosition,
+                            muxedTask: muxedTask
+                        )
+                    }
                     return
                 }
             }
@@ -927,6 +933,7 @@ struct PlayerView: View {
         }
 
         guard !Task.isCancelled, generation == loadGeneration else { return }
+        NSLog("%@", "[Player] stream timeout cid=\(cid) pgc=\(pgcEpisode?.id ?? 0) preferMuxed=\(preferMuxed)")
         streamErrorText = "加载超时，点按重试"
         streamError = true
     }
@@ -1065,7 +1072,12 @@ struct PlayerView: View {
     private func makeAssetItem(url: URL) -> AVPlayerItem {
         let asset = AVURLAsset(
             url: url,
-            options: ["AVURLAssetHTTPHeaderFieldsKey": APIClient.playbackHeaders]
+            // 部分 CDN（如 PGC 的 upos 镜像）对 .m4s 返回 application/octet-stream，AVFoundation 会报「无法打开」；
+            // 显式声明 out-of-band MIME 后即可按 fMP4 解析。
+            options: [
+                "AVURLAssetHTTPHeaderFieldsKey": APIClient.playbackHeaders,
+                "AVURLAssetOutOfBandMIMETypeKey": "video/mp4",
+            ]
         )
         return AVPlayerItem(asset: asset)
     }
@@ -1074,11 +1086,17 @@ struct PlayerView: View {
         let composition = AVMutableComposition()
         let videoAsset = AVURLAsset(
             url: videoURL,
-            options: ["AVURLAssetHTTPHeaderFieldsKey": APIClient.playbackHeaders]
+            options: [
+                "AVURLAssetHTTPHeaderFieldsKey": APIClient.playbackHeaders,
+                "AVURLAssetOutOfBandMIMETypeKey": "video/mp4",
+            ]
         )
         let audioAsset = AVURLAsset(
             url: audioURL,
-            options: ["AVURLAssetHTTPHeaderFieldsKey": APIClient.playbackHeaders]
+            options: [
+                "AVURLAssetHTTPHeaderFieldsKey": APIClient.playbackHeaders,
+                "AVURLAssetOutOfBandMIMETypeKey": "audio/mp4",
+            ]
         )
         do {
             guard let sourceVideo = try await videoAsset.loadTracks(withMediaType: .video).first else {
@@ -1109,6 +1127,7 @@ struct PlayerView: View {
             }
             return composition
         } catch {
+            NSLog("%@", "[Player] makeComposition failed video=\(videoURL.host ?? "") audio=\(audioURL.host ?? "") error=\(error.localizedDescription)")
             return nil
         }
     }

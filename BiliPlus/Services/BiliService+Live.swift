@@ -16,6 +16,40 @@ struct LivePlayInfo {
     let url: URL
 }
 
+/// 直播间真实详情（`/xlive/web-room/v1/index/getInfoByRoom`）
+struct LiveRoomDetail {
+    let roomID: Int
+    let uid: Int
+    let title: String
+    let uname: String
+    let faceURL: String
+    let coverURL: String
+    let areaName: String
+    let online: Int
+    let watchedText: String
+    let liveStatus: Int
+}
+
+private struct LiveRoomInfoPayload: Decodable {
+    let roomID: Int?
+    let uid: Int?
+    let title: String?
+    let keyframe: String?
+    let userCover: String?
+    let areaName: String?
+    let parentAreaName: String?
+    let online: Int?
+    let liveStatus: Int?
+    private enum CodingKeys: String, CodingKey {
+        case uid, title, keyframe, online
+        case roomID = "room_id"
+        case userCover = "user_cover"
+        case areaName = "area_name"
+        case parentAreaName = "parent_area_name"
+        case liveStatus = "live_status"
+    }
+}
+
 private struct LiveListPayload: Decodable {
     struct Item: Decodable {
         struct WatchedShow: Decodable {
@@ -29,15 +63,24 @@ private struct LiveListPayload: Decodable {
         let cover: String?
         let title: String?
         let areaName: String?
+        let online: Int?
         let watchedShow: WatchedShow?
         private enum CodingKeys: String, CodingKey {
-            case uid, uname, face, cover, title
+            case uid, uname, face, cover, title, online
             case roomID = "roomid"
-            case areaName = "area_name"
+            case areaName = "area_v2_name"
             case watchedShow = "watched_show"
         }
     }
-    let list: [Item]?
+    struct Module: Decodable {
+        let list: [Item]?
+    }
+    let roomList: [Module]?
+    let recommendRoomList: [Item]?
+    private enum CodingKeys: String, CodingKey {
+        case roomList = "room_list"
+        case recommendRoomList = "recommend_room_list"
+    }
 }
 
 private struct LivePlayInfoPayload: Decodable {
@@ -90,22 +133,41 @@ private struct LivePlayInfoPayload: Decodable {
 extension BiliService {
     /// 直播推荐列表
     func liveRecommendations(page: Int = 1) async -> [LiveRoomItem] {
+        await liveRecommendationsOutcome(page: page).rooms
+    }
+
+    /// 直播推荐列表（带失败标记与日志，供列表错误态/分页使用）
+    func liveRecommendationsOutcome(page: Int = 1) async -> (rooms: [LiveRoomItem], failed: Bool) {
         do {
+            // `/xlive/web-interface/v1/second/getList` 匿名访问会返回 -352 风控；
+            // 改用官网直播首页同款 `/xlive/web-interface/v1/index/getList`（匿名 code=0，支持 page 分页）。
             let envelope = try await APIClient.shared.envelope(
-                "/xlive/web-interface/v1/second/getList",
+                "/xlive/web-interface/v1/index/getList",
                 query: [
                     "platform": "web",
-                    "parent_area_id": "0",
-                    "area_id": "0",
-                    "sort_type": "",
                     "page": "\(max(1, page))",
                 ],
                 host: "https://api.live.bilibili.com",
+                referer: "https://live.bilibili.com/",
                 as: LiveListPayload.self
             )
-            guard envelope.code == 0, let list = envelope.data?.list else { return [] }
-            return list.compactMap { item in
+            let moduleLists = envelope.data?.roomList ?? []
+            let rawList = moduleLists.flatMap { $0.list ?? [] }
+            let recommend = page == 1 ? (envelope.data?.recommendRoomList ?? []) : []
+            NSLog("%@", "[Live] index/getList page=\(page) code=\(envelope.code) message=\(envelope.message ?? "") modules=\(moduleLists.count) rooms=\(rawList.count) recommend=\(recommend.count)")
+            guard envelope.code == 0 else { return ([], true) }
+            var seen = Set<Int>()
+            let rooms = (recommend + rawList).compactMap { item -> LiveRoomItem? in
                 guard let roomID = item.roomID, roomID > 0 else { return nil }
+                guard seen.insert(roomID).inserted else { return nil }
+                let watched: String
+                if let text = item.watchedShow?.textLarge, !text.isEmpty {
+                    watched = text
+                } else if let online = item.online, online > 0 {
+                    watched = "\(online) 人看过"
+                } else {
+                    watched = ""
+                }
                 return LiveRoomItem(
                     id: roomID,
                     uid: item.uid ?? 0,
@@ -114,11 +176,60 @@ extension BiliService {
                     coverURL: item.cover ?? "",
                     faceURL: item.face ?? "",
                     areaName: item.areaName ?? "直播",
-                    watchedText: item.watchedShow?.textLarge ?? ""
+                    watchedText: watched
                 )
             }
+            return (rooms, false)
         } catch {
-            return []
+            NSLog("%@", "[Live] getList page=\(page) error=\(error.localizedDescription)")
+            return ([], true)
+        }
+    }
+
+    /// 直播间真实详情：主播昵称/头像、标题、封面、分区、人气、开播状态
+    func liveRoomDetail(roomID: Int) async -> LiveRoomDetail? {
+        guard roomID > 0 else { return nil }
+        do {
+            // `/xlive/web-room/v1/index/getInfoByRoom` 匿名返回 -352 风控；改用公开的 `/room/v1/Room/get_info`
+            // 拿标题/封面/人气/开播状态，再通过公开名片的 `/x/web-interface/card` 补主播昵称与头像。
+            let envelope = try await APIClient.shared.envelope(
+                "/room/v1/Room/get_info",
+                query: ["room_id": "\(roomID)"],
+                host: "https://api.live.bilibili.com",
+                referer: "https://live.bilibili.com/\(roomID)",
+                as: LiveRoomInfoPayload.self
+            )
+            guard envelope.code == 0, let info = envelope.data else {
+                NSLog("%@", "[Live] Room/get_info room=\(roomID) code=\(envelope.code) message=\(envelope.message ?? "")")
+                return nil
+            }
+            let uid = info.uid ?? 0
+            var uname = ""
+            var face = ""
+            if uid > 0, let card = await userCard(mid: uid) {
+                uname = card.name
+                face = card.face
+            }
+            let cover = (info.keyframe?.isEmpty == false ? info.keyframe : nil)
+                ?? (info.userCover?.isEmpty == false ? info.userCover : nil) ?? ""
+            let area = [info.parentAreaName, info.areaName].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+            let detail = LiveRoomDetail(
+                roomID: info.roomID ?? roomID,
+                uid: uid,
+                title: info.title ?? "",
+                uname: uname,
+                faceURL: face,
+                coverURL: cover,
+                areaName: area.isEmpty ? "直播" : area,
+                online: info.online ?? 0,
+                watchedText: (info.online ?? 0) > 0 ? "\(info.online ?? 0) 人气" : "",
+                liveStatus: info.liveStatus ?? 0
+            )
+            NSLog("%@", "[Live] Room/get_info room=\(roomID) code=0 title=\(detail.title.prefix(30)) uname=\(detail.uname) online=\(detail.online) liveStatus=\(detail.liveStatus)")
+            return detail
+        } catch {
+            NSLog("%@", "[Live] Room/get_info room=\(roomID) error=\(error.localizedDescription)")
+            return nil
         }
     }
 
@@ -143,8 +254,11 @@ extension BiliService {
                 as: LivePlayInfoPayload.self
             )
             guard envelope.code == 0, let streams = envelope.data?.playurlInfo?.playurl?.stream else {
+                NSLog("%@", "[Live] getRoomPlayInfo room=\(roomID) code=\(envelope.code) message=\(envelope.message ?? "") liveStatus=\(envelope.data?.liveStatus ?? -1) hasPlayurl=\(envelope.data?.playurlInfo?.playurl != nil)")
                 return nil
             }
+            let protocols = streams.compactMap(\.protocolName).joined(separator: ",")
+            NSLog("%@", "[Live] getRoomPlayInfo room=\(roomID) code=0 liveStatus=\(envelope.data?.liveStatus ?? -1) protocols=[\(protocols)]")
             let hlsStreams = streams.filter { $0.protocolName == "http_hls" }
             for stream in hlsStreams + streams {
                 guard let format = stream.format?.first else { continue }
@@ -156,12 +270,15 @@ extension BiliService {
                           let host = info.host else { continue }
                     let combined = host + baseURL + (info.extra ?? "")
                     if let url = URL(string: combined) {
+                        NSLog("%@", "[Live] playURL room=\(roomID) protocol=\(stream.protocolName ?? "") codec=\(codec.codecName ?? "") host=\(host)")
                         return LivePlayInfo(roomID: roomID, url: url)
                     }
                 }
             }
+            NSLog("%@", "[Live] playURL room=\(roomID) no usable url")
             return nil
         } catch {
+            NSLog("%@", "[Live] getRoomPlayInfo room=\(roomID) error=\(error.localizedDescription)")
             return nil
         }
     }
