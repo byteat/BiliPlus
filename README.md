@@ -93,3 +93,12 @@ xcodebuild -project BiliPlus.xcodeproj -scheme BiliPlus -configuration Debug \
 ```
 
 验证：`codesign -d --entitlements :- <app>` 在模拟器产物上可能显示空字典，因为模拟器把 entitlements 写入二进制 `__TEXT,__entitlements` 段（`BiliPlus.app-Simulated.xcent`）；以 App 内 `--probe-keychain`（写入并读回）与杀进程后 `--probe-keychain-read` 的输出 `status=0`、`probeMatch=true` 为准。
+
+
+## 已知限制
+
+- **动态详情已赞初始态**：公开动态 feed / 动态详情接口不返回「当前用户是否已赞」字段，进入动态详情时的点赞状态为本地乐观状态（点击后走真实 `/x/dynamic/feed/thumb`，但重进页面不会回填已赞高亮）；未找到可用接口前不伪造。
+- **分区树**：`/x/web-interface/region/index` 返回 `-400`，分区页使用本地 18 个主分区映射并在页面顶部标注「分区树接口暂不可用，当前显示本地分区映射」；子分区切换未实现。
+- **分区视频列表**：`/x/web-interface/newlist` 返回的 `archives[].stat` 全为 0 且 `order` 参数不生效。App 对「最新」用 newlist 并逐条调用 `/x/web-interface/view` 回填真实统计；对「最多播放 / 最多收藏」改用该分区真实排行榜 `/x/web-interface/ranking/v2`（带真实统计）后本地按 view / favorite 排序，排行榜不可用时回退 newlist + 回填统计 + 本地排序。
+- **短信登录**：B 站 web 短信登录需要极验/图形安全验证，当前未接入验证码组件，短信面板已标注「暂不可用」并禁用按钮，请使用扫码登录。
+- **动态详情已赞 / 投票**：投票提交已传真实 `dynamic_id`；动态点赞初始态同上条。

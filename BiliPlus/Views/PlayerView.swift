@@ -39,7 +39,8 @@ struct PlayerView: View {
     @State private var reportDetail = ""
     @State private var subtitleLines: [SubtitleLine] = []
     @State private var streamRetryCount = 0
-    @State private var preferMuxed = false
+    /// 仅测试用启动参数 --force-muxed-play：直接走 html5 合流播放分支，验证 muxed 时长回填
+    @State private var preferMuxed = ProcessInfo.processInfo.arguments.contains("--force-muxed-play")
     @State private var audioQuality = SettingsStore.shared.defaultAudioQuality
     @State private var controlsVisible = true
     @State private var hideControlsTask: Task<Void, Never>?
@@ -312,7 +313,7 @@ struct PlayerView: View {
         }
         .task(id: currentCID) {
             lastSkipKey = ""
-            preferMuxed = false
+            preferMuxed = ProcessInfo.processInfo.arguments.contains("--force-muxed-play")
             streamRetryCount = 0
             // 切 P 立即清空旧弹幕，避免旧 cid 的弹幕在新时间轴上闪现
             danmakuItems = []
@@ -922,8 +923,20 @@ struct PlayerView: View {
         player.replaceCurrentItem(with: item)
         player.volume = Float(PlayerStore.shared.volume)
 
+        // 统一用已装载资源的实际时长回填：html5 合流回退（muxed）、DASH 合成轨与本地文件都走这里，
+        // 避免继续沿用 PlayerStore.play(video) 写入的多 P 总时长导致进度条总时长/剩余时间错误。
+        var actualDuration = PlayerStore.shared.duration
+        if let seconds = try? await item.asset.load(.duration).seconds, seconds.isFinite, seconds > 0 {
+            actualDuration = seconds
+            PlayerStore.shared.duration = seconds
+        }
+
         let saved = PlayerStore.shared.resumableSeconds(for: video)
-        let target = resumePosition > 0 ? resumePosition : saved
+        var target = resumePosition > 0 ? resumePosition : saved
+        if actualDuration > 0, target > max(actualDuration - 0.5, 0) {
+            target = 0
+            PlayerStore.shared.position = 0
+        }
         if target > 0 {
             _ = await player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
             PlayerStore.shared.position = target

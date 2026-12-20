@@ -405,6 +405,20 @@ final class BiliService {
 
     /// 分区视频列表（真实 `/x/web-interface/newlist`）：支持最新 pubdate / 最多播放 click / 最多收藏 stow 排序与分页
     func regionVideoPage(rid: Int, order: String = "pubdate", page: Int = 1) async -> RegionVideoPage {
+        // newlist 忽略 order 参数且只返回最新投稿（stat 全为 0）：按播放/收藏排序时改用该分区真实排行榜 ranking/v2
+        // （已带真实播放/收藏等统计），再在本地按所选指标排序；排行榜不可用时再回退 newlist + 逐条回填统计。
+        if order == "click" || order == "stow" {
+            let ranked = await rankingList(rid: rid)
+            if !ranked.videos.isEmpty {
+                var list = ranked.videos
+                if order == "click" {
+                    list.sort { $0.stats.view > $1.stats.view }
+                } else {
+                    list.sort { $0.stats.favorite > $1.stats.favorite }
+                }
+                return RegionVideoPage(videos: list, page: 1, hasMore: false, failed: false)
+            }
+        }
         do {
             let envelope = try await APIClient.shared.envelope(
                 "/x/web-interface/newlist",
@@ -416,7 +430,15 @@ final class BiliService {
                 let pageNum = data.page?.num ?? page
                 let size = max(data.page?.size ?? 20, 1)
                 let total = data.page?.count ?? list.count
-                return RegionVideoPage(videos: list, page: pageNum, hasMore: pageNum * size < total, failed: false)
+                // newlist 的 archives[].stat 全为 0 且忽略 order 参数：逐条用 /x/web-interface/view 回填真实统计，
+                // 再按所选排序在本地重排（最新保持接口顺序；最多播放按 view；最多收藏按 favorite）。
+                var videos = await Self.enrichStatistics(list)
+                switch order {
+                case "click": videos.sort { $0.stats.view > $1.stats.view }
+                case "stow": videos.sort { $0.stats.favorite > $1.stats.favorite }
+                default: break
+                }
+                return RegionVideoPage(videos: videos, page: pageNum, hasMore: pageNum * size < total, failed: false)
             }
         } catch {
             // 回退到该分区排行榜
@@ -433,6 +455,44 @@ final class BiliService {
             }
         } catch {}
         return RegionVideoPage(videos: [], page: page, hasMore: false, failed: true)
+    }
+
+    /// 用 /x/web-interface/view 并行回填每个视频的真实播放/弹幕/点赞/投币/收藏/分享统计（newlist 自带 stat 全为 0）
+    private static func enrichStatistics(_ videos: [Video]) async -> [Video] {
+        await withTaskGroup(of: (Int, Video).self) { group in
+            for (index, video) in videos.enumerated() {
+                group.addTask {
+                    guard !video.bvid.isEmpty else { return (index, video) }
+                    do {
+                        let envelope = try await APIClient.shared.envelope(
+                            "/x/web-interface/view",
+                            query: ["bvid": video.bvid],
+                            as: ArchiveStatData.self
+                        )
+                        if envelope.code == 0, let stats = envelope.data?.stat {
+                            let updated = Video(
+                                bvid: video.bvid,
+                                aid: video.aid,
+                                cid: video.cid,
+                                title: video.title,
+                                coverURL: video.coverURL,
+                                description: video.description,
+                                duration: video.duration,
+                                publishedAt: video.publishedAt,
+                                uploader: video.uploader,
+                                stats: stats,
+                                pages: video.pages
+                            )
+                            return (index, updated)
+                        }
+                    } catch {}
+                    return (index, video)
+                }
+            }
+            var result = videos
+            for await (index, video) in group { result[index] = video }
+            return result
+        }
     }
 
     /// 分区树接口探测：可用返回真实树，否则返回 nil（UI 回退本地分区映射并标注）
@@ -583,4 +643,9 @@ private struct WeeklyListData: Decodable {
         let name: String?
     }
     let list: [Issue]?
+}
+
+
+private struct ArchiveStatData: Decodable {
+    let stat: VideoStats?
 }
