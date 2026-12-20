@@ -111,6 +111,23 @@ final class BiliService {
         return []
     }
 
+    /// 视频真实标签（/x/tag/archive/tags），失败返回空数组，不使用任何演示标签。
+    func videoTags(bvid: String) async -> [String] {
+        guard !bvid.isEmpty else { return [] }
+        struct TagItem: Decodable { let tagName: String?; private enum CodingKeys: String, CodingKey { case tagName = "tag_name" } }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/tag/archive/tags",
+                query: ["bvid": bvid],
+                as: [TagItem].self
+            )
+            guard envelope.code == 0, let items = envelope.data else { return [] }
+            return items.compactMap { $0.tagName }.filter { !$0.isEmpty }
+        } catch {
+            return []
+        }
+    }
+
     func video(bvid: String) async -> Video? {
         guard !bvid.isEmpty else { return nil }
         do {

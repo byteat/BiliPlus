@@ -28,13 +28,10 @@ struct VideoDetailView: View {
     @State private var showFavoritePicker = false
     @State private var showShareSheet = false
     @State private var loadingFolders = false
+    @State private var tags: [String] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var displayed: Video { fetched ?? video }
-
-    private var tags: [String] {
-        ["液态玻璃", "独立实现", displayed.uploader.name]
-    }
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
@@ -162,6 +159,7 @@ struct VideoDetailView: View {
             if let fresh = await BiliService.shared.video(bvid: video.bvid) {
                 fetched = fresh
             }
+            tags = await BiliService.shared.videoTags(bvid: video.bvid)
             let aid = displayed.aid > 0 ? displayed.aid : video.aid
             if aid > 0 {
                 let list = await BiliService.shared.relatedVideos(aid: aid)
@@ -505,10 +503,15 @@ struct VideoDetailView: View {
                     .buttonStyle(.plain)
                 }
 
-                HStack(spacing: 8) {
-                    ForEach(tags, id: \.self) { tag in
-                        PillLabel(tag, symbol: "number")
+                if !tags.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(tags, id: \.self) { tag in
+                                PillLabel(tag, symbol: "number")
+                            }
+                        }
                     }
+                    .scrollClipDisabled()
                 }
             }
             .padding(14)
