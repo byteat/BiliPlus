@@ -7,6 +7,7 @@ struct FullscreenPlayerView: View {
     let player: AVPlayer
     let video: Video
     let danmakuItems: [DanmakuItem]
+    let subtitleLines: [SubtitleLine]
 
     @Environment(\.dismiss) private var dismiss
     @State private var layer: AVPlayerLayer = {
@@ -27,6 +28,15 @@ struct FullscreenPlayerView: View {
             if SettingsStore.shared.danmakuEnabled && PlayerStore.shared.showDanmaku {
                 DanmakuOverlay(items: danmakuItems)
                     .ignoresSafeArea()
+            }
+
+            if SettingsStore.shared.subtitleEnabled, !subtitleLines.isEmpty {
+                VStack {
+                    Spacer()
+                    SubtitleOverlay(lines: subtitleLines, position: PlayerStore.shared.position)
+                        .padding(.bottom, 90)
+                        .padding(.horizontal, 40)
+                }
             }
 
             Color.clear

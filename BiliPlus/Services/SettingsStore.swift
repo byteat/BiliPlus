@@ -215,6 +215,8 @@ final class SettingsStore {
     var collapsePlayerOnScroll: Bool { didSet { save() } }
     var rememberPosition: Bool { didSet { save() } }
     var fullScreenGesture: Bool { didSet { save() } }
+    var subtitleEnabled: Bool { didSet { save() } }
+    var subtitleSize: Double { didSet { save() } }
 
     // 弹幕
     var danmakuEnabled: Bool { didSet { save() } }
@@ -343,6 +345,8 @@ final class SettingsStore {
         collapsePlayerOnScroll = bool("collapsePlayerOnScroll", true)
         rememberPosition = bool("rememberPosition", true)
         fullScreenGesture = bool("fullScreenGesture", true)
+        subtitleEnabled = bool("subtitleEnabled", true)
+        subtitleSize = double("subtitleSize", 16)
 
         danmakuEnabled = bool("danmakuEnabled", true)
         danmakuTapEnabled = bool("danmakuTapEnabled", true)
@@ -464,6 +468,8 @@ final class SettingsStore {
         defaults.set(collapsePlayerOnScroll, forKey: "collapsePlayerOnScroll")
         defaults.set(rememberPosition, forKey: "rememberPosition")
         defaults.set(fullScreenGesture, forKey: "fullScreenGesture")
+        defaults.set(subtitleEnabled, forKey: "subtitleEnabled")
+        defaults.set(subtitleSize, forKey: "subtitleSize")
 
         defaults.set(danmakuEnabled, forKey: "danmakuEnabled")
         defaults.set(danmakuTapEnabled, forKey: "danmakuTapEnabled")

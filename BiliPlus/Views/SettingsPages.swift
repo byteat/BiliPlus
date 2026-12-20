@@ -352,6 +352,13 @@ struct PlaybackSettingsView: View {
                 RowDivider()
                 PlainToggleRow(title: "双指缩放切换画面比例", isOn: settingsBinding(\.fullScreenGesture))
             }
+
+            SectionHeader(title: "字幕")
+            SettingsGroup {
+                PlainToggleRow(title: "显示字幕", subtitle: "有字幕轨道时在画面底部显示", isOn: settingsBinding(\.subtitleEnabled))
+                RowDivider()
+                PlainSliderRow(title: "字幕字号", value: settingsBinding(\.subtitleSize), range: 12...28, step: 1) { "\(Int($0)) pt" }
+            }
         }
     }
 }

@@ -43,6 +43,7 @@ struct PlayerView: View {
     @State private var lastSkipKey = ""
     @State private var showDanmakuComposer = false
     @State private var showFullscreen = false
+    @State private var subtitleLines: [SubtitleLine] = []
 
     private var currentCID: Int {
         PlayerStore.shared.selectedPageID ?? video.cid
@@ -67,9 +68,17 @@ struct PlayerView: View {
             PlayerLayerHost(layer: playerLayer)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-            // 3. 弹幕层（在控件之下）
+            // 3. 弹幕层与字幕层（在控件之下）
             if !streamError {
                 DanmakuOverlay(items: danmakuItems)
+                if SettingsStore.shared.subtitleEnabled, !subtitleLines.isEmpty {
+                    VStack {
+                        Spacer()
+                        SubtitleOverlay(lines: subtitleLines, position: PlayerStore.shared.position)
+                            .padding(.bottom, 72)
+                            .padding(.horizontal, 20)
+                    }
+                }
             }
 
             // 4. 点击空白处显示/隐藏控件；双击快进/快退 10 秒
@@ -143,7 +152,12 @@ struct PlayerView: View {
         .animation(.snappy(duration: 0.22), value: actionNotice)
         .clipped()
         .fullScreenCover(isPresented: $showFullscreen) {
-            FullscreenPlayerView(player: player, video: video, danmakuItems: danmakuItems)
+            FullscreenPlayerView(
+                player: player,
+                video: video,
+                danmakuItems: danmakuItems,
+                subtitleLines: subtitleLines
+            )
         }
         .sheet(isPresented: $showDanmakuComposer) {
             DanmakuComposerView(
@@ -160,6 +174,20 @@ struct PlayerView: View {
         .onAppear { setupPlayer() }
         .task(id: streamTaskKey) {
             await loadStream(cid: currentCID)
+        }
+        .task(id: currentCID) {
+            let cid = currentCID
+            if SettingsStore.shared.subtitleEnabled {
+                let tracks = await BiliService.shared.subtitleTracks(bvid: video.bvid, cid: cid)
+                let preferred = tracks.first { $0.lan.hasPrefix("zh") } ?? tracks.first
+                if let preferred, !Task.isCancelled {
+                    subtitleLines = await BiliService.shared.subtitleLines(for: preferred)
+                } else {
+                    subtitleLines = []
+                }
+            } else {
+                subtitleLines = []
+            }
         }
         .task(id: currentCID) {
             lastSkipKey = ""
