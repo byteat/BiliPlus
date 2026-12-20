@@ -166,6 +166,9 @@ struct HistoryView: View {
     private let groups = ["今天", "昨天", "更早"]
 
     @State private var editing = false
+    @State private var searchText = ""
+    @State private var notice = ""
+    @State private var showNotice = false
 
     var body: some View {
         ScrollView {
@@ -217,6 +220,12 @@ struct HistoryView: View {
                 }
             }
         }
+        .searchable(text: $searchText, prompt: "搜索观看记录")
+        .alert("提示", isPresented: $showNotice) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(notice)
+        }
         .task {
             await AccountStore.shared.bootstrap()
         }
@@ -263,5 +272,14 @@ struct HistoryView: View {
 
     private func delete(_ entry: HistoryEntry) {
         AccountStore.shared.history.removeAll { $0.id == entry.id }
+        Task {
+            let result = await BiliService.shared.deleteHistoryEntry(aid: entry.video.aid)
+            if !result.ok {
+                await MainActor.run {
+                    notice = result.message
+                    showNotice = true
+                }
+            }
+        }
     }
 }

@@ -454,3 +454,23 @@ extension BiliService {
         }
     }
 }
+
+
+extension BiliService {
+    /// 删除单条历史记录
+    func deleteHistoryEntry(aid: Int) async -> ActionResult {
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        let result = await performAction(
+            "/x/v2/history/delete",
+            form: ["kind": "2", "rid": "\(aid)"]
+        )
+        return result.ok ? .success("已删除记录") : result
+    }
+
+    /// 清空历史记录
+    func clearHistory() async -> ActionResult {
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        let result = await performAction("/x/v2/history/clear", form: [:])
+        return result.ok ? .success("已清空历史记录") : result
+    }
+}
