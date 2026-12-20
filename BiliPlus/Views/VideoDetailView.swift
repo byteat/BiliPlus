@@ -183,66 +183,7 @@ struct VideoDetailView: View {
             coinSheet
         }
         .sheet(isPresented: $showFavoritePicker) {
-            NavigationStack {
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(Array(favoriteFolders.enumerated()), id: \.element.id) { index, folder in
-                            Button {
-                                showFavoritePicker = false
-                                actionInFlight = true
-                                Task {
-                                    let result = await BiliService.shared.favoriteVideo(
-                                        aid: displayed.aid,
-                                        favorite: true,
-                                        folderID: folder.id
-                                    )
-                                    if result.ok {
-                                        favorited = true
-                                        await refreshVideo()
-                                    }
-                                    toast = result.message
-                                    actionInFlight = false
-                                }
-                            } label: {
-                                HStack(spacing: 12) {
-                                    CoverImage(url: folder.coverURL, cornerRadius: 8)
-                                        .frame(width: 64, height: 42)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(folder.title)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        Text("\(folder.mediaCount) 个视频")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption)
-                                        .foregroundStyle(.tertiary)
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 10)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PressableButtonStyle())
-                            if index < favoriteFolders.count - 1 {
-                                Divider().padding(.leading, 90)
-                            }
-                        }
-                    }
-                    .padding(.vertical, 8)
-                }
-                .background(WallpaperBackground())
-                .navigationTitle("选择收藏夹")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("取消") { showFavoritePicker = false }
-                    }
-                }
-            }
-            .presentationDetents([.medium, .large])
+            favoritePickerSheet
         }
         .task {
             PlayerStore.shared.play(video)
@@ -252,6 +193,11 @@ struct VideoDetailView: View {
             }
             if launchArgs.contains("--screenshot-comments") {
                 tab = .comments
+            }
+            if let probeIndex = launchArgs.firstIndex(of: "--screenshot-fav-picker"), launchArgs.indices.contains(probeIndex + 1),
+               let probeMid = Int(launchArgs[probeIndex + 1]) {
+                favoriteFolders = await BiliService.shared.favoriteFolders(mid: probeMid)
+                showFavoritePicker = true
             }
             if !SettingsStore.shared.autoPlayOnEnter {
                 PlayerStore.shared.isPlaying = false
@@ -1203,6 +1149,108 @@ struct VideoDetailView: View {
     private func refreshVideo() async {
         if let fresh = await BiliService.shared.video(bvid: displayed.bvid) {
             fetched = fresh
+        }
+    }
+
+    /// 收藏夹选择面板：不使用 NavigationStack + 半透明背景（iOS 26 sheet 玻璃会把条目模糊遮挡），
+    /// 改为自绘标题栏 + 不透明背景 + 纯 ScrollView 列表，确保条目清晰可见、可点选。
+    private var favoritePickerSheet: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text("选择收藏夹")
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                Spacer()
+                Button("取消") {
+                    showFavoritePicker = false
+                }
+                .font(.body.weight(.medium))
+                .foregroundStyle(SettingsStore.shared.accent.color)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 18)
+            .padding(.bottom, 10)
+
+            Divider()
+
+            if favoriteFolders.isEmpty {
+                VStack(spacing: 10) {
+                    ProgressView()
+                    Text("正在加载收藏夹…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(favoriteFolders.enumerated()), id: \.element.id) { index, folder in
+                            Button {
+                                pickFavoriteFolder(folder)
+                            } label: {
+                                HStack(spacing: 12) {
+                                    CoverImage(url: folder.coverURL, cornerRadius: 8)
+                                        .frame(width: 64, height: 42)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(folder.title)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Text("\(folder.mediaCount) 个视频")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer(minLength: 4)
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .frame(minHeight: 62)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressableButtonStyle())
+                            .accessibilityLabel("\(folder.title)，\(folder.mediaCount) 个视频")
+                            if index < favoriteFolders.count - 1 {
+                                Divider().padding(.leading, 92)
+                            }
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemGroupedBackground))
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Color(uiColor: .systemGroupedBackground))
+    }
+
+    private func pickFavoriteFolder(_ folder: FavoriteFolder) {
+        guard !actionInFlight else { return }
+        showFavoritePicker = false
+        actionInFlight = true
+        let targetAid = displayed.aid
+        let folderTitle = folder.title
+        Task {
+            let result = await BiliService.shared.favoriteVideo(
+                aid: targetAid,
+                favorite: true,
+                folderID: folder.id
+            )
+            if result.ok {
+                favorited = true
+                await refreshVideo()
+                toast = "已收藏到「\(folderTitle)」"
+            } else {
+                toast = result.message
+            }
+            actionInFlight = false
         }
     }
 
