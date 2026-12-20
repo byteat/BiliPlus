@@ -13,6 +13,10 @@ struct MovieFeedView: View {
     @State private var page = 1
     @State private var hasNext = false
     @State private var isLoading = true
+    @State private var followed = false
+    @State private var followBusy = false
+    @State private var notice = ""
+    @State private var showNotice = false
     @State private var isLoadingMore = false
 
     private let categories: [BangumiCategory] = [
@@ -145,6 +149,10 @@ struct BangumiDetailView: View {
     @State private var season: BangumiSeason?
     @State private var selectedEpisodeID: Int?
     @State private var isLoading = true
+    @State private var followed = false
+    @State private var followBusy = false
+    @State private var notice = ""
+    @State private var showNotice = false
 
     var body: some View {
         ScrollView {
@@ -175,6 +183,11 @@ struct BangumiDetailView: View {
         .background(WallpaperBackground())
         .navigationTitle(item.title)
         .navigationBarTitleDisplayMode(.inline)
+        .alert("提示", isPresented: $showNotice) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(notice)
+        }
         .task {
             await load()
         }
@@ -218,6 +231,19 @@ struct BangumiDetailView: View {
                     PillLabel(area)
                 }
                 PillLabel("全 \(season.episodes.count) 话", symbol: "rectangle.stack")
+                Spacer()
+                Button {
+                    toggleFollow(season)
+                } label: {
+                    Text(followed ? "已追番" : "+ 追番")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(followed ? .secondary : .primary)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(PressableButtonStyle())
+                .appGlass(.capsule)
+                .disabled(followBusy)
             }
             if !season.evaluate.isEmpty {
                 GlassCard(cornerRadius: 16) {
@@ -265,6 +291,24 @@ struct BangumiDetailView: View {
         }
     }
 
+    private func toggleFollow(_ season: BangumiSeason) {
+        guard !followBusy else { return }
+        guard AccountStore.shared.isSignedIn else {
+            notice = "请先登录后追番"
+            showNotice = true
+            return
+        }
+        followBusy = true
+        let target = !followed
+        Task {
+            let result = await BiliService.shared.followPGC(seasonID: season.id, follow: target)
+            if result.ok { followed = target }
+            notice = result.message
+            showNotice = true
+            followBusy = false
+        }
+    }
+
     private func currentEpisode(_ season: BangumiSeason) -> BangumiEpisode? {
         if let selectedEpisodeID,
            let episode = season.episodes.first(where: { $0.id == selectedEpisodeID }) {
@@ -298,6 +342,14 @@ struct BangumiDetailView: View {
         isLoading = true
         defer { isLoading = false }
         season = await BiliService.shared.pgcSeason(seasonID: item.id)
+        if AccountStore.shared.isSignedIn {
+            let list = await BiliService.shared.followingPGC(type: 1, page: 1)
+            followed = list.0.contains { $0.id == item.id }
+            if !followed {
+                let movies = await BiliService.shared.followingPGC(type: 2, page: 1)
+                followed = movies.0.contains { $0.id == item.id }
+            }
+        }
         if let season, let first = season.episodes.first {
             selectedEpisodeID = first.id
             PlayerStore.shared.play(episodeVideo(first, season: season),

@@ -141,3 +141,75 @@ extension BiliService {
         }
     }
 }
+
+private struct FollowPGCData: Decodable {
+    struct Item: Decodable {
+        let seasonID: Int?
+        let title: String?
+        let cover: String?
+        private enum CodingKeys: String, CodingKey {
+            case seasonID = "season_id"
+            case title, cover
+        }
+    }
+    let list: [Item]?
+    let hasMore: Bool?
+    private enum CodingKeys: String, CodingKey {
+        case list
+        case hasMore = "has_more"
+    }
+}
+
+extension BiliService {
+    /// 追番/追剧列表（type: 1 番剧 2 影视）
+    func followingPGC(type: Int, page: Int = 1) async -> ([BangumiItem], Bool) {
+        guard CredentialStore.current != nil, AccountStore.shared.profile.mid > 0 else {
+            return ([], false)
+        }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/space/bangumi/follow/list",
+                query: [
+                    "vmid": "\(AccountStore.shared.profile.mid)",
+                    "type": "\(type)",
+                    "pn": "\(max(1, page))",
+                    "ps": "20",
+                ],
+                as: FollowPGCData.self
+            )
+            guard envelope.code == 0, let data = envelope.data else { return ([], false) }
+            let items: [BangumiItem] = (data.list ?? []).compactMap { item in
+                guard let seasonID = item.seasonID, seasonID > 0 else { return nil }
+                return BangumiItem(
+                    id: seasonID,
+                    title: (item.title ?? "未命名").strippingBiliHTML,
+                    coverURL: item.cover ?? "",
+                    indexShow: "",
+                    badge: ""
+                )
+            }
+            return (items, data.hasMore ?? false)
+        } catch {
+            return ([], false)
+        }
+    }
+
+    /// 追番 / 取消追番
+    func followPGC(seasonID: Int, follow: Bool) async -> ActionResult {
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        guard seasonID > 0 else { return .failure("缺少番剧 ID") }
+        do {
+            let response = try await APIClient.shared.postForm(
+                follow ? "/pgc/web/follow/add" : "/pgc/web/follow/del",
+                form: ["season_id": "\(seasonID)"]
+            )
+            if response.code == 0 {
+                return .success(follow ? "已追番" : "已取消追番")
+            }
+            // 部分接口返回 result.toast 而非 code==0 的消息结构，code==0 已覆盖
+            return .failure(response.message ?? "操作失败")
+        } catch {
+            return .failure("网络错误，请稍后重试")
+        }
+    }
+}

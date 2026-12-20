@@ -18,6 +18,7 @@ struct ProfileView: View {
         ActionItem(title: L10n.t("历史记录", "History", traditional: "歷史記錄"), subtitle: L10n.t("同步观看进度与记录", "Watch history & progress", traditional: "同步觀看進度與記錄"), symbol: "clock.arrow.circlepath", tint: .orange, route: .history),
         ActionItem(title: L10n.t("稍后再看", "Watch Later", traditional: "稍後再看"), subtitle: L10n.t("收藏想稍后观看的视频", "Saved for later", traditional: "收藏想稍後觀看的影片"), symbol: "bookmark.fill", tint: .purple, route: .watchLater),
         ActionItem(title: L10n.t("我的收藏", "Favorites", traditional: "我的收藏"), subtitle: L10n.t("收藏夹与收藏视频", "Folders & saved videos", traditional: "收藏夾與收藏影片"), symbol: "star.fill", tint: .pink, route: .favorites),
+        ActionItem(title: L10n.t("我的追番", "Following Anime"), subtitle: L10n.t("追番与追剧列表", "Followed seasons", traditional: "追番與追劇列表"), symbol: "tv.fill", tint: .purple, route: .followingPGC),
         ActionItem(title: L10n.t("下载管理", "Downloads", traditional: "下載管理"), subtitle: L10n.t("已下载视频与离线播放", "Offline videos", traditional: "已下載影片與離線播放"), symbol: "arrow.down.circle.fill", tint: .green, route: .downloads),
         ActionItem(title: L10n.t("设置", "Settings", traditional: "設定"), subtitle: L10n.t("播放、弹幕、主题与隐私", "Playback, danmaku, theme & privacy", traditional: "播放、彈幕、主題與隱私"), symbol: "gearshape.fill", tint: .gray, route: .settings),
     ]

@@ -15,4 +15,5 @@ enum Route: Hashable {
     case bangumi(BangumiItem)
     case messages
     case dynamic(DynamicItem)
+    case followingPGC
 }
