@@ -106,6 +106,42 @@ extension BiliService {
         return result.ok ? .success(favorite ? "已加入收藏" : "已取消收藏") : result
     }
 
+    /// 发布纯文字动态
+    func publishDynamic(text: String) async -> ActionResult {
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .failure("动态内容不能为空") }
+        guard let mid = (AccountStore.shared.profile.mid as Int?), mid > 0 else {
+            return .failure("账号信息未加载")
+        }
+        let uploadID = "\(mid)_\(Int(Date().timeIntervalSince1970))_\(Int.random(in: 1000...9999))"
+        let dynReq: [String: Any] = [
+            "content": [
+                "contents": [
+                    ["raw_text": trimmed, "type": 1, "biz_id": ""]
+                ]
+            ],
+            "scene": 1,
+            "upload_id": uploadID,
+            "meta": [
+                "app_meta": ["from": "create.dynamic.web", "mobi_app": "web"]
+            ]
+        ]
+        guard let json = try? JSONSerialization.data(withJSONObject: ["dyn_req": dynReq]),
+              let jsonString = String(data: json, encoding: .utf8) else {
+            return .failure("参数构造失败")
+        }
+        do {
+            let response = try await APIClient.shared.postForm(
+                "/x/dynamic/feed/create/dyn",
+                form: ["dyn_req": jsonString]
+            )
+            return response.code == 0 ? .success("动态已发布") : .failure(response.message ?? "发布失败")
+        } catch {
+            return .failure("网络错误，请稍后重试")
+        }
+    }
+
     /// 转发动态
     func repostDynamic(dynamicID: String, text: String) async -> ActionResult {
         guard !dynamicID.isEmpty else { return .failure("缺少动态 ID") }

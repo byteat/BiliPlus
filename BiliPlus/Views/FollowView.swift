@@ -12,6 +12,7 @@ struct FollowView: View {
     @State private var isLoadingMore = false
     @State private var notice = ""
     @State private var showNotice = false
+    @State private var showPublish = false
 
     private var confirmBinding: Binding<Bool> {
         let pending = $followConfirmation
@@ -67,6 +68,21 @@ struct FollowView: View {
         }
         .navigationTitle("关注")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showPublish = true
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 17, weight: .semibold))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("发布动态")
+            }
+        }
+        .sheet(isPresented: $showPublish) {
+            PublishDynamicView()
+        }
         .confirmationDialog(
             followConfirmation?.willFollow == true ? "关注这个 UP 主？" : "取消关注这个 UP 主？",
             isPresented: confirmBinding,
