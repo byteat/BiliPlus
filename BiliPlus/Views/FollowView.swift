@@ -17,6 +17,7 @@ struct FollowView: View {
     @State private var hasMore = false
     @State private var isLoading = true
     @State private var isLoadingMore = false
+    @State private var loadFailed = false
     @State private var notice = ""
     @State private var showNotice = false
     @State private var showPublish = false
@@ -126,6 +127,24 @@ struct FollowView: View {
                     ProgressView("正在加载动态…")
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 60)
+                } else if loadFailed && items.isEmpty {
+                    VStack(spacing: 12) {
+                        EmptyStateView(
+                            symbol: "wifi.exclamationmark",
+                            title: "动态加载失败",
+                            message: "网络异常或接口风控，请稍后重试"
+                        )
+                        Button {
+                            Task { await load(reset: true) }
+                        } label: {
+                            Label("重试", systemImage: "arrow.clockwise")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 10)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(SettingsStore.shared.accent.fillColor)
+                    }
                 } else if visibleItems.isEmpty {
                     EmptyStateView(
                         symbol: "flower",
@@ -342,6 +361,7 @@ struct FollowView: View {
         }
 
         let page = await BiliService.shared.dynamicsFeed(offset: reset ? "" : nextOffset)
+        loadFailed = page.failed
         if reset {
             items = page.items
             if let topID = page.items.first?.id {

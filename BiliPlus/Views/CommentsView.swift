@@ -46,6 +46,24 @@ struct CommentsView: View {
 
     private var allComments: [Comment] { localComments + comments }
 
+    /// 本地评论过滤：关键词屏蔽（逗号分隔）与 @ 数量隐藏阈值（0 关闭）
+    private var filteredComments: [Comment] {
+        let keywords = SettingsStore.shared.replyKeywordFilter
+            .split(whereSeparator: { $0 == "," || $0 == "，" || $0 == " " })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let atThreshold = SettingsStore.shared.replyAtHideThreshold
+        guard !keywords.isEmpty || atThreshold > 0 else { return allComments }
+        return allComments.filter { comment in
+            if keywords.contains(where: { comment.content.localizedCaseInsensitiveContains($0) }) { return false }
+            if atThreshold > 0 {
+                let atCount = comment.content.reduce(0) { $0 + ($1 == "@" ? 1 : 0) }
+                if atCount > atThreshold { return false }
+            }
+            return true
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -66,8 +84,15 @@ struct CommentsView: View {
                     message: "来抢第一条沙发吧～"
                 )
             } else {
-                ForEach(allComments) { comment in
+                ForEach(filteredComments) { comment in
                     commentCard(comment)
+                }
+                if filteredComments.isEmpty {
+                    Text("已按评论过滤设置隐藏 \(allComments.count) 条评论")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 20)
                 }
 
                 if !isEnd {

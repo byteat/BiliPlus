@@ -246,6 +246,11 @@ final class SettingsStore {
     var recommendSource: String { didSet { save() } }
     var showLiveOnHome: Bool { didSet { save() } }
     var refreshOnLaunch: Bool { didSet { save() } }
+    // 推荐流过滤（参考上游 recommend_settings）
+    var recommendTitleKeywords: String { didSet { save() } }
+    var recommendMinDurationSec: Int { didSet { save() } }
+    var recommendMaxDurationSec: Int { didSet { save() } }
+    var recommendMinViews: Int { didSet { save() } }
 
     // 播放器与播放行为
     var playerMode: PlayerMode { didSet { save() } }
@@ -283,6 +288,9 @@ final class SettingsStore {
     var replyFoldLines: Int { didSet { save() } }
     var replyShowImages: Bool { didSet { save() } }
     var replyShowEmote: Bool { didSet { save() } }
+    // 评论过滤
+    var replyKeywordFilter: String { didSet { save() } }
+    var replyAtHideThreshold: Int { didSet { save() } }
 
     // 动态
     var dynamicCheckInterval: Int { didSet { save() } }
@@ -372,6 +380,10 @@ final class SettingsStore {
         recommendSource = string("recommendSource").isEmpty ? "app" : string("recommendSource")
         showLiveOnHome = bool("showLiveOnHome", true)
         refreshOnLaunch = bool("refreshOnLaunch", false)
+        recommendTitleKeywords = string("recommendTitleKeywords")
+        recommendMinDurationSec = int("recommendMinDurationSec", 0)
+        recommendMaxDurationSec = int("recommendMaxDurationSec", 0)
+        recommendMinViews = int("recommendMinViews", 0)
 
         playerMode = PlayerMode(rawValue: string("playerMode")) ?? .mini
         autoPlayOnEnter = bool("autoPlayOnEnter", true)
@@ -406,6 +418,8 @@ final class SettingsStore {
         replyFoldLines = int("replyFoldLines", 8)
         replyShowImages = bool("replyShowImages", true)
         replyShowEmote = bool("replyShowEmote", true)
+        replyKeywordFilter = string("replyKeywordFilter")
+        replyAtHideThreshold = int("replyAtHideThreshold", 0)
 
         dynamicCheckInterval = int("dynamicCheckInterval", 5)
         dynKeywordFilter = string("dynKeywordFilter")
@@ -490,6 +504,10 @@ final class SettingsStore {
         defaults.set(recommendSource, forKey: "recommendSource")
         defaults.set(showLiveOnHome, forKey: "showLiveOnHome")
         defaults.set(refreshOnLaunch, forKey: "refreshOnLaunch")
+        defaults.set(recommendTitleKeywords, forKey: "recommendTitleKeywords")
+        defaults.set(recommendMinDurationSec, forKey: "recommendMinDurationSec")
+        defaults.set(recommendMaxDurationSec, forKey: "recommendMaxDurationSec")
+        defaults.set(recommendMinViews, forKey: "recommendMinViews")
 
         defaults.set(playerMode.rawValue, forKey: "playerMode")
         defaults.set(autoPlayOnEnter, forKey: "autoPlayOnEnter")
@@ -522,6 +540,8 @@ final class SettingsStore {
         defaults.set(replyShowLocation, forKey: "replyShowLocation")
         defaults.set(replyShowIP, forKey: "replyShowIP")
         defaults.set(replyFoldLines, forKey: "replyFoldLines")
+        defaults.set(replyKeywordFilter, forKey: "replyKeywordFilter")
+        defaults.set(replyAtHideThreshold, forKey: "replyAtHideThreshold")
         defaults.set(replyShowImages, forKey: "replyShowImages")
         defaults.set(replyShowEmote, forKey: "replyShowEmote")
 

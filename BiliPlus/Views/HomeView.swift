@@ -305,6 +305,25 @@ struct HomeView: View {
 
     // MARK: - 数据
 
+    /// 推荐流过滤（参考上游 recommend_settings）：标题关键词屏蔽、时长下限/上限、播放量下限
+    private func filteredRecommendations(_ list: [Video]) -> [Video] {
+        let keywords = SettingsStore.shared.recommendTitleKeywords
+            .split(whereSeparator: { $0 == "," || $0 == "，" || $0 == " " })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let minDuration = SettingsStore.shared.recommendMinDurationSec
+        let maxDuration = SettingsStore.shared.recommendMaxDurationSec
+        let minViews = SettingsStore.shared.recommendMinViews
+        guard !keywords.isEmpty || minDuration > 0 || maxDuration > 0 || minViews > 0 else { return list }
+        return list.filter { video in
+            if keywords.contains(where: { video.title.localizedCaseInsensitiveContains($0) }) { return false }
+            if minDuration > 0, video.duration < minDuration { return false }
+            if maxDuration > 0, video.duration > maxDuration { return false }
+            if minViews > 0, video.stats.view < minViews { return false }
+            return true
+        }
+    }
+
     @MainActor
     private func load(advance: Bool = false) async {
         isLoading = true
@@ -313,7 +332,8 @@ struct HomeView: View {
         case .recommend:
             if advance { recommendPage += 1 }
             let page = recommendPage
-            let newVideos = await BiliService.shared.recommended(page: page)
+            let rawVideos = await BiliService.shared.recommended(page: page)
+            let newVideos = filteredRecommendations(rawVideos)
             // 与当前列表去重，保证刷新出现新内容
             let existing = Set(videos.map(\.id))
             let fresh = newVideos.filter { !existing.contains($0.id) }

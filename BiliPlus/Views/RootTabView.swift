@@ -467,6 +467,7 @@ struct UserProfileView: View {
     @State private var dynamicsOffset = ""
     @State private var dynamicsHasMore = false
     @State private var isLoadingDynamics = false
+    @State private var dynamicsFailed = false
 
     @State private var profile: UploaderProfile?
     @State private var videos: [Video] = []
@@ -679,6 +680,25 @@ struct UserProfileView: View {
             ProgressView("正在加载动态…")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 50)
+        } else if dynamicsFailed && dynamicsItems.isEmpty {
+            VStack(spacing: 12) {
+                EmptyStateView(
+                    symbol: "wifi.exclamationmark",
+                    title: "动态加载失败",
+                    message: "接口超时或风控，请稍后重试"
+                )
+                Button {
+                    Task { await loadDynamics(reset: true) }
+                } label: {
+                    Label("重试", systemImage: "arrow.clockwise")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(SettingsStore.shared.accent.fillColor)
+            }
+            .padding(.top, 20)
         } else if dynamicsItems.isEmpty {
             EmptyStateView(
                 symbol: "flower",
@@ -795,6 +815,7 @@ struct UserProfileView: View {
             mid: uploader.id,
             offset: reset ? "" : dynamicsOffset
         )
+        dynamicsFailed = page.failed
         if reset {
             dynamicsItems = page.items
         } else {

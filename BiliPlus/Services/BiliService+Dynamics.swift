@@ -4,6 +4,7 @@ struct DynamicsPage {
     let items: [DynamicItem]
     let offset: String
     let hasMore: Bool
+    var failed: Bool = false
 }
 
 private struct LooseBool: Decodable {
@@ -167,7 +168,7 @@ extension BiliService {
         + "commentsNewVersion,avatarAutoTheme,sunflowerStyle,cardsEnhance,"
         + "eva3CardOpus,eva3CardVideo,eva3CardComment,eva3CardVote,eva3CardUser"
 
-    /// 关注动态（需要登录 Cookie）
+    /// 关注动态（需要登录 Cookie；网络/接口失败重试 1 次并返回 failed 标记）
     func dynamicsFeed(offset: String = "") async -> DynamicsPage {
         guard CredentialStore.current != nil else {
             return DynamicsPage(items: [], offset: "", hasMore: false)
@@ -177,24 +178,36 @@ extension BiliService {
             "features": Self.dynamicFeatures,
         ]
         if !offset.isEmpty { query["offset"] = offset }
-        do {
-            let envelope = try await APIClient.shared.envelope(
-                "/x/polymer/web-dynamic/v1/feed/all",
-                query: query,
-                as: DynamicFeedPayload.self
-            )
-            guard envelope.code == 0, let payload = envelope.data else {
-                return DynamicsPage(items: [], offset: "", hasMore: false)
+        for attempt in 0..<2 {
+            do {
+                let envelope = try await APIClient.shared.envelope(
+                    "/x/polymer/web-dynamic/v1/feed/all",
+                    query: query,
+                    as: DynamicFeedPayload.self
+                )
+                guard envelope.code == 0, let payload = envelope.data else {
+                    if attempt == 0 {
+                        try? await Task.sleep(for: .milliseconds(500))
+                        continue
+                    }
+                    return DynamicsPage(items: [], offset: "", hasMore: false, failed: true)
+                }
+                let items = (payload.items ?? []).compactMap { Self.mapDynamic($0) }
+                return DynamicsPage(
+                    items: items,
+                    offset: payload.offset ?? "",
+                    hasMore: (payload.hasMore?.value ?? false) && !(payload.offset ?? "").isEmpty
+                )
+            } catch {
+                if Task.isCancelled { break }
+                if attempt == 0 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    continue
+                }
+                return DynamicsPage(items: [], offset: "", hasMore: false, failed: true)
             }
-            let items = (payload.items ?? []).compactMap { Self.mapDynamic($0) }
-            return DynamicsPage(
-                items: items,
-                offset: payload.offset ?? "",
-                hasMore: (payload.hasMore?.value ?? false) && !(payload.offset ?? "").isEmpty
-            )
-        } catch {
-            return DynamicsPage(items: [], offset: "", hasMore: false)
         }
+        return DynamicsPage(items: [], offset: "", hasMore: false, failed: true)
     }
 
     /// UP 主空间动态（公开接口 `/x/polymer/web-dynamic/v1/feed/space`，WBI 签名）
@@ -218,24 +231,41 @@ extension BiliService {
             "x-bili-device-req-json": "{\"platform\":\"web\",\"device\":\"pc\",\"spmid\":\"333.1387\"}",
         ]
         if !offset.isEmpty { query["offset"] = offset }
-        do {
-            let envelope = try await APIClient.shared.envelope(
-                "/x/polymer/web-dynamic/v1/feed/space",
-                query: query,
-                signed: true,
-                referer: "https://space.bilibili.com/\(mid)/dynamic",
-                origin: "https://space.bilibili.com",
-                userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
-                as: DynamicFeedPayload.self
-            )
-            guard envelope.code == 0, let payload = envelope.data else {
-                return DynamicsPage(items: [], offset: "", hasMore: false)
+        for attempt in 0..<2 {
+            do {
+                let envelope = try await APIClient.shared.envelope(
+                    "/x/polymer/web-dynamic/v1/feed/space",
+                    query: query,
+                    signed: true,
+                    referer: "https://space.bilibili.com/\(mid)/dynamic",
+                    origin: "https://space.bilibili.com",
+                    userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+                    as: DynamicFeedPayload.self
+                )
+                guard envelope.code == 0, let payload = envelope.data else {
+                    if attempt == 0 {
+                        try? await Task.sleep(for: .milliseconds(600))
+                        continue
+                    }
+                    return DynamicsPage(items: [], offset: "", hasMore: false, failed: true)
+                }
+                let items = (payload.items ?? []).compactMap { Self.mapDynamic($0) }
+                // 风控/限流时接口可能返回 code=0 但 items 为空：退避后再试一次，仍空则视为真实空列表
+                if items.isEmpty, attempt == 0 {
+                    try? await Task.sleep(for: .milliseconds(600))
+                    continue
+                }
+                return DynamicsPage(items: items, offset: payload.offset ?? "", hasMore: payload.hasMore?.value ?? false)
+            } catch {
+                if Task.isCancelled { break }
+                if attempt == 0 {
+                    try? await Task.sleep(for: .milliseconds(600))
+                    continue
+                }
+                return DynamicsPage(items: [], offset: "", hasMore: false, failed: true)
             }
-            let items = (payload.items ?? []).compactMap { Self.mapDynamic($0) }
-            return DynamicsPage(items: items, offset: payload.offset ?? "", hasMore: payload.hasMore?.value ?? false)
-        } catch {
-            return DynamicsPage(items: [], offset: "", hasMore: false)
         }
+        return DynamicsPage(items: [], offset: "", hasMore: false, failed: true)
     }
 
     private static func makeVideo(archive: DynamicFeedPayload.Item.Archive, author: DynamicFeedPayload.Item.Author?) -> Video? {

@@ -25,6 +25,27 @@ struct HomeSettingsView: View {
                 PlainToggleRow(title: L10n.t("启动时自动刷新", "Refresh on Launch"), isOn: settingsBinding(\.refreshOnLaunch))
             }
 
+            SectionHeader(title: L10n.t("推荐过滤", "Recommendation Filters"))
+            SettingsGroup {
+                HStack {
+                    Text("标题关键词屏蔽").font(.body)
+                    Spacer()
+                    TextField("逗号分隔", text: settingsBinding(\.recommendTitleKeywords))
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                        .frame(maxWidth: 160)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                RowDivider()
+                PlainStepperRow(title: "最短时长（秒，0 关闭）", value: settingsBinding(\.recommendMinDurationSec), range: 0...3600)
+                RowDivider()
+                PlainStepperRow(title: "最长时长（秒，0 关闭）", value: settingsBinding(\.recommendMaxDurationSec), range: 0...7200)
+                RowDivider()
+                PlainStepperRow(title: "最低播放量（0 关闭）", value: settingsBinding(\.recommendMinViews), range: 0...1000000)
+            }
+            SettingsFooterText(text: "过滤仅作用于推荐流结果；已关注 UP 豁免、分区关键词屏蔽、保留上次刷新结果待后续批次。")
+
             SectionHeader(title: L10n.t("首页标签页", "Home Tabs"))
             HomeFeedEditor()
 
@@ -466,6 +487,19 @@ struct ReplySettingsView: View {
                 PlainToggleRow(title: L10n.t("显示评论图片", "Show Comment Images"), isOn: settingsBinding(\.replyShowImages))
                 RowDivider()
                 PlainToggleRow(title: L10n.t("显示表情", "Show Emojis"), isOn: settingsBinding(\.replyShowEmote))
+                RowDivider()
+                HStack {
+                    Text("评论关键词屏蔽").font(.body)
+                    Spacer()
+                    TextField("逗号分隔", text: settingsBinding(\.replyKeywordFilter))
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                        .frame(maxWidth: 160)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                RowDivider()
+                PlainStepperRow(title: "@ 数量隐藏阈值（0 关闭）", subtitle: "@ 数量超过该值的评论将被隐藏", value: settingsBinding(\.replyAtHideThreshold), range: 0...20)
             }
             SettingsFooterText(text: "修改后重新进入评论区即可生效。")
         }
