@@ -4,6 +4,7 @@ import UIKit
 enum GlassShape {
     case capsule
     case rounded
+    case card
     case circle
 }
 
@@ -19,6 +20,8 @@ private struct AppGlassModifier: ViewModifier {
             return AnyShape(Capsule())
         case .rounded:
             return AnyShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        case .card:
+            return AnyShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
         case .circle:
             return AnyShape(Circle())
         }

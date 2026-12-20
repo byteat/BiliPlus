@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import AVFoundation
+import AVKit
 import Combine
 
 /// 播放器：AVPlayerLayer + 弹幕层 + 控件层。封面始终作为兜底背景，视频源不可用时不会黑屏。
@@ -39,6 +40,13 @@ struct PlayerView: View {
     @State private var subtitleLines: [SubtitleLine] = []
     @State private var streamRetryCount = 0
     @State private var preferMuxed = false
+    @State private var audioQuality = SettingsStore.shared.defaultAudioQuality
+    @State private var controlsVisible = true
+    @State private var hideControlsTask: Task<Void, Never>?
+    @State private var showVolumeSlider = false
+    @State private var isScrubbing = false
+    @State private var scrubValue: Double = 0
+    @State private var pipRequested = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var currentCID: Int {
@@ -50,17 +58,34 @@ struct PlayerView: View {
     }
 
     private var streamTaskKey: String {
-        "\(currentCID)-\(selectedQuality)-\(pgcEpisode?.id ?? 0)"
+        "\(currentCID)-\(selectedQuality)-\(pgcEpisode?.id ?? 0)-\(audioQuality)"
+    }
+
+    private var displayedPosition: Double {
+        isScrubbing ? scrubValue : PlayerStore.shared.position
+    }
+
+    private var volumeSymbol: String {
+        let volume = PlayerStore.shared.volume
+        if volume <= 0.01 { return "speaker.slash.fill" }
+        if volume < 0.5 { return "speaker.wave.1.fill" }
+        return "speaker.wave.3.fill"
     }
 
     var body: some View {
         ZStack {
-            // 1. 系统原生播放器（自带控件、全屏、画中画、音量/亮度手势）
-            SystemPlayerView(player: player, allowsPiP: true)
+            // 1. 视频画面：系统播放器只负责渲染（自定义叠层控件接管交互）；听视频模式只显示封面
+            if PlayerStore.shared.audioOnly {
+                audioOnlySurface
+            } else {
+                SystemPlayerView(
+                    player: player,
+                    allowsPiP: true,
+                    showsControls: false,
+                    pipRequested: pipRequested
+                )
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-            // 2. 顶部工具条（画质/弹幕/发弹幕/下载/稍后再看/分享）
-            topTools
+            }
 
             // 3. 弹幕层与字幕层（叠加在系统播放器之上；弹幕仅在首帧真正开始播放后渲染）
             if !streamError {
@@ -109,6 +134,11 @@ struct PlayerView: View {
                 .accessibilityLabel(streamErrorText)
             }
 
+            // 4. 自定义叠层控件（参考 ref_6235：左上工具胶囊、右上音量、中间三圆钮、底部进度条）
+            if !streamError && !isLoadingStream {
+                customControls
+            }
+
             if let actionNotice {
                 Text(actionNotice)
                     .font(.caption.weight(.semibold))
@@ -121,7 +151,15 @@ struct PlayerView: View {
             }
         }
         .animation(reduceMotion ? MotionToken.fade : .snappy(duration: 0.22), value: actionNotice)
+        .contentShape(Rectangle())
+        .onTapGesture { toggleControls() }
         .clipped()
+        .fullScreenCover(isPresented: Binding(
+            get: { PlayerStore.shared.fullscreenPresented },
+            set: { PlayerStore.shared.fullscreenPresented = $0 }
+        )) {
+            FullscreenPlayerView(video: video)
+        }
         .sheet(isPresented: $showReport) {
             NavigationStack {
                 List {
@@ -191,6 +229,21 @@ struct PlayerView: View {
             if ProcessInfo.processInfo.arguments.contains("--screenshot-danmaku-off") {
                 PlayerStore.shared.showDanmaku = false
             }
+            syncMenuBridge()
+            hideControlsLater()
+        }
+        .onChange(of: selectedQuality) { _, _ in syncMenuBridge() }
+        .onChange(of: audioQuality) { _, _ in syncMenuBridge() }
+        .onChange(of: qualities) { _, _ in syncMenuBridge() }
+        .onChange(of: PlayerStore.shared.composerRequestToken) { _, _ in
+            showDanmakuComposer = true
+        }
+        .onChange(of: PlayerStore.shared.isPlaying) { _, playing in
+            if playing { hideControlsLater() } else { hideControlsTask?.cancel() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .biliPlusSleepTimerFired)) { _ in
+            controlsVisible = true
+            showNotice("定时已到，已暂停播放")
         }
         .task(id: streamTaskKey) {
             // M4：从 Mini 播放器回到同一视频/分 P/画质时，全局 AVPlayer 已有可播放画面，直接复用不重载
@@ -253,6 +306,9 @@ struct PlayerView: View {
             }
         }
         .onDisappear {
+            hideControlsTask?.cancel()
+            PlayerStore.shared.playerSelectQuality = nil
+            PlayerStore.shared.playerSelectAudioQuality = nil
             PlayerStore.shared.saveProgress()
             let duration = max(PlayerStore.shared.duration, 1)
             AccountStore.shared.record(
@@ -295,6 +351,243 @@ struct PlayerView: View {
                 streamError = true
                 showNotice("播放失败：\(error.localizedDescription)")
             }
+        }
+    }
+
+    // MARK: - 自定义叠层控件（参考 ref_6235）
+
+    private var audioOnlySurface: some View {
+        ZStack {
+            WallpaperBackground()
+            VStack(spacing: 10) {
+                CoverImage(url: video.coverURL, cornerRadius: 16)
+                    .frame(width: 118, height: 74)
+                Text(video.title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                Label("听视频中 · 仅播放声音", systemImage: "headphones")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 44)
+        }
+    }
+
+    private var customControls: some View {
+        ZStack {
+            if controlsVisible {
+                VStack(spacing: 0) {
+                    HStack(alignment: .center) {
+                        HStack(spacing: 0) {
+                            mediaControlButton("arrow.up.left.and.arrow.down.right", label: "全屏") {
+                                PlayerStore.shared.fullscreenPresented = true
+                                revealControls()
+                            }
+                            mediaControlButton("pictureinpicture", label: "画中画") {
+                                requestPiP()
+                            }
+                            RoutePickerView()
+                                .frame(width: 36, height: 36)
+                                .accessibilityLabel("投屏")
+                        }
+                        .padding(.horizontal, 4)
+                        .frame(height: 42)
+                        .appGlass(.capsule, onMedia: true)
+
+                        Spacer(minLength: 4)
+
+                        HStack(spacing: 0) {
+                            if showVolumeSlider {
+                                Slider(
+                                    value: Binding(
+                                        get: { PlayerStore.shared.volume },
+                                        set: { newValue in
+                                            PlayerStore.shared.volume = newValue
+                                            player.volume = Float(newValue)
+                                        }
+                                    ),
+                                    in: 0...1
+                                )
+                                .frame(width: 88)
+                                .tint(.white)
+                                .accessibilityLabel("音量")
+                            }
+                            Button {
+                                withAnimation(reduceMotion ? nil : MotionToken.ui) { showVolumeSlider.toggle() }
+                                revealControls()
+                            } label: {
+                                Image(systemName: volumeSymbol)
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 38, height: 38)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("音量")
+                        }
+                        .padding(.horizontal, 4)
+                        .frame(height: 42)
+                        .appGlass(.capsule, onMedia: true)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 8)
+
+                    Spacer(minLength: 0)
+
+                    HStack(spacing: 24) {
+                        circleControl("gobackward.10", label: "后退 10 秒", size: 46) {
+                            seek(by: -10)
+                            revealControls()
+                        }
+                        circleControl(
+                            PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill",
+                            label: PlayerStore.shared.isPlaying ? "暂停" : "播放",
+                            size: 64
+                        ) {
+                            PlayerStore.shared.toggle()
+                            revealControls()
+                        }
+                        .onLongPressGesture(minimumDuration: 0.25, maximumDistance: 30, pressing: { pressing in
+                            PlayerStore.shared.applyLongPressSpeed(pressing)
+                        }, perform: {})
+                        circleControl("goforward.10", label: "前进 10 秒", size: 46) {
+                            seek(by: 10)
+                            revealControls()
+                        }
+                    }
+
+                    Spacer(minLength: 0)
+
+                    progressBar
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 8)
+                }
+                .transition(reduceMotion ? .opacity : .opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func mediaControlButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 38, height: 38)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func circleControl(_ symbol: String, label: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size * 0.36, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: size, height: size)
+                .background(Color.black.opacity(0.38), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .appGlass(.circle, onMedia: true)
+        .accessibilityLabel(label)
+    }
+
+    private var progressBar: some View {
+        HStack(spacing: 8) {
+            Text(timeText(Int(displayedPosition)))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.white)
+                .frame(minWidth: 34, alignment: .leading)
+            Slider(
+                value: Binding(
+                    get: { displayedPosition },
+                    set: { newValue in
+                        scrubValue = newValue
+                        if !isScrubbing { isScrubbing = true }
+                    }
+                ),
+                in: 0...max(PlayerStore.shared.duration, 1),
+                onEditingChanged: { editing in
+                    if editing {
+                        scrubValue = PlayerStore.shared.position
+                        isScrubbing = true
+                        hideControlsTask?.cancel()
+                    } else {
+                        let target = scrubValue
+                        isScrubbing = false
+                        _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+                        PlayerStore.shared.position = target
+                        revealControls()
+                    }
+                }
+            )
+            .tint(.white)
+            .accessibilityLabel("播放进度")
+            Text("-" + timeText(Int(max(PlayerStore.shared.duration - displayedPosition, 0))))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.white)
+                .frame(minWidth: 40, alignment: .trailing)
+            Button {
+                PlayerStore.shared.moreMenuPresented = true
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 32, height: 32)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("更多")
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 42)
+        .appGlass(.capsule, onMedia: true)
+    }
+
+    private func syncMenuBridge() {
+        let store = PlayerStore.shared
+        store.playerQualityOptions = qualities
+        store.playerQualityQN = selectedQuality
+        store.playerAudioQuality = audioQuality
+        store.playerSelectQuality = { qn in selectedQuality = qn }
+        store.playerSelectAudioQuality = { quality in audioQuality = quality }
+    }
+
+    private func toggleControls() {
+        withAnimation(reduceMotion ? nil : MotionToken.fade) { controlsVisible.toggle() }
+        if controlsVisible { hideControlsLater() } else { hideControlsTask?.cancel() }
+    }
+
+    private func revealControls() {
+        if !controlsVisible {
+            withAnimation(reduceMotion ? nil : MotionToken.fade) { controlsVisible = true }
+        }
+        hideControlsLater()
+    }
+
+    private func hideControlsLater() {
+        hideControlsTask?.cancel()
+        if ProcessInfo.processInfo.arguments.contains("--screenshot-keep-controls") { return }
+        hideControlsTask = Task {
+            try? await Task.sleep(for: .seconds(4))
+            guard !Task.isCancelled else { return }
+            if PlayerStore.shared.isPlaying && !isScrubbing && !showVolumeSlider {
+                withAnimation(reduceMotion ? nil : MotionToken.fade) { controlsVisible = false }
+            }
+        }
+    }
+
+    private func requestPiP() {
+        pipRequested = true
+        showNotice("正在启动画中画…")
+        revealControls()
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            pipRequested = false
         }
     }
 
@@ -503,7 +796,7 @@ struct PlayerView: View {
                 preferring: selectedQuality,
                 codecPreference: SettingsStore.shared.defaultCodec
             ) {
-                let audioTrack = stream.audioTrack(preference: SettingsStore.shared.defaultAudioQuality)
+                let audioTrack = stream.audioTrack(preference: audioQuality)
                 var item: AVPlayerItem?
                 if let audioTrack,
                    let composition = await makeComposition(videoURL: videoTrack.url, audioURL: audioTrack.url) {

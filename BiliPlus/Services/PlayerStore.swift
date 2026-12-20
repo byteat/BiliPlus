@@ -24,6 +24,45 @@ final class PlayerStore {
     /// 已成功装载到全局 AVPlayer 的流标识（video.id-cid-quality）：从 Mini 返回同一流时跳过重载
     var loadedStreamKey: String?
 
+    // MARK: - 视频详情页玻璃浮层菜单与 PlayerView 内部状态的桥接（参考 ref_6236）
+    var moreMenuPresented = false
+    var fullscreenPresented = false
+    /// 发弹幕请求计数：底部悬浮栏点击后 +1，PlayerView 监听并弹出弹幕输入面板
+    var composerRequestToken = 0
+    /// 听视频：隐藏画面只保留音频
+    var audioOnly = false
+    /// 当前播放器可用清晰度与选中项（由 PlayerView 同步，供更多菜单展示）
+    var playerQualityOptions: [PlayQuality] = []
+    var playerQualityQN = 0
+    var playerAudioQuality = "highest"
+    var playerSelectQuality: ((Int) -> Void)?
+    var playerSelectAudioQuality: ((String) -> Void)?
+    /// 定时退出 App：到点暂停播放并发出通知（iOS 不允许 App 自行退出进程）
+    var sleepDeadline: Date?
+    private var sleepTask: Task<Void, Never>?
+
+    func scheduleSleep(minutes: Int?) {
+        sleepTask?.cancel()
+        sleepTask = nil
+        guard let minutes, minutes > 0 else {
+            sleepDeadline = nil
+            return
+        }
+        sleepDeadline = Date().addingTimeInterval(Double(minutes) * 60)
+        sleepTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Double(minutes) * 60))
+            guard !Task.isCancelled else { return }
+            guard let self else { return }
+            self.sleepDeadline = nil
+            self.sleepTask = nil
+            if self.isPlaying {
+                self.isPlaying = false
+                self.syncRate()
+            }
+            NotificationCenter.default.post(name: .biliPlusSleepTimerFired, object: nil)
+        }
+    }
+
     /// 把当前 isPlaying / speed 同步到 AVPlayer（Mini 播放器里切换播放/暂停、长按倍速都依赖它）。
     func syncRate() {
         player.rate = isPlaying ? Float(speed) : 0
@@ -110,6 +149,9 @@ final class PlayerStore {
         position = 0
         duration = 0
         loadedStreamKey = nil
+        audioOnly = false
+        moreMenuPresented = false
+        fullscreenPresented = false
         syncRate()
     }
 
@@ -123,4 +165,9 @@ final class PlayerStore {
         speed = state ? SettingsStore.shared.longPressSpeed : SettingsStore.shared.defaultSpeed
         syncRate()
     }
+}
+
+
+extension Notification.Name {
+    static let biliPlusSleepTimerFired = Notification.Name("biliPlusSleepTimerFired")
 }

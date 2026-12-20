@@ -32,6 +32,16 @@ struct VideoDetailView: View {
     @State private var showCoinSheet = false
     @State private var coinAmount = 1
     @State private var coinAlsoLike = false
+    @State private var followed = false
+    @State private var collapsedVideo = false
+    @State private var showPages = false
+    @State private var showDanmakuSettings = false
+    @State private var savingCover = false
+    @State private var inWatchLater = false
+    @State private var showReport = false
+    @State private var reportReason = 6
+    @State private var reportDetail = ""
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -40,9 +50,14 @@ struct VideoDetailView: View {
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 18) {
-                playerSection
-                SegmentedPills(items: DetailTab.allCases, label: { $0.rawValue }, selection: detailTabBinding)
+            VStack(alignment: .leading, spacing: 14) {
+                topBar
+                if collapsedVideo {
+                    collapsedBar
+                } else {
+                    playerSection
+                }
+                tabPills
                 if tab == .detail {
                     detailSection
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
@@ -52,11 +67,74 @@ struct VideoDetailView: View {
                 }
             }
             .padding(.horizontal, 14)
+            .padding(.top, 4)
             .padding(.bottom, 40)
         }
         .background(WallpaperBackground())
-        .navigationTitle("视频详情")
-        .navigationBarTitleDisplayMode(.inline)
+        .toolbar(.hidden, for: .navigationBar)
+        .navigationBarBackButtonHidden(true)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            bottomActionBar
+        }
+        .overlay(alignment: .topTrailing) {
+            moreMenuLayer
+        }
+        .sheet(isPresented: $showDanmakuSettings) {
+            NavigationStack {
+                DanmakuSettingsView()
+            }
+        }
+        .sheet(isPresented: $showReport) {
+            NavigationStack {
+                List {
+                    Section("举报原因") {
+                        ForEach([
+                            (1, "政治敏感"), (2, "色情低俗"), (3, "人身攻击"),
+                            (4, "广告垃圾"), (5, "引战"), (6, "其他")
+                        ], id: \.0) { reason in
+                            Button {
+                                reportReason = reason.0
+                            } label: {
+                                HStack {
+                                    Text(reason.1).foregroundStyle(.primary)
+                                    Spacer()
+                                    if reportReason == reason.0 {
+                                        Image(systemName: "checkmark").foregroundStyle(.orange)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Section("补充说明（可选）") {
+                        TextField("请输入", text: $reportDetail)
+                    }
+                }
+                .navigationTitle("举报视频")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("取消") { showReport = false }
+                    }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("提交") {
+                            let reason = reportReason
+                            let detail = reportDetail
+                            reportDetail = ""
+                            showReport = false
+                            Task {
+                                let result = await BiliService.shared.reportVideo(
+                                    aid: displayed.aid,
+                                    reason: reason,
+                                    content: detail.isEmpty ? nil : detail
+                                )
+                                toast = result.message
+                            }
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
         .overlay(alignment: .bottom) {
             if let toast {
                 Text(toast)
@@ -64,7 +142,7 @@ struct VideoDetailView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .appGlass(.capsule)
-                    .padding(.bottom, 26)
+                    .padding(.bottom, 76)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -162,6 +240,13 @@ struct VideoDetailView: View {
         }
         .task {
             PlayerStore.shared.play(video)
+            let launchArgs = ProcessInfo.processInfo.arguments
+            if launchArgs.contains("--screenshot-more-menu") {
+                PlayerStore.shared.moreMenuPresented = true
+            }
+            if launchArgs.contains("--screenshot-comments") {
+                tab = .comments
+            }
             if !SettingsStore.shared.autoPlayOnEnter {
                 PlayerStore.shared.isPlaying = false
             }
@@ -179,6 +264,9 @@ struct VideoDetailView: View {
                 disliked = relation.disliked
                 coined = relation.coin > 0
                 favorited = relation.favorited
+            }
+            if displayed.uploader.id > 0, AccountStore.shared.isSignedIn {
+                followed = await BiliService.shared.relationStatus(mid: displayed.uploader.id) ?? false
             }
             if aid > 0 {
                 let list = await BiliService.shared.relatedVideos(aid: aid)
@@ -230,70 +318,735 @@ struct VideoDetailView: View {
         )
     }
 
+    // MARK: 顶部导航（参考 ref_6235：左上返回圆钮、右上更多圆钮）
+
+    private var topBar: some View {
+        HStack {
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 46, height: 46)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressableButtonStyle())
+            .appGlass(.circle)
+            .accessibilityLabel("返回")
+
+            Spacer()
+
+            Button {
+                withAnimation(reduceMotion ? nil : MotionToken.ui) {
+                    PlayerStore.shared.moreMenuPresented.toggle()
+                }
+            } label: {
+                Image(systemName: "ellipsis.message")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(SettingsStore.shared.accent.color)
+                    .frame(width: 46, height: 46)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressableButtonStyle())
+            .appGlass(.circle)
+            .accessibilityLabel("更多")
+        }
+    }
+
     // MARK: 播放器
 
     private var playerSection: some View {
         PlayerView(video: displayed)
             .aspectRatio(16 / 9, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    /// 收起视频区域：只保留一条紧凑控制条，音频继续播放
+    private var collapsedBar: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "waveform")
+                .foregroundStyle(SettingsStore.shared.accent.color)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(displayed.title)
+                    .font(.footnote.weight(.semibold))
+                    .lineLimit(1)
+                Text("视频区域已收起 · 音频继续播放")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            Button {
+                PlayerStore.shared.toggle()
+            } label: {
+                Image(systemName: PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 40, height: 40)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(PlayerStore.shared.isPlaying ? "暂停" : "播放")
+            Button {
+                withAnimation(reduceMotion ? nil : MotionToken.ui) { collapsedVideo = false }
+            } label: {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 14, weight: .semibold))
+                    .frame(width: 40, height: 40)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("展开视频区域")
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+        )
+        .appSurfaceBorder(cornerRadius: 20)
+    }
+
+    // MARK: 玻璃胶囊分段「详情 / 评论 N」（参考 ref_6235）
+
+    private var tabPills: some View {
+        HStack(spacing: 2) {
+            ForEach(DetailTab.allCases) { item in
+                Button {
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) {
+                        detailTabBinding.wrappedValue = item
+                    }
+                } label: {
+                    Text(tabTitle(item))
+                        .font(.subheadline.weight(tab == item ? .semibold : .regular))
+                        .foregroundStyle(Color.primary.opacity(tab == item ? 1 : 0.72))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background {
+                            if tab == item {
+                                Capsule().fill(Color(uiColor: .systemBackground))
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(tab == item ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .appGlass(.capsule)
+    }
+
+    private func tabTitle(_ item: DetailTab) -> String {
+        switch item {
+        case .detail: return "详情"
+        case .comments:
+            let count = compactNumber(displayed.stats.reply)
+            return count.isEmpty ? "评论" : "评论 \(count)"
+        }
+    }
+
+    // MARK: 底部悬浮操作栏（发弹幕 + 点赞/投币/收藏/分享，参考 ref_6235）
+
+    private var bottomActionBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                PlayerStore.shared.composerRequestToken += 1
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "text.bubble")
+                        .font(.system(size: 16, weight: .medium))
+                    Text("发弹幕")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 16)
+                .frame(height: 50)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressableButtonStyle())
+            .appGlass(.capsule)
+            .accessibilityLabel("发弹幕")
+
+            HStack(spacing: 0) {
+                barButton(liked ? "hand.thumbsup.fill" : "hand.thumbsup", count: displayed.stats.like, active: liked, label: "点赞") {
+                    toggleLike()
+                }
+                barButton(coined ? "bitcoinsign.circle.fill" : "bitcoinsign.circle", count: displayed.stats.coin, active: coined, label: "投币") {
+                    coinTapped()
+                }
+                barButton(favorited ? "star.fill" : "star", count: displayed.stats.favorite, active: favorited, label: "收藏") {
+                    favoriteTapped()
+                }
+                barButton("square.and.arrow.up", count: displayed.stats.share, active: false, label: "分享") {
+                    showShareSheet = true
+                }
+            }
+            .padding(.horizontal, 4)
+            .frame(height: 50)
+            .appGlass(.capsule)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+    }
+
+    private func barButton(_ system: String, count: Int, active: Bool, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 2) {
+                Image(systemName: system)
+                    .font(.system(size: 16, weight: .medium))
+                if count > 0 {
+                    Text(compactNumber(count))
+                        .font(.caption2.monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+            }
+            .foregroundStyle(active ? SettingsStore.shared.accent.color : Color.primary)
+            .frame(maxWidth: .infinity)
+            .frame(minWidth: 48, minHeight: 46)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityValue(count > 0 ? compactNumber(count) : "")
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    // MARK: 更多菜单（玻璃浮层，参考 ref_6236）
+
+    @ViewBuilder
+    private var moreMenuLayer: some View {
+        if PlayerStore.shared.moreMenuPresented {
+            ZStack(alignment: .topTrailing) {
+                Color.black.opacity(0.001)
+                    .ignoresSafeArea()
+                    .onTapGesture { closeMoreMenu() }
+                moreMenu
+                    .padding(.top, 58)
+                    .padding(.trailing, 14)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94, anchor: .topTrailing)))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        }
+    }
+
+    private var moreMenu: some View {
+        let accent = SettingsStore.shared.accent.color
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                quickAction(inWatchLater ? "稍后再看 ✓" : "稍后再看", symbol: "clock", label: inWatchLater ? "移出稍后再看" : "稍后再看") {
+                    Task {
+                        let result: ActionResult = inWatchLater
+                            ? await BiliService.shared.removeFromWatchLater(aid: displayed.aid)
+                            : await BiliService.shared.addToWatchLater(aid: displayed.aid, bvid: displayed.bvid)
+                        if result.ok { inWatchLater.toggle() }
+                        toast = result.message
+                        closeMoreMenu()
+                    }
+                }
+                quickAction(downloadTitle, symbol: downloadSymbol, label: "下载视频") {
+                    downloadTapped()
+                    closeMoreMenu()
+                }
+                quickAction(PlayerStore.shared.audioOnly ? "退出听视频" : "听视频", symbol: "headphones", label: "听视频") {
+                    PlayerStore.shared.audioOnly.toggle()
+                    toast = PlayerStore.shared.audioOnly ? "已进入听视频模式" : "已退出听视频模式"
+                    closeMoreMenu()
+                }
+            }
+            .padding(.horizontal, 6)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+
+            menuDivider
+
+            Menu {
+                ForEach(PlayerStore.shared.playerQualityOptions) { option in
+                    Button {
+                        PlayerStore.shared.playerSelectQuality?(option.qn)
+                    } label: {
+                        if option.qn == PlayerStore.shared.playerQualityQN {
+                            Label(option.label, systemImage: "checkmark")
+                        } else {
+                            Text(option.label)
+                        }
+                    }
+                }
+            } label: {
+                menuRow(symbol: "rectangle.on.rectangle.angled", title: "清晰度", detail: nil, chevron: true)
+            }
+            .buttonStyle(.plain)
+
+            Menu {
+                ForEach([("highest", "自动（最高）"), ("192", "高 192K"), ("132", "中 132K"), ("64", "低 64K")], id: \.0) { option in
+                    Button {
+                        PlayerStore.shared.playerSelectAudioQuality?(option.0)
+                    } label: {
+                        if option.0 == PlayerStore.shared.playerAudioQuality {
+                            Label(option.1, systemImage: "checkmark")
+                        } else {
+                            Text(option.1)
+                        }
+                    }
+                }
+            } label: {
+                menuRow(symbol: "speaker.wave.2", title: "音质", detail: nil, chevron: true)
+            }
+            .buttonStyle(.plain)
+
+            menuDivider
+
+            Button {
+                PlayerStore.shared.showDanmaku.toggle()
+            } label: {
+                menuRow(symbol: "checkmark", title: "弹幕", detail: nil, chevron: false,
+                        checkmark: PlayerStore.shared.showDanmaku, symbolColor: accent)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                closeMoreMenu()
+                showDanmakuSettings = true
+            } label: {
+                menuRow(symbol: "slider.horizontal.3", title: "弹幕设置", detail: nil, chevron: false)
+            }
+            .buttonStyle(.plain)
+
+            Menu {
+                Button("关闭定时") { PlayerStore.shared.scheduleSleep(minutes: nil); toast = "已关闭定时" }
+                ForEach([15, 30, 60], id: \.self) { minutes in
+                    Button("\(minutes) 分钟后暂停播放") {
+                        PlayerStore.shared.scheduleSleep(minutes: minutes)
+                        toast = "已设置 \(minutes) 分钟后暂停播放"
+                    }
+                }
+            } label: {
+                menuRow(symbol: "moon.zzz", title: "定时退出 App", detail: sleepDetail, chevron: true)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                withAnimation(reduceMotion ? nil : MotionToken.ui) { collapsedVideo = true }
+                closeMoreMenu()
+            } label: {
+                menuRow(symbol: "arrow.down.right.and.arrow.up.left", title: "收起视频区域", detail: nil, chevron: false)
+            }
+            .buttonStyle(.plain)
+
+            menuDivider
+
+            Button {
+                UIPasteboard.general.string = "\(displayed.title) — https://www.bilibili.com/video/\(displayed.bvid)"
+                toast = "已复制标题与链接"
+                closeMoreMenu()
+            } label: {
+                menuRow(symbol: "doc.on.doc", title: "复制", detail: nil, chevron: true)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                closeMoreMenu()
+                saveCover()
+            } label: {
+                menuRow(symbol: "arrow.down.to.line", title: savingCover ? "正在保存封面…" : "保存封面", detail: nil, chevron: false)
+            }
+            .buttonStyle(.plain)
+            .disabled(savingCover)
+
+            Button {
+                closeMoreMenu()
+                showReport = true
+            } label: {
+                menuRow(symbol: "exclamationmark.triangle", title: "举报", detail: nil, chevron: false)
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                closeMoreMenu()
+                toggleDislike()
+            } label: {
+                menuRow(symbol: "hand.thumbsdown", title: disliked ? "取消点踩" : "点踩", detail: nil, chevron: false)
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 14)
+        .padding(.bottom, 12)
+        .frame(width: 300)
+        .appGlass(.card)
+    }
+
+    private var sleepDetail: String? {
+        guard let deadline = PlayerStore.shared.sleepDeadline else { return nil }
+        let remaining = max(Int(deadline.timeIntervalSinceNow / 60) + 1, 1)
+        return "\(remaining) 分钟"
+    }
+
+    private var menuDivider: some View {
+        Divider().padding(.vertical, 6)
+    }
+
+    private func quickAction(_ title: String, symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 19, weight: .medium))
+                Text(title)
+                    .font(.caption2.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .foregroundStyle(SettingsStore.shared.accent.color)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .accessibilityLabel(label)
+    }
+
+    private func menuRow(symbol: String, title: String, detail: String?, chevron: Bool, checkmark: Bool = false, symbolColor: Color? = nil) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: checkmark ? "checkmark" : symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(checkmark ? Color.primary : (symbolColor ?? SettingsStore.shared.accent.color))
+                .frame(width: 24)
+            Text(title)
+                .font(.body)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            Spacer(minLength: 8)
+            if let detail {
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(minHeight: 46)
+        .contentShape(Rectangle())
+    }
+
+    private func closeMoreMenu() {
+        withAnimation(reduceMotion ? nil : MotionToken.ui) {
+            PlayerStore.shared.moreMenuPresented = false
+        }
+    }
+
+    private func saveCover() {
+        guard !savingCover, let url = URL(string: displayed.coverURL) else {
+            toast = "封面地址无效"
+            return
+        }
+        savingCover = true
+        Task {
+            do {
+                let (data, _) = try await URLSession.shared.data(from: url)
+                guard let image = UIImage(data: data) else {
+                    savingCover = false
+                    toast = "封面图片无效"
+                    return
+                }
+                UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+                savingCover = false
+                toast = "封面已保存到相册"
+            } catch {
+                savingCover = false
+                toast = "保存封面失败：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    private func downloadTapped() {
+        if let task = downloadTask {
+            if task.state == .failed || task.state == .paused {
+                DownloadManager.shared.pause(task.id)
+                toast = "重新开始下载"
+            } else if task.state == .finished {
+                toast = "已下载，可离线播放"
+            } else if task.state == .downloading {
+                DownloadManager.shared.pause(task.id)
+                toast = "已暂停下载"
+            } else {
+                toast = "已在下载队列中"
+            }
+        } else {
+            let quality = SettingsStore.shared.downloadQuality
+            let cid = PlayerStore.shared.selectedPageID ?? (displayed.pages.first?.cid ?? displayed.cid)
+            DownloadManager.shared.enqueue(displayed, cid: cid > 0 ? cid : nil, quality: quality)
+            toast = "已开始下载 \(quality)"
+        }
+    }
+
+    // MARK: 互动动作（真实接口）
+
+    private func toggleLike() {
+        guard !actionInFlight else { return }
+        guard AccountStore.shared.isSignedIn else {
+            toast = "请先登录后点赞"
+            return
+        }
+        actionInFlight = true
+        let target = !liked
+        Task {
+            let result = await BiliService.shared.likeVideo(aid: displayed.aid, liked: target)
+            if result.ok {
+                liked = target
+                if liked { disliked = false }
+                await refreshVideo()
+            }
+            toast = result.message
+            actionInFlight = false
+        }
+    }
+
+    private func toggleDislike() {
+        guard !actionInFlight else { return }
+        guard AccountStore.shared.isSignedIn else {
+            toast = "请先登录后点踩"
+            return
+        }
+        let target = !disliked
+        actionInFlight = true
+        Task {
+            let result = await BiliService.shared.dislikeVideo(aid: displayed.aid, disliked: target)
+            if result.ok {
+                disliked = target
+                if target { liked = false }
+                await refreshVideo()
+            }
+            toast = result.message
+            actionInFlight = false
+        }
+    }
+
+    private func coinTapped() {
+        guard !actionInFlight else { return }
+        if coined {
+            toast = "已经投过币了"
+            return
+        }
+        guard AccountStore.shared.isSignedIn else {
+            toast = "请先登录后投币"
+            return
+        }
+        coinAmount = 1
+        coinAlsoLike = false
+        showCoinSheet = true
+    }
+
+    private func favoriteTapped() {
+        guard !actionInFlight else { return }
+        guard AccountStore.shared.isSignedIn else {
+            toast = "请先登录后收藏"
+            return
+        }
+        if favorited {
+            actionInFlight = true
+            Task {
+                let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: false)
+                if result.ok {
+                    favorited = false
+                    await refreshVideo()
+                }
+                toast = result.message
+                actionInFlight = false
+            }
+            return
+        }
+        if SettingsStore.shared.enableQuickFav {
+            actionInFlight = true
+            Task {
+                let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: true)
+                if result.ok {
+                    favorited = true
+                    await refreshVideo()
+                }
+                toast = result.message
+                actionInFlight = false
+            }
+        } else {
+            loadingFolders = true
+            Task {
+                if AccountStore.shared.profile.mid == 0 {
+                    await AccountStore.shared.refreshProfile()
+                }
+                favoriteFolders = await BiliService.shared.favoriteFolders(mid: AccountStore.shared.profile.mid)
+                loadingFolders = false
+                if favoriteFolders.isEmpty {
+                    toast = "没有可用的收藏夹"
+                } else if favoriteFolders.count == 1 {
+                    let folder = favoriteFolders[0]
+                    let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: true, folderID: folder.id)
+                    if result.ok {
+                        favorited = true
+                        await refreshVideo()
+                    }
+                    toast = result.message
+                } else {
+                    showFavoritePicker = true
+                }
+            }
+        }
+    }
+
+    private func toggleFollow() {
+        guard !actionInFlight else { return }
+        guard AccountStore.shared.isSignedIn else {
+            toast = "请先登录后关注"
+            return
+        }
+        let mid = displayed.uploader.id
+        guard mid > 0 else { return }
+        actionInFlight = true
+        let target = !followed
+        Task {
+            let result = await BiliService.shared.followUser(mid: mid, follow: target)
+            if result.ok { followed = target }
+            toast = result.message
+            actionInFlight = false
+        }
     }
 
     // MARK: 详情
 
     private var detailSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(displayed.title)
-                    .font(.title3.bold())
-                    .foregroundStyle(.primary)
-
-                HStack(spacing: 14) {
-                    Label(displayed.viewLabel, systemImage: "play.fill")
-                    Label(displayed.danmakuLabel, systemImage: "bubble.left.and.bubble.right")
-                    Label(displayed.relativeDate.isEmpty ? "刚刚" : displayed.relativeDate, systemImage: "clock")
-                }
-                .font(.caption)
-                .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 14) {
+            titleCard
+            if displayed.pages.count > 1 {
+                collectionCard
             }
-
-            NavigationLink(value: Route.user(displayed.uploader)) {
-                HStack(spacing: 10) {
-                    AsyncAvatar(url: displayed.uploader.face, size: 42)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(displayed.uploader.name)
-                            .font(.subheadline.weight(.semibold))
-                        Text("UP 主 · 点击进入空间")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Image(systemName: "chevron.right")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                .padding(12)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .background(
-                Color(uiColor: .secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-            )
-            .appSurfaceBorder(cornerRadius: 14)
-
-            actionButtons
             descriptionCard
 
             if SettingsStore.shared.enableAI, let aiConclusion {
                 aiSection(aiConclusion)
             }
 
-            if displayed.pages.count > 1 {
-                pagesSection
-            }
-
             if !related.isEmpty {
                 relatedSection
+            }
+        }
+    }
+
+    /// 标题卡：标题、统计行、UP 行 + 已关注按钮（参考 ref_6235）
+    private var titleCard: some View {
+        let accent = SettingsStore.shared.accent.color
+        return GlassCard(cornerRadius: 24) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text(displayed.title)
+                    .font(.title3.bold())
+                    .foregroundStyle(.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                HStack(spacing: 12) {
+                    Label(displayed.viewLabel, systemImage: "play.fill")
+                    Label(displayed.danmakuLabel, systemImage: "text.bubble.fill")
+                    Label(displayed.relativeDate.isEmpty ? "刚刚" : displayed.relativeDate, systemImage: "clock.fill")
+                    Spacer(minLength: 0)
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+                HStack(spacing: 10) {
+                    NavigationLink(value: Route.user(displayed.uploader)) {
+                        HStack(spacing: 10) {
+                            AsyncAvatar(url: displayed.uploader.face, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(displayed.uploader.name)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text("UP 主 · 点击进入空间")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    Spacer(minLength: 4)
+                    Button {
+                        toggleFollow()
+                    } label: {
+                        Text(followed ? "✓ 已关注" : "+ 关注")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(accent)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 40)
+                            .background(.ultraThinMaterial, in: Capsule())
+                            .overlay(Capsule().stroke(accent.opacity(0.35), lineWidth: 1))
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .disabled(actionInFlight)
+                    .accessibilityLabel(followed ? "已关注，点击取消关注" : "关注 \(displayed.uploader.name)")
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// 合集卡：多 P 视频展示「合集 (N)」，展开后可选分 P
+    private var collectionCard: some View {
+        let accent = SettingsStore.shared.accent.color
+        return GlassCard(cornerRadius: 22) {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { showPages.toggle() }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text("合集 (\(displayed.pages.count))")
+                            .font(.subheadline.weight(.semibold))
+                        Text(displayed.pages.first?.part ?? "分 P")
+                            .font(.subheadline)
+                            .foregroundStyle(accent.opacity(0.85))
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Image(systemName: showPages ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(accent)
+                    .padding(.horizontal, 16)
+                    .frame(minHeight: 54)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("合集 \(displayed.pages.count) 个分 P，\(showPages ? "收起" : "展开")")
+
+                if showPages {
+                    Divider().padding(.horizontal, 16)
+                    VStack(spacing: 2) {
+                        ForEach(displayed.pages) { page in
+                            Button {
+                                selectedPageID = page.cid
+                                PlayerStore.shared.play(displayed, pageID: page.cid)
+                                toast = "正在播放 \(page.part)"
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: isCurrentPage(page) ? "play.circle.fill" : "play.circle")
+                                        .foregroundStyle(isCurrentPage(page) ? accent : .secondary)
+                                    Text("P\(page.page) \(page.part)")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Text(timeText(page.duration))
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                .padding(.horizontal, 16)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(PressableButtonStyle())
+                        }
+                    }
+                    .padding(.vertical, 6)
+                }
             }
         }
     }
@@ -375,187 +1128,6 @@ struct VideoDetailView: View {
         if let fresh = await BiliService.shared.video(bvid: displayed.bvid) {
             fetched = fresh
         }
-    }
-
-    private var actionButtons: some View {
-        HStack(spacing: 6) {
-            actionButton("点赞", count: displayed.stats.like, systemImage: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
-                         active: liked) {
-                guard !actionInFlight else { return }
-                guard AccountStore.shared.isSignedIn else {
-                    toast = "请先登录后点赞"
-                    return
-                }
-                actionInFlight = true
-                let target = !liked
-                Task {
-                    let result = await BiliService.shared.likeVideo(aid: displayed.aid, liked: target)
-                    if result.ok {
-                        liked = target
-                        if liked { disliked = false }
-                        await refreshVideo()
-                    }
-                    toast = result.message
-                    actionInFlight = false
-                }
-            }
-            actionButton("点踩", systemImage: disliked ? "hand.thumbsdown.fill" : "hand.thumbsdown",
-                         active: disliked) {
-                guard !actionInFlight else { return }
-                guard AccountStore.shared.isSignedIn else {
-                    toast = "请先登录后点踩"
-                    return
-                }
-                let target = !disliked
-                actionInFlight = true
-                Task {
-                    let result = await BiliService.shared.dislikeVideo(aid: displayed.aid, disliked: target)
-                    if result.ok {
-                        disliked = target
-                        if target { liked = false }
-                        await refreshVideo()
-                    }
-                    toast = result.message
-                    actionInFlight = false
-                }
-            }
-            actionButton("投币", count: displayed.stats.coin, systemImage: coined ? "bitcoinsign.circle.fill" : "bitcoinsign.circle", active: coined) {
-                guard !actionInFlight else { return }
-                if coined {
-                    toast = "已经投过币了"
-                    return
-                }
-                guard AccountStore.shared.isSignedIn else {
-                    toast = "请先登录后投币"
-                    return
-                }
-                coinAmount = 1
-                coinAlsoLike = false
-                showCoinSheet = true
-            }
-            actionButton("收藏", count: displayed.stats.favorite, systemImage: favorited ? "star.fill" : "star", active: favorited) {
-                guard !actionInFlight else { return }
-                guard AccountStore.shared.isSignedIn else {
-                    toast = "请先登录后收藏"
-                    return
-                }
-                if favorited {
-                    actionInFlight = true
-                    Task {
-                        let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: false)
-                        if result.ok {
-                            favorited = false
-                            await refreshVideo()
-                        }
-                        toast = result.message
-                        actionInFlight = false
-                    }
-                    return
-                }
-                if SettingsStore.shared.enableQuickFav {
-                    actionInFlight = true
-                    Task {
-                        let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: true)
-                        if result.ok {
-                            favorited = true
-                            await refreshVideo()
-                        }
-                        toast = result.message
-                        actionInFlight = false
-                    }
-                } else {
-                    loadingFolders = true
-                    Task {
-                        if AccountStore.shared.profile.mid == 0 {
-                            await AccountStore.shared.refreshProfile()
-                        }
-                        favoriteFolders = await BiliService.shared.favoriteFolders(mid: AccountStore.shared.profile.mid)
-                        loadingFolders = false
-                        if favoriteFolders.isEmpty {
-                            toast = "没有可用的收藏夹"
-                        } else if favoriteFolders.count == 1 {
-                            let folder = favoriteFolders[0]
-                            let result = await BiliService.shared.favoriteVideo(aid: displayed.aid, favorite: true, folderID: folder.id)
-                            if result.ok {
-                                favorited = true
-                                await refreshVideo()
-                            }
-                            toast = result.message
-                        } else {
-                            showFavoritePicker = true
-                        }
-                    }
-                }
-            }
-            actionButton(downloadTitle, systemImage: downloadSymbol, active: downloadTask != nil) {
-                if let task = downloadTask {
-                    if task.state == .failed || task.state == .paused {
-                        DownloadManager.shared.pause(task.id)
-                        toast = "重新开始下载"
-                    } else if task.state == .finished {
-                        toast = "已下载，可离线播放"
-                    } else if task.state == .downloading {
-                        DownloadManager.shared.pause(task.id)
-                        toast = "已暂停下载"
-                    } else {
-                        toast = "已在下载队列中"
-                    }
-                } else {
-                    let quality = SettingsStore.shared.downloadQuality
-                    let cid = PlayerStore.shared.selectedPageID ?? (displayed.pages.first?.cid ?? displayed.cid)
-                    DownloadManager.shared.enqueue(displayed, cid: cid > 0 ? cid : nil, quality: quality)
-                    toast = "已开始下载 \(quality)"
-                }
-            }
-            actionButton("分享", systemImage: "square.and.arrow.up", active: false) {
-                showShareSheet = true
-            }
-        }
-    }
-
-    private func actionButton(_ title: String, count: Int? = nil, systemImage: String, active: Bool,
-                              action: @escaping () -> Void) -> some View {
-        return Button(action: action) {
-            VStack(spacing: 4) {
-                Group {
-                    if reduceMotion {
-                        Image(systemName: systemImage)
-                    } else {
-                        Image(systemName: systemImage)
-                            .symbolEffect(.bounce, value: active)
-                    }
-                }
-                .font(.system(size: 19, weight: .medium))
-                if !isAX {
-                    VStack(spacing: 1) {
-                        Text(title)
-                            .font(.caption)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.9)
-                        if let count, count > 0 {
-                            Text(compactNumber(count))
-                                .font(.caption2.monospacedDigit())
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.9)
-                        }
-                    }
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .foregroundStyle(active ? SettingsStore.shared.accent.color : .primary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 10)
-            .contentShape(Rectangle())
-        }
-        .accessibilityLabel(title)
-        .accessibilityValue(count.map { compactNumber($0) } ?? "")
-        .accessibilityAddTraits(active ? .isSelected : [])
-        .buttonStyle(PressableButtonStyle())
-        .background(
-            Color(uiColor: .tertiarySystemFill),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
     }
 
     private var coinSheet: some View {
@@ -645,72 +1217,60 @@ struct VideoDetailView: View {
         toast = result.message
     }
 
+    /// 简介卡：标题 + 展开/收起、简介正文、标签胶囊（参考 ref_6235）
     private var descriptionCard: some View {
-        GlassCard(cornerRadius: 18) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text(displayed.description)
-                    .font(.footnote)
-                    .foregroundStyle(.primary.opacity(0.85))
-                    .lineLimit(descriptionExpanded ? nil : 3)
-
-                if displayed.description.count > 60 {
+        let accent = SettingsStore.shared.accent.color
+        let hasDescription = !displayed.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return GlassCard(cornerRadius: 24) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("简介")
+                        .font(.headline)
+                        .foregroundStyle(.primary)
+                    Spacer()
                     Button {
                         withAnimation(reduceMotion ? nil : MotionToken.ui) { descriptionExpanded.toggle() }
                     } label: {
-                        Text(descriptionExpanded ? "收起" : "展开更多")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(SettingsStore.shared.accent.color)
+                        Image(systemName: descriptionExpanded ? "chevron.up" : "chevron.down")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(descriptionExpanded ? "收起简介" : "展开简介")
+                }
+
+                if hasDescription {
+                    Text(displayed.description)
+                        .font(.footnote)
+                        .foregroundStyle(.primary.opacity(0.85))
+                        .lineLimit(descriptionExpanded ? nil : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text("暂无简介")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
 
                 if !tags.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 8) {
                             ForEach(tags, id: \.self) { tag in
-                                PillLabel(tag, symbol: "number")
+                                Text("# \(tag)")
+                                    .font(.caption.weight(.medium))
+                                    .foregroundStyle(accent)
+                                    .padding(.horizontal, 12)
+                                    .frame(minHeight: 32)
+                                    .overlay(Capsule().stroke(accent.opacity(0.45), lineWidth: 1))
                             }
                         }
                     }
                     .scrollClipDisabled()
                 }
             }
-            .padding(14)
+            .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var pagesSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionHeader(title: "分 P 列表（\(displayed.pages.count)）")
-            ForEach(displayed.pages) { page in
-                Button {
-                    selectedPageID = page.cid
-                    PlayerStore.shared.play(displayed, pageID: page.cid)
-                    toast = "正在播放 \(page.part)"
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: isCurrentPage(page)
-                              ? "play.circle.fill" : "play.circle")
-                        Text("P\(page.page) \(page.part)")
-                            .font(.subheadline)
-                            .lineLimit(1)
-                        Spacer()
-                        Text(timeText(page.duration))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableButtonStyle())
-                .background(
-                    Color(uiColor: .secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                )
-                .appSurfaceBorder(cornerRadius: 12)
-            }
         }
     }
 
