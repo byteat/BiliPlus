@@ -21,6 +21,8 @@ final class PlayerStore {
     var showDanmaku = true
     var selectedPageID: Int?
     var pipRequested = false
+    /// 已成功装载到全局 AVPlayer 的流标识（video.id-cid-quality）：从 Mini 返回同一流时跳过重载
+    var loadedStreamKey: String?
 
     /// 把当前 isPlaying / speed 同步到 AVPlayer（Mini 播放器里切换播放/暂停、长按倍速都依赖它）。
     func syncRate() {
@@ -35,6 +37,11 @@ final class PlayerStore {
             return
         }
         saveProgress()
+        if current?.id != video.id {
+            loadedStreamKey = nil
+        } else if let pageID, pageID != selectedPageID {
+            loadedStreamKey = nil
+        }
         if current?.id == video.id, let pageID { selectedPageID = pageID }
         current = video
         selectedPageID = pageID ?? video.pages.first?.cid ?? video.cid
@@ -102,6 +109,7 @@ final class PlayerStore {
         isMini = false
         position = 0
         duration = 0
+        loadedStreamKey = nil
         syncRate()
     }
 

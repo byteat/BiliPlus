@@ -104,6 +104,9 @@ final class DownloadManager {
         Task { await start(task.id) }
     }
 
+    /// 已尝试过 html5 合流兜底的下载任务，避免失败后无限回退
+    private var muxedFallbackTried: Set<String> = []
+
     private func start(_ id: String) async {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         // 已暂停的任务：优先用 job 里保存的 resumeData 续传
@@ -113,6 +116,8 @@ final class DownloadManager {
             job.resume()
             return
         }
+        // 用户重试失败任务：重新允许一次合流兜底
+        muxedFallbackTried.remove(id)
         let video = tasks[index].video
         tasks[index].state = .downloading
         tasks[index].errorMessage = nil
@@ -188,9 +193,70 @@ final class DownloadManager {
             tasks[index].errorMessage = nil
             persist()
         case .failure(let error):
-            tasks[index].state = .failed
-            tasks[index].errorMessage = error.localizedDescription
+            let realReason = Self.failureReason(error)
+            // DASH 音视频轨全部失败时自动回退 html5 合流 MP4 再试一次
+            if !muxedFallbackTried.contains(id) {
+                muxedFallbackTried.insert(id)
+                let video = tasks[index].video
+                let cid = tasks[index].pageCID ?? video.pages.first?.cid ?? video.cid
+                tasks[index].state = .downloading
+                tasks[index].progress = 0
+                tasks[index].errorMessage = "DASH 线路失败（\(realReason)），正在尝试 html5 合流线路…"
+                Task { [weak self] in
+                    guard let self else { return }
+                    if let muxed = await BiliService.shared.muxedPlayURL(for: video, cid: cid > 0 ? cid : nil) {
+                        self.startMuxedFallback(id: id, muxedURL: muxed)
+                    } else if let i = self.tasks.firstIndex(where: { $0.id == id }) {
+                        self.tasks[i].state = .failed
+                        self.tasks[i].errorMessage = "下载失败：\(realReason)；备用 html5 合流线路也不可用"
+                    }
+                }
+            } else {
+                tasks[index].state = .failed
+                tasks[index].errorMessage = realReason
+            }
         }
+    }
+
+    private static func failureReason(_ error: Error) -> String {
+        let ns = error as NSError
+        if ns.domain == NSURLErrorDomain {
+            switch ns.code {
+            case NSURLErrorServerCertificateUntrusted, NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateHasBadDate,
+                 NSURLErrorServerCertificateNotYetValid, NSURLErrorServerCertificateHasUnknownRoot:
+                return "TLS 握手失败（CDN 节点不可用）"
+            case NSURLErrorTimedOut: return "请求超时"
+            case NSURLErrorNotConnectedToInternet: return "网络不可用"
+            default: break
+            }
+        }
+        let text = error.localizedDescription
+        return text.isEmpty ? "未知错误（\(ns.domain) \(ns.code)）" : "\(text)（\(ns.domain) \(ns.code)）"
+    }
+
+    /// 用 html5 合流 MP4 地址启动单路下载任务（无音频轨，完成后直接落盘为可离线播放的 mp4）
+    private func startMuxedFallback(id: String, muxedURL: URL) {
+        guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
+        tasks[index].state = .downloading
+        tasks[index].progress = 0
+        tasks[index].errorMessage = nil
+        tasks[index].quality = "html5 合流"
+        let destination = fileURL(for: id)
+        let job = DownloadJob(
+            id: id,
+            videoURLs: [muxedURL],
+            audioURLs: [],
+            destination: destination,
+            headers: APIClient.playbackHeaders,
+            onProgress: { [weak self] progress in
+                Task { @MainActor in self?.updateProgress(id, progress: progress) }
+            },
+            onFinish: { [weak self] result in
+                Task { @MainActor in self?.finish(id, result: result) }
+            }
+        )
+        jobs[id] = job
+        job.start()
     }
 
     private func fail(_ id: String, message: String) {
@@ -217,6 +283,7 @@ final class DownloadManager {
             try? FileManager.default.removeItem(at: url)
         }
         tasks.removeAll { $0.id == id }
+        muxedFallbackTried.remove(id)
         persist()
     }
 
@@ -529,15 +596,17 @@ private final class DownloadJob: NSObject, URLSessionDownloadDelegate, @unchecke
 
                 if let audioLocal {
                     let audioAsset = AVURLAsset(url: audioLocal)
-                    if let sourceAudio = try await audioAsset.loadTracks(withMediaType: .audio).first {
-                        let audioDuration = try await audioAsset.load(.duration)
-                        let compAudio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
-                        try compAudio?.insertTimeRange(
-                            CMTimeRange(start: .zero, duration: CMTimeMinimum(videoDuration, audioDuration)),
-                            of: sourceAudio,
-                            at: .zero
-                        )
+                    // 音频轨下载到无效内容（如 CDN 返回错误页）时不能静默产出无声视频，必须抛错以触发 html5 合流兜底
+                    guard let sourceAudio = try await audioAsset.loadTracks(withMediaType: .audio).first else {
+                        throw URLError(.cannotDecodeContentData)
                     }
+                    let audioDuration = try await audioAsset.load(.duration)
+                    let compAudio = composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+                    try compAudio?.insertTimeRange(
+                        CMTimeRange(start: .zero, duration: CMTimeMinimum(videoDuration, audioDuration)),
+                        of: sourceAudio,
+                        at: .zero
+                    )
                 }
                 guard let exporter = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetPassthrough) else {
                     throw URLError(.cannotCreateFile)

@@ -181,8 +181,17 @@ extension BiliService {
         ]
     }
 
+    private func searchFailureMessage(_ error: Error) -> String {
+        if Task.isCancelled || error is CancellationError { return "已取消" }
+        return "网络错误，请稍后重试"
+    }
+
     func searchUsers(keyword: String, page: Int = 1, order: String = "totalrank") async -> [SearchUser] {
-        guard !keyword.isEmpty else { return [] }
+        await searchUsersOutcome(keyword: keyword, page: page, order: order).items
+    }
+
+    func searchUsersOutcome(keyword: String, page: Int = 1, order: String = "totalrank") async -> SearchResult<SearchUser> {
+        guard !keyword.isEmpty else { return .success([]) }
         do {
             let envelope = try await APIClient.shared.envelope(
                 "/x/web-interface/wbi/search/type",
@@ -190,8 +199,9 @@ extension BiliService {
                 signed: true,
                 as: SearchUserPayload.self
             )
-            guard envelope.code == 0, let list = envelope.data?.result else { return [] }
-            return list.compactMap { item in
+            guard envelope.code == 0 else { return .failure(envelope.message ?? "搜索失败（\(envelope.code)）") }
+            let list = envelope.data?.result ?? []
+            let users = list.compactMap { item -> SearchUser? in
                 guard let mid = item.mid, mid > 0 else { return nil }
                 return SearchUser(
                     id: mid,
@@ -202,13 +212,18 @@ extension BiliService {
                     videos: item.videos ?? 0
                 )
             }
+            return .success(users)
         } catch {
-            return []
+            return .failure(searchFailureMessage(error))
         }
     }
 
     func searchPGC(keyword: String, isMovie: Bool, page: Int = 1) async -> [BangumiItem] {
-        guard !keyword.isEmpty else { return [] }
+        await searchPGCOutcome(keyword: keyword, isMovie: isMovie, page: page).items
+    }
+
+    func searchPGCOutcome(keyword: String, isMovie: Bool, page: Int = 1) async -> SearchResult<BangumiItem> {
+        guard !keyword.isEmpty else { return .success([]) }
         let searchType = isMovie ? "media_ft" : "media_bangumi"
         do {
             let envelope = try await APIClient.shared.envelope(
@@ -217,8 +232,9 @@ extension BiliService {
                 signed: true,
                 as: SearchPGCPayload.self
             )
-            guard envelope.code == 0, let list = envelope.data?.result else { return [] }
-            return list.compactMap { item in
+            guard envelope.code == 0 else { return .failure(envelope.message ?? "搜索失败（\(envelope.code)）") }
+            let list = envelope.data?.result ?? []
+            let items = list.compactMap { item -> BangumiItem? in
                 guard let seasonID = item.seasonID, seasonID > 0 else { return nil }
                 return BangumiItem(
                     id: seasonID,
@@ -228,13 +244,18 @@ extension BiliService {
                     badge: item.badge ?? ""
                 )
             }
+            return .success(items)
         } catch {
-            return []
+            return .failure(searchFailureMessage(error))
         }
     }
 
     func searchLive(keyword: String, page: Int = 1) async -> [LiveRoomItem] {
-        guard !keyword.isEmpty else { return [] }
+        await searchLiveOutcome(keyword: keyword, page: page).items
+    }
+
+    func searchLiveOutcome(keyword: String, page: Int = 1) async -> SearchResult<LiveRoomItem> {
+        guard !keyword.isEmpty else { return .success([]) }
         do {
             let envelope = try await APIClient.shared.envelope(
                 "/x/web-interface/wbi/search/type",
@@ -242,8 +263,9 @@ extension BiliService {
                 signed: true,
                 as: SearchLivePayload.self
             )
-            guard envelope.code == 0, let list = envelope.data?.result else { return [] }
-            return list.compactMap { item in
+            guard envelope.code == 0 else { return .failure(envelope.message ?? "搜索失败（\(envelope.code)）") }
+            let list = envelope.data?.result ?? []
+            let rooms = list.compactMap { item -> LiveRoomItem? in
                 guard let roomID = item.roomID, roomID > 0 else { return nil }
                 return LiveRoomItem(
                     id: roomID,
@@ -256,13 +278,18 @@ extension BiliService {
                     watchedText: item.online.map { "\(compactNumber($0)) 人气" } ?? ""
                 )
             }
+            return .success(rooms)
         } catch {
-            return []
+            return .failure(searchFailureMessage(error))
         }
     }
 
     func searchArticles(keyword: String, page: Int = 1) async -> [SearchArticle] {
-        guard !keyword.isEmpty else { return [] }
+        await searchArticlesOutcome(keyword: keyword, page: page).items
+    }
+
+    func searchArticlesOutcome(keyword: String, page: Int = 1) async -> SearchResult<SearchArticle> {
+        guard !keyword.isEmpty else { return .success([]) }
         do {
             let envelope = try await APIClient.shared.envelope(
                 "/x/web-interface/wbi/search/type",
@@ -270,8 +297,9 @@ extension BiliService {
                 signed: true,
                 as: SearchArticlePayload.self
             )
-            guard envelope.code == 0, let list = envelope.data?.result else { return [] }
-            return list.compactMap { item in
+            guard envelope.code == 0 else { return .failure(envelope.message ?? "搜索失败（\(envelope.code)）") }
+            let list = envelope.data?.result ?? []
+            let items = list.compactMap { item -> SearchArticle? in
                 guard let id = item.id, id > 0 else { return nil }
                 return SearchArticle(
                     id: id,
@@ -282,8 +310,9 @@ extension BiliService {
                     category: item.categoryName ?? "专栏"
                 )
             }
+            return .success(items)
         } catch {
-            return []
+            return .failure(searchFailureMessage(error))
         }
     }
 }

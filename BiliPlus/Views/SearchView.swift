@@ -62,6 +62,8 @@ struct SearchView: View {
     @State private var hasMore: Bool = false
     @State private var isLoadingMore: Bool = false
     @State private var showFilterSheet: Bool = false
+    @State private var searchError: String?
+    @State private var failedGroups: [String] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init() {
@@ -497,6 +499,25 @@ struct SearchView: View {
                 ProgressView("正在搜索…")
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 50)
+            } else if let searchError, resultCount == 0 {
+                VStack(spacing: 12) {
+                    EmptyStateView(
+                        symbol: "wifi.exclamationmark",
+                        title: "加载失败，点击重试",
+                        message: searchError
+                    )
+                    Button {
+                        performSearch(remember: false)
+                    } label: {
+                        Label("重试", systemImage: "arrow.clockwise")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(SettingsStore.shared.accent.fillColor)
+                }
+                .padding(.top, 30)
             } else if resultCount == 0 {
                 EmptyStateView(
                     symbol: "magnifyingglass",
@@ -505,6 +526,24 @@ struct SearchView: View {
                 )
                 .padding(.top, 40)
             } else {
+                if !failedGroups.isEmpty {
+                    Button {
+                        performSearch(remember: false)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                            Text("\(failedGroups.joined(separator: "、"))加载失败，点击重试")
+                            Image(systemName: "arrow.clockwise")
+                        }
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.orange)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
                 switch kind {
                 case .all:
                     allSection
@@ -802,6 +841,8 @@ struct SearchView: View {
         if remember { SettingsStore.shared.addSearch(trimmed) }
         hasSearched = true
         isSearching = true
+        searchError = nil
+        failedGroups = []
         page = 1
         hasMore = false
         isLoadingMore = false
@@ -817,43 +858,80 @@ struct SearchView: View {
         Task {
             switch currentKind {
             case .all:
-                async let videosTask = BiliService.shared.search(keyword: trimmed, kind: .video, order: "totalrank", duration: "0", page: 1, tids: 0)
-                async let pgcTask = BiliService.shared.searchPGC(keyword: trimmed, isMovie: false)
-                async let usersTask = BiliService.shared.searchUsers(keyword: trimmed)
-                async let liveTask = BiliService.shared.searchLive(keyword: trimmed)
-                async let articlesTask = BiliService.shared.searchArticles(keyword: trimmed)
-                let (videos, pgc, userList, lives, articlesList) = await (videosTask, pgcTask, usersTask, liveTask, articlesTask)
+                async let videosTask: BiliService.SearchResult<Video> = BiliService.shared.searchOutcome(keyword: trimmed, kind: .video, order: "totalrank", duration: "0", page: 1, tids: 0)
+                async let pgcTask: BiliService.SearchResult<BangumiItem> = BiliService.shared.searchPGCOutcome(keyword: trimmed, isMovie: false)
+                async let usersTask: BiliService.SearchResult<SearchUser> = BiliService.shared.searchUsersOutcome(keyword: trimmed)
+                async let liveTask: BiliService.SearchResult<LiveRoomItem> = BiliService.shared.searchLiveOutcome(keyword: trimmed)
+                async let articlesTask: BiliService.SearchResult<SearchArticle> = BiliService.shared.searchArticlesOutcome(keyword: trimmed)
+                let videos = await videosTask
+                let pgc = await pgcTask
+                let userList = await usersTask
+                let lives = await liveTask
+                let articlesList = await articlesTask
                 guard kind == currentKind else { return }
-                results = videos
-                pgcResults = pgc
-                users = userList
-                liveResults = lives
-                articles = articlesList
+                results = videos.items
+                pgcResults = pgc.items
+                users = userList.items
+                liveResults = lives.items
+                articles = articlesList.items
+                var failed: [String] = []
+                var firstMessage: String?
+                if videos.failed { failed.append("视频"); firstMessage = firstMessage ?? videos.message }
+                if pgc.failed { failed.append("番剧/影视"); firstMessage = firstMessage ?? pgc.message }
+                if userList.failed { failed.append("用户"); firstMessage = firstMessage ?? userList.message }
+                if lives.failed { failed.append("直播"); firstMessage = firstMessage ?? lives.message }
+                if articlesList.failed { failed.append("专栏"); firstMessage = firstMessage ?? articlesList.message }
+                failedGroups = failed
+                if failed.count == 5 {
+                    searchError = firstMessage ?? "网络错误，请稍后重试"
+                } else if let first = failed.first {
+                    searchError = "\(first)分组：\(firstMessage ?? "网络错误，请稍后重试")"
+                }
             case .video:
-                let list = await BiliService.shared.search(keyword: trimmed, kind: .video, order: order, duration: duration, page: 1, tids: tidsValue)
+                let outcome = await BiliService.shared.searchOutcome(keyword: trimmed, kind: .video, order: order, duration: duration, page: 1, tids: tidsValue)
                 guard kind == currentKind else { return }
-                results = list
-                hasMore = list.count >= 20
+                if outcome.failed {
+                    searchError = outcome.message ?? "网络错误，请稍后重试"
+                } else {
+                    results = outcome.items
+                    hasMore = outcome.items.count >= 20
+                }
             case .bangumi, .movie:
-                let list = await BiliService.shared.searchPGC(keyword: trimmed, isMovie: currentKind == .movie, page: 1)
+                let outcome = await BiliService.shared.searchPGCOutcome(keyword: trimmed, isMovie: currentKind == .movie, page: 1)
                 guard kind == currentKind else { return }
-                pgcResults = list
-                hasMore = list.count >= 20
+                if outcome.failed {
+                    searchError = outcome.message ?? "网络错误，请稍后重试"
+                } else {
+                    pgcResults = outcome.items
+                    hasMore = outcome.items.count >= 20
+                }
             case .user:
-                let list = await BiliService.shared.searchUsers(keyword: trimmed, page: 1)
+                let outcome = await BiliService.shared.searchUsersOutcome(keyword: trimmed, page: 1)
                 guard kind == currentKind else { return }
-                users = list
-                hasMore = list.count >= 20
+                if outcome.failed {
+                    searchError = outcome.message ?? "网络错误，请稍后重试"
+                } else {
+                    users = outcome.items
+                    hasMore = outcome.items.count >= 20
+                }
             case .live:
-                let list = await BiliService.shared.searchLive(keyword: trimmed, page: 1)
+                let outcome = await BiliService.shared.searchLiveOutcome(keyword: trimmed, page: 1)
                 guard kind == currentKind else { return }
-                liveResults = list
-                hasMore = list.count >= 20
+                if outcome.failed {
+                    searchError = outcome.message ?? "网络错误，请稍后重试"
+                } else {
+                    liveResults = outcome.items
+                    hasMore = outcome.items.count >= 20
+                }
             case .article:
-                let list = await BiliService.shared.searchArticles(keyword: trimmed, page: 1)
+                let outcome = await BiliService.shared.searchArticlesOutcome(keyword: trimmed, page: 1)
                 guard kind == currentKind else { return }
-                articles = list
-                hasMore = list.count >= 20
+                if outcome.failed {
+                    searchError = outcome.message ?? "网络错误，请稍后重试"
+                } else {
+                    articles = outcome.items
+                    hasMore = outcome.items.count >= 20
+                }
             }
             isSearching = false
         }
@@ -874,34 +952,34 @@ struct SearchView: View {
             defer { if kind == currentKind { isLoadingMore = false } }
             switch currentKind {
             case .video:
-                let more = await BiliService.shared.search(keyword: trimmed, kind: .video, order: order, duration: duration, page: nextPage, tids: tidsValue)
-                guard kind == currentKind else { return }
-                appendUniqueVideos(more)
-                hasMore = more.count >= 20
+                let outcome = await BiliService.shared.searchOutcome(keyword: trimmed, kind: .video, order: order, duration: duration, page: nextPage, tids: tidsValue)
+                guard kind == currentKind, !outcome.failed else { return }
+                appendUniqueVideos(outcome.items)
+                hasMore = outcome.items.count >= 20
             case .bangumi, .movie:
-                let more = await BiliService.shared.searchPGC(keyword: trimmed, isMovie: currentKind == .movie, page: nextPage)
-                guard kind == currentKind else { return }
+                let outcome = await BiliService.shared.searchPGCOutcome(keyword: trimmed, isMovie: currentKind == .movie, page: nextPage)
+                guard kind == currentKind, !outcome.failed else { return }
                 let existing = Set(pgcResults.map(\.id))
-                pgcResults.append(contentsOf: more.filter { !existing.contains($0.id) })
-                hasMore = more.count >= 20
+                pgcResults.append(contentsOf: outcome.items.filter { !existing.contains($0.id) })
+                hasMore = outcome.items.count >= 20
             case .user:
-                let more = await BiliService.shared.searchUsers(keyword: trimmed, page: nextPage)
-                guard kind == currentKind else { return }
+                let outcome = await BiliService.shared.searchUsersOutcome(keyword: trimmed, page: nextPage)
+                guard kind == currentKind, !outcome.failed else { return }
                 let existing = Set(users.map(\.id))
-                users.append(contentsOf: more.filter { !existing.contains($0.id) })
-                hasMore = more.count >= 20
+                users.append(contentsOf: outcome.items.filter { !existing.contains($0.id) })
+                hasMore = outcome.items.count >= 20
             case .live:
-                let more = await BiliService.shared.searchLive(keyword: trimmed, page: nextPage)
-                guard kind == currentKind else { return }
+                let outcome = await BiliService.shared.searchLiveOutcome(keyword: trimmed, page: nextPage)
+                guard kind == currentKind, !outcome.failed else { return }
                 let existing = Set(liveResults.map(\.id))
-                liveResults.append(contentsOf: more.filter { !existing.contains($0.id) })
-                hasMore = more.count >= 20
+                liveResults.append(contentsOf: outcome.items.filter { !existing.contains($0.id) })
+                hasMore = outcome.items.count >= 20
             case .article:
-                let more = await BiliService.shared.searchArticles(keyword: trimmed, page: nextPage)
-                guard kind == currentKind else { return }
+                let outcome = await BiliService.shared.searchArticlesOutcome(keyword: trimmed, page: nextPage)
+                guard kind == currentKind, !outcome.failed else { return }
                 let existing = Set(articles.map(\.id))
-                articles.append(contentsOf: more.filter { !existing.contains($0.id) })
-                hasMore = more.count >= 20
+                articles.append(contentsOf: outcome.items.filter { !existing.contains($0.id) })
+                hasMore = outcome.items.count >= 20
             case .all:
                 break
             }

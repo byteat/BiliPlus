@@ -66,6 +66,21 @@ final class BiliService {
         return await popular(page: page)
     }
 
+    /// 可区分「真实无结果」与「接口失败」的搜索结果
+    struct SearchResult<T> {
+        let items: [T]
+        let failed: Bool
+        let message: String?
+
+        static func success(_ items: [T]) -> SearchResult<T> {
+            SearchResult(items: items, failed: false, message: nil)
+        }
+
+        static func failure(_ message: String) -> SearchResult<T> {
+            SearchResult(items: [], failed: true, message: message)
+        }
+    }
+
     func search(
         keyword: String,
         kind: SearchKind,
@@ -74,7 +89,18 @@ final class BiliService {
         page: Int = 1,
         tids: Int = 0
     ) async -> [Video] {
-        guard !keyword.isEmpty else { return [] }
+        await searchOutcome(keyword: keyword, kind: kind, order: order, duration: duration, page: page, tids: tids).items
+    }
+
+    func searchOutcome(
+        keyword: String,
+        kind: SearchKind,
+        order: String = "totalrank",
+        duration: String = "0",
+        page: Int = 1,
+        tids: Int = 0
+    ) async -> SearchResult<Video> {
+        guard !keyword.isEmpty else { return .success([]) }
         let searchType: String
         switch kind {
         case .all: searchType = "video"
@@ -106,11 +132,14 @@ final class BiliService {
                 bootstrapDevice: false,
                 as: SearchResultEnvelope.self
             )
-            guard envelope.code == 0, let results = envelope.data?.result else { return [] }
-            return results.map { $0.asVideo }
+            guard envelope.code == 0 else {
+                return .failure(envelope.message ?? "搜索失败（\(envelope.code)）")
+            }
+            let results = envelope.data?.result ?? []
+            return .success(results.map { $0.asVideo })
         } catch {
-            // 真实接口失败返回空数组，由界面展示空态/错误态，不再回退演示数据
-            return []
+            if Task.isCancelled || error is CancellationError { return .failure("已取消") }
+            return .failure("网络错误，请稍后重试")
         }
     }
 

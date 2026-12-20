@@ -193,7 +193,18 @@ struct PlayerView: View {
             }
         }
         .task(id: streamTaskKey) {
+            // M4：从 Mini 播放器回到同一视频/分 P/画质时，全局 AVPlayer 已有可播放画面，直接复用不重载
+            if PlayerStore.shared.loadedStreamKey == streamTaskKey, player.currentItem != nil {
+                isLoadingStream = false
+                streamError = false
+                playbackStarted = true
+                player.rate = PlayerStore.shared.isPlaying ? Float(PlayerStore.shared.speed) : 0
+                return
+            }
             await loadStream(cid: currentCID)
+            if !streamError, player.currentItem != nil {
+                PlayerStore.shared.loadedStreamKey = streamTaskKey
+            }
             // 仅用于截图验证的启动参数：播放若干秒后暂停，便于证明弹幕随 AVPlayer 暂停而停止
             if let delay = pauseAfterSeconds {
                 var waited = 0

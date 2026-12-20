@@ -249,14 +249,14 @@ extension BiliService {
         let candidates = ([base] + (backups ?? [])).compactMap { $0 }.compactMap { resolvedHTTPSURL($0) }
         var seen = Set<String>()
         let unique = candidates.filter { seen.insert($0.absoluteString).inserted }
-        let regular = unique.filter { url in
+        let badHosts = ["mountaintoys.cn", "mcdn.bilivideo.cn", "yirujs.com"]
+        // 排除 4483 的 P2P 边缘节点、8082 的 mcdn 节点与已知 TLS 握手失败的 yirujs 系 CDN；
+        // 这些节点不再作为兜底尝试，全部被过滤时由调用方回退 html5 合流线路
+        return unique.filter { url in
             let host = url.host ?? ""
-            // 排除 4483 的 P2P 边缘节点与 8082 的 mcdn 节点（后者强制 https 时 TLS 握手失败）
             return url.port != 4483 && url.port != 8082
-                && !host.contains("mountaintoys.cn") && !host.contains("mcdn.bilivideo.cn")
+                && !badHosts.contains(where: { host.contains($0) })
         }
-        let fallback = unique.filter { !regular.contains($0) }
-        return regular + fallback
     }
 
     private func makeStream(from data: WbiPlayURLData) -> PlayStream? {
