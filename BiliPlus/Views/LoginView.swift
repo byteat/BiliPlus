@@ -213,6 +213,19 @@ struct LoginView: View {
                     Spacer()
                 }
 
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Text("短信登录需要极验/图形安全验证，当前版本尚未接入验证码组件，暂不可用。请使用「扫码登录」。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityLabel("短信登录暂不可用，请使用扫码登录")
+
                 VStack(alignment: .leading, spacing: 6) {
                     Text("手机号")
                         .font(.caption)
@@ -267,7 +280,7 @@ struct LoginView: View {
                         }
                         .buttonStyle(.bordered)
                         .tint(SettingsStore.shared.accent.fillColor)
-                        .disabled(smsSending || smsCountdown > 0 || !phoneValid)
+                        .disabled(true)
                     }
                 }
 
@@ -296,7 +309,7 @@ struct LoginView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(SettingsStore.shared.accent.fillColor)
-                .disabled(smsLoggingIn || !phoneValid || smsCode.isEmpty)
+                .disabled(true)
 
                 Text("验证码由 B 站官方接口发送；若服务端要求安全验证，会在此显示 B 站返回的提示。也可切换到扫码登录。")
                     .font(.caption2)

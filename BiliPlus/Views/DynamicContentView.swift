@@ -420,7 +420,7 @@ struct DynamicVoteView: View {
             let result = await BiliService.shared.submitVote(
                 voteID: vote.voteID,
                 optionIndexes: picked,
-                dynamicID: DynamicDetailHelper.numericID(from: "")
+                dynamicID: vote.dynamicID > 0 ? vote.dynamicID : DynamicDetailHelper.numericID(from: vote.dynamicID == 0 ? "" : "\(vote.dynamicID)")
             )
             isSubmitting = false
             notice = result.message

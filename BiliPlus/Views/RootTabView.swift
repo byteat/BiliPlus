@@ -40,6 +40,7 @@ struct RootTabView: View {
         case "category": return .category
         case "mine": return .mine
         case "search": return .search
+        case "favorites": return .favorites
         default: return .home
         }
     }
@@ -57,7 +58,7 @@ struct RootTabView: View {
 
     init() {
         let args = ProcessInfo.processInfo.arguments
-        var initialSelection: AppTab = .home
+        var initialSelection: AppTab = RootTabView.initialTab
         var initialPath = NavigationPath()
         var bvid: String?
         if let index = args.firstIndex(of: "--screenshot-bvid"), args.indices.contains(index + 1) {
@@ -497,6 +498,7 @@ struct UserProfileView: View {
 
     @State private var profile: UploaderProfile?
     @State private var videos: [Video] = []
+    @State private var videosFailed = false
     @State private var page = 1
     @State private var hasMore = false
     @State private var total = 0
@@ -663,6 +665,26 @@ struct UserProfileView: View {
             ProgressView(trimmedQuery.isEmpty ? "正在加载投稿…" : "正在搜索投稿…")
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 50)
+        } else if videosFailed && videos.isEmpty {
+            VStack(spacing: 12) {
+                EmptyStateView(
+                    symbol: "wifi.exclamationmark",
+                    title: trimmedQuery.isEmpty ? "投稿加载失败" : "投稿搜索失败",
+                    message: "网络异常或接口风控，请稍后重试"
+                )
+                Button {
+                    Task { await load(reset: true) }
+                } label: {
+                    Label("重试", systemImage: "arrow.clockwise")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(SettingsStore.shared.accent.fillColor)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 30)
         } else if videos.isEmpty {
             EmptyStateView(
                 symbol: trimmedQuery.isEmpty ? "video.slash" : "magnifyingglass",
@@ -978,6 +1000,7 @@ struct UserProfileView: View {
             uploader: uploader,
             keyword: trimmedQuery
         )
+        videosFailed = result.failed
         if reset {
             videos = result.videos
             total = result.total

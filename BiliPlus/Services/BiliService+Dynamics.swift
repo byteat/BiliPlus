@@ -369,7 +369,8 @@ extension BiliService {
             vote = DynamicVoteInfo(
                 voteID: votePayload.voteID?.value ?? 0,
                 title: votePayload.title ?? votePayload.desc ?? "投票",
-                joinCount: votePayload.joinNum?.value ?? 0
+                joinCount: votePayload.joinNum?.value ?? 0,
+                dynamicID: Int(id) ?? 0
             )
             if text.isEmpty { text = votePayload.desc ?? votePayload.title ?? "" }
         } else if let live = major?.live {

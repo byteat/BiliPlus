@@ -191,6 +191,21 @@ extension BiliService {
             "csrf_token": credential.biliJCT,
             "csrf": credential.biliJCT,
         ]
+        // 优先用表单 POST + csrf（与网页端一致，避免 GET query 被服务端拒绝）
+        if let response = try? await APIClient.shared.postForm(
+            "/session_svr/v1/session_svr/update_ack",
+            form: [
+                "talker_id": "\(talkerID)",
+                "session_type": "1",
+                "ack_seqno": "\(seqno)",
+                "build": "0",
+                "mobi_app": "web",
+                "csrf_token": credential.biliJCT,
+            ],
+            host: "https://api.vc.bilibili.com"
+        ), response.code == 0 {
+            return true
+        }
         if let envelope = try? await APIClient.shared.envelope(
             "/session_svr/v1/session_svr/update_ack",
             query: query,

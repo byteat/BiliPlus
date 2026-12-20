@@ -231,6 +231,30 @@ struct PlayerView: View {
             }
             syncMenuBridge()
             hideControlsLater()
+            if ProcessInfo.processInfo.arguments.contains("--probe-player-interactions") {
+                Task { @MainActor in
+                    var waited = 0
+                    while !playbackStarted && waited < 150 {
+                        try? await Task.sleep(for: .milliseconds(100))
+                        waited += 1
+                    }
+                    print("[PlayerProbe] firstFrame=\(playbackStarted) waited=\(Double(waited) / 10.0)s")
+                    guard playbackStarted else { return }
+                    PlayerStore.shared.setSpeed(1.5)
+                    try? await Task.sleep(for: .milliseconds(500))
+                    PlayerStore.shared.applyLongPressSpeed(true)
+                    try? await Task.sleep(for: .milliseconds(500))
+                    PlayerStore.shared.applyLongPressSpeed(false)
+                    PlayerStore.shared.showDanmaku.toggle()
+                    try? await Task.sleep(for: .milliseconds(400))
+                    PlayerStore.shared.showDanmaku.toggle()
+                    PlayerStore.shared.toggle()
+                    try? await Task.sleep(for: .seconds(2))
+                    PlayerStore.shared.toggle()
+                    try? await Task.sleep(for: .seconds(14))
+                    print("[PlayerProbe] after-interactions playbackStarted=\(playbackStarted) streamError=\(streamError) isLoading=\(isLoadingStream) rate=\(player.rate)")
+                }
+            }
         }
         .onChange(of: selectedQuality) { _, _ in syncMenuBridge() }
         .onChange(of: audioQuality) { _, _ in syncMenuBridge() }
@@ -333,6 +357,10 @@ struct PlayerView: View {
         .onReceive(player.publisher(for: \.timeControlStatus)) { status in
             if status == .playing {
                 playbackStarted = true
+                loadWatchdog?.cancel()
+                loadWatchdog = nil
+                isLoadingStream = false
+                streamError = false
             }
         }
         .onReceive(player.publisher(for: \.currentItem?.status)) { status in
@@ -377,6 +405,25 @@ struct PlayerView: View {
 
     private var customControls: some View {
         ZStack {
+            // 经典播放器：控制层隐藏时仍在左上角常驻显示视频标题胶囊
+            if !controlsVisible && SettingsStore.shared.playerMode == .classic {
+                VStack {
+                    HStack {
+                        Text(video.title)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, 12)
+                            .frame(height: 32)
+                            .appGlass(.capsule, onMedia: true)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.top, 8)
+                    Spacer(minLength: 0)
+                }
+                .allowsHitTesting(false)
+            }
             if controlsVisible {
                 VStack(spacing: 0) {
                     HStack(alignment: .center) {
@@ -762,6 +809,13 @@ struct PlayerView: View {
         streamError = false
         playbackStarted = false
         streamErrorText = "视频源加载失败，点按重试"
+        // 总超时从 loadStream 开始计时，覆盖整个加载流程（解析 + 首帧），最迟 15 秒进入失败态；
+        // 一旦真实出帧（playbackStarted）立即取消，倍速/长按/弹幕开关/暂停等后续交互不会再触发超时。
+        loadWatchdog = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(15))
+            guard !Task.isCancelled, generation == loadGeneration, !playbackStarted else { return }
+            failWithTimeout(generation: generation)
+        }
         defer {
             if generation == loadGeneration { isLoadingStream = false }
         }
@@ -771,7 +825,6 @@ struct PlayerView: View {
         // 1) 本地下载文件优先，不依赖网络
         if let local = DownloadManager.shared.localURL(for: video, cid: cid) {
             await applyItem(makeAssetItem(url: local), resumePosition: resumePosition)
-            scheduleOverallTimeout(generation: generation, seconds: 12)
             return
         }
 
@@ -784,7 +837,6 @@ struct PlayerView: View {
                 guard !Task.isCancelled, generation == loadGeneration else { return }
                 preferMuxed = true
                 await applyItem(makeAssetItem(url: muxed), resumePosition: resumePosition)
-                scheduleOverallTimeout(generation: generation, seconds: 15)
                 return
             }
         } else if let stream = await awaitWithTimeout(seconds: 10, operation: { await resolveStream(cid: cid) }) {
@@ -818,7 +870,6 @@ struct PlayerView: View {
             }
             if let muxed = stream.muxedURL {
                 await applyItem(makeAssetItem(url: muxed), resumePosition: resumePosition)
-                scheduleOverallTimeout(generation: generation, seconds: 15)
                 return
             }
         }
@@ -828,7 +879,6 @@ struct PlayerView: View {
             guard !Task.isCancelled, generation == loadGeneration else { return }
             preferMuxed = true
             await applyItem(makeAssetItem(url: muxed), resumePosition: resumePosition)
-            scheduleOverallTimeout(generation: generation, seconds: 15)
             return
         }
 
@@ -872,36 +922,22 @@ struct PlayerView: View {
         resumePosition: Double,
         muxedTask: Task<URL?, Never>
     ) {
-        loadWatchdog?.cancel()
-        loadWatchdog = Task { @MainActor in
+        // 独立的首帧看门狗：不取消上面的 15 秒总超时；以「是否已出帧」为判据，暂停不会让它失效
+        Task { @MainActor in
             var waited = 0.0
             while waited < 8.0 {
                 try? await Task.sleep(for: .milliseconds(500))
-                if Task.isCancelled || generation != loadGeneration { return }
+                if generation != loadGeneration { return }
                 waited += 0.5
-                if player.timeControlStatus == .playing { return }
-                if !PlayerStore.shared.isPlaying { return }
+                if playbackStarted || player.timeControlStatus == .playing { return }
             }
-            guard generation == loadGeneration, player.timeControlStatus != .playing else { return }
-            if let muxed = await awaitWithTimeout(seconds: 8, task: muxedTask) {
-                guard generation == loadGeneration else { return }
+            guard generation == loadGeneration, !playbackStarted, player.timeControlStatus != .playing else { return }
+            if let muxed = await awaitWithTimeout(seconds: 6, task: muxedTask) {
+                guard generation == loadGeneration, !playbackStarted else { return }
                 preferMuxed = true
                 showNotice("线路较慢，已切换备用线路")
                 await applyItem(makeAssetItem(url: muxed), resumePosition: resumePosition)
-                scheduleOverallTimeout(generation: generation, seconds: 15)
             } else {
-                failWithTimeout(generation: generation)
-            }
-        }
-    }
-
-    /// 总超时：15–18 秒内仍未开始播放则进入「加载超时，点按重试」失败态，重试直接走合流 MP4。
-    private func scheduleOverallTimeout(generation: Int, seconds: Double) {
-        loadWatchdog?.cancel()
-        loadWatchdog = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(seconds))
-            if Task.isCancelled || generation != loadGeneration { return }
-            if player.timeControlStatus != .playing, PlayerStore.shared.isPlaying {
                 failWithTimeout(generation: generation)
             }
         }

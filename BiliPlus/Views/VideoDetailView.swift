@@ -509,7 +509,6 @@ struct VideoDetailView: View {
                     Text(compactNumber(count))
                         .font(.caption2.monospacedDigit())
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
                 }
             }
             .foregroundStyle(active ? SettingsStore.shared.accent.color : Color.primary)

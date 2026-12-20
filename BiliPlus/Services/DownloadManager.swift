@@ -136,7 +136,10 @@ final class DownloadManager {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         guard tasks[index].state == .downloading else { return }
 
-        if let videoTrack = stream.bestVideoTrack(preferring: qn(for: wantedQuality)),
+        // 仅用于验证：--force-muxed-download 跳过 DASH 直下，直接走 html5 合流 + 独立音轨合流路径
+        let forceMuxed = ProcessInfo.processInfo.arguments.contains("--force-muxed-download")
+        if !forceMuxed,
+           let videoTrack = stream.bestVideoTrack(preferring: qn(for: wantedQuality)),
            let audioTrack = stream.audioTrack(preference: SettingsStore.shared.downloadAudioQuality) {
             let actualLabel = stream.qualities.first { $0.qn == videoTrack.qn }?.label ?? tasks[index].quality
             tasks[index].quality = actualLabel
@@ -155,12 +158,15 @@ final class DownloadManager {
             )
             jobs[id] = job
             job.start()
-        } else if let muxed = stream.muxedURL {
+        } else if let muxed = stream.muxedURL, !forceMuxed {
+            // html5 合流 MP4 可能只有画面：DASH 音频轨可用时始终单独下载音频并与视频合流
             tasks[index].quality = "合流 MP4"
+            let audioURLs = stream.audioTrack(preference: SettingsStore.shared.downloadAudioQuality)
+                .map { [$0.url] + $0.fallbackURLs } ?? []
             let job = DownloadJob(
                 id: id,
                 videoURLs: [muxed],
-                audioURLs: [],
+                audioURLs: audioURLs,
                 destination: destination,
                 headers: APIClient.playbackHeaders,
                 onProgress: { [weak self] progress in
@@ -172,6 +178,16 @@ final class DownloadManager {
             )
             jobs[id] = job
             job.start()
+        } else if forceMuxed {
+            // 强制走 html5 合流：合流地址来自 playurl(platform=html5)，音频轨取自 DASH 响应
+            guard let muxed = await BiliService.shared.muxedPlayURL(for: video, cid: cid > 0 ? cid : nil) else {
+                fail(id, message: "无法获取 html5 合流地址")
+                return
+            }
+            guard let index = tasks.firstIndex(where: { $0.id == id }), tasks[index].state == .downloading else { return }
+            let audioURLs = stream.audioTrack(preference: SettingsStore.shared.downloadAudioQuality)
+                .map { [$0.url] + $0.fallbackURLs } ?? []
+            startMuxedFallback(id: id, muxedURL: muxed, audioURLs: audioURLs)
         } else {
             fail(id, message: "该视频没有可下载的音视频轨")
         }
@@ -205,7 +221,18 @@ final class DownloadManager {
                 Task { [weak self] in
                     guard let self else { return }
                     if let muxed = await BiliService.shared.muxedPlayURL(for: video, cid: cid > 0 ? cid : nil) {
-                        self.startMuxedFallback(id: id, muxedURL: muxed)
+                        // html5 合流 MP4 往往只有视频轨：重新取 DASH 音频轨候选，单独下载后与视频合流
+                        var audioURLs: [URL] = []
+                        if let i = self.tasks.firstIndex(where: { $0.id == id }),
+                           let stream = await BiliService.shared.playStream(
+                               for: video,
+                               cid: cid > 0 ? cid : nil,
+                               preferredQuality: self.qn(for: self.tasks[i].quality)
+                           ),
+                           let track = stream.audioTrack(preference: SettingsStore.shared.downloadAudioQuality) {
+                            audioURLs = [track.url] + track.fallbackURLs
+                        }
+                        self.startMuxedFallback(id: id, muxedURL: muxed, audioURLs: audioURLs)
                     } else if let i = self.tasks.firstIndex(where: { $0.id == id }) {
                         self.tasks[i].state = .failed
                         self.tasks[i].errorMessage = "下载失败：\(realReason)；备用 html5 合流线路也不可用"
@@ -219,6 +246,9 @@ final class DownloadManager {
     }
 
     private static func failureReason(_ error: Error) -> String {
+        if let downloadError = error as? DownloadError {
+            return downloadError.errorDescription ?? "下载失败"
+        }
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain {
             switch ns.code {
@@ -234,8 +264,8 @@ final class DownloadManager {
         return text.isEmpty ? "未知错误（\(ns.domain) \(ns.code)）" : "\(text)（\(ns.domain) \(ns.code)）"
     }
 
-    /// 用 html5 合流 MP4 地址启动单路下载任务（无音频轨，完成后直接落盘为可离线播放的 mp4）
-    private func startMuxedFallback(id: String, muxedURL: URL) {
+    /// 用 html5 合流 MP4 地址启动下载；audioURLs 为 DASH 音频轨候选，下载完成后与视频合流，避免产出静音文件
+    private func startMuxedFallback(id: String, muxedURL: URL, audioURLs: [URL]) {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[index].state = .downloading
         tasks[index].progress = 0
@@ -245,7 +275,7 @@ final class DownloadManager {
         let job = DownloadJob(
             id: id,
             videoURLs: [muxedURL],
-            audioURLs: [],
+            audioURLs: audioURLs,
             destination: destination,
             headers: APIClient.playbackHeaders,
             onProgress: { [weak self] progress in
@@ -366,6 +396,17 @@ final class DownloadManager {
 }
 
 // MARK: - 双轨下载 + 合流
+
+enum DownloadError: LocalizedError {
+    case missingAudio
+
+    var errorDescription: String? {
+        switch self {
+        case .missingAudio:
+            return "该线路不含音频轨，已取消下载（不生成静音文件）"
+        }
+    }
+}
 
 /// 一个下载任务：分别下载视频轨与音频轨（或单路合流 MP4），全部完成后用 AVAssetExportSession 合流为 mp4。
 private final class DownloadJob: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
@@ -594,6 +635,11 @@ private final class DownloadJob: NSObject, URLSessionDownloadDelegate, @unchecke
                 try compVideo?.insertTimeRange(CMTimeRange(start: .zero, duration: videoDuration), of: sourceVideo, at: .zero)
                 compVideo?.preferredTransform = try await sourceVideo.load(.preferredTransform)
 
+                if audioLocal == nil {
+                    // 单路合流文件必须自带音频轨，否则明确报错，不能静默产出静音视频
+                    let embeddedAudio = try await videoAsset.loadTracks(withMediaType: .audio)
+                    guard !embeddedAudio.isEmpty else { throw DownloadError.missingAudio }
+                }
                 if let audioLocal {
                     let audioAsset = AVURLAsset(url: audioLocal)
                     // 音频轨下载到无效内容（如 CDN 返回错误页）时不能静默产出无声视频，必须抛错以触发 html5 合流兜底

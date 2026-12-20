@@ -249,9 +249,24 @@ struct LayoutSettingsView: View {
             }
             SettingsFooterText(text: "默认开启首页、动态、我的；分区与搜索可按需开启。开启的标签越少，悬浮底栏越窄；至少保留一个标签。")
 
+            SectionHeader(title: L10n.t("启动与空间", "Launch & Space"))
+            SettingsGroup {
+                PlainPickerRow(
+                    title: "启动时默认标签",
+                    options: [("首页", "home"), ("动态", "follow"), ("收藏", "favorites"), ("我的", "mine"), ("分区", "category"), ("搜索", "search")],
+                    selection: settingsBinding(\.defaultLaunchTab)
+                )
+                RowDivider()
+                PlainPickerRow(
+                    title: "UP 空间默认标签",
+                    options: [("投稿", "uploads"), ("主页", "home"), ("动态", "dynamics"), ("收藏", "favorites")],
+                    selection: settingsBinding(\.userProfileDefaultTab)
+                )
+            }
+
             SectionHeader(title: L10n.t("导航与布局", "Navigation & Layout"))
             SettingsGroup {
-                PlainToggleRow(title: L10n.t("液态玻璃导航栏", "Glass Navigation Bar"), isOn: settingsBinding(\.glassNavBar))
+                PlainToggleRow(title: L10n.t("液态玻璃导航栏", "Glass Navigation Bar"), subtitle: "关闭后所有玻璃控件回退为不透明底色", isOn: settingsBinding(\.glassNavBar))
                 RowDivider()
                 PlainToggleRow(title: "评论改为玻璃面板", subtitle: L10n.t("竖屏视频页使用可拖拽评论面板", "Comment Sheet"), isOn: settingsBinding(\.commentSheet))
             }
@@ -389,7 +404,7 @@ struct DanmakuSettingsView: View {
             SettingsGroup {
                 PlainToggleRow(title: L10n.t("弹幕开关", "Danmaku Enabled"), subtitle: L10n.t("是否展示弹幕", "Show Danmaku"), isOn: settingsBinding(\.danmakuEnabled))
                 RowDivider()
-                PlainToggleRow(title: L10n.t("启用点击弹幕", "Enable Tapable Danmaku"), subtitle: L10n.t("点击弹幕悬停，支持点赞、复制、举报", "Danmaku Tap Menu"), isOn: settingsBinding(\.danmakuTapEnabled))
+                PlainToggleRow(title: L10n.t("启用点击弹幕", "Enable Tapable Danmaku"), subtitle: L10n.t("点击弹幕可复制或关闭", "Tap a danmaku to copy or close"), isOn: settingsBinding(\.danmakuTapEnabled))
             }
 
             SectionHeader(title: "样式")
@@ -524,6 +539,8 @@ struct DynamicSettingsView: View {
 
             SectionHeader(title: L10n.t("内容过滤", "Content Filter"))
             SettingsGroup {
+                PlainToggleRow(title: L10n.t("显示关注按钮", "Show Follow Button"), subtitle: "在动态卡片右上角显示关注/已关注按钮", isOn: settingsBinding(\.showFollowStatus))
+                RowDivider()
                 PlainToggleRow(title: L10n.t("屏蔽带货动态", "Block Promotional Dynamics"), isOn: settingsBinding(\.antiGoodsDyn))
                 RowDivider()
                 HStack {

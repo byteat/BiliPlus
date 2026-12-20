@@ -17,6 +17,8 @@ struct MemberVideoPage {
     let page: Int
     let hasMore: Bool
     let total: Int
+    /// 接口失败/风控时为 true，用于区分「加载失败」与「真实没有投稿」
+    var failed: Bool = false
 }
 
 private struct SpaceCardPayload: Decodable {
@@ -179,7 +181,7 @@ extension BiliService {
                 as: MemberArchivePayload.self
             )
             guard envelope.code == 0, let payload = envelope.data else {
-                return MemberVideoPage(videos: [], page: page, hasMore: false, total: 0)
+                return MemberVideoPage(videos: [], page: page, hasMore: false, total: 0, failed: true)
             }
             let videos = (payload.list?.vlist ?? []).compactMap { item -> Video? in
                 guard let bvid = item.bvid, !bvid.isEmpty else { return nil }
@@ -206,7 +208,7 @@ extension BiliService {
             let hasMore = pageNumber * pageSize < total
             return MemberVideoPage(videos: videos, page: pageNumber, hasMore: hasMore, total: total)
         } catch {
-            return MemberVideoPage(videos: [], page: page, hasMore: false, total: 0)
+            return MemberVideoPage(videos: [], page: page, hasMore: false, total: 0, failed: true)
         }
     }
 

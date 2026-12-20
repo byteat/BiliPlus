@@ -56,7 +56,7 @@ struct SettingsView: View {
                 SettingsGroup {
                     SettingsLinkRow(
                         title: L10n.t("播放设置", "Playback"),
-                        subtitle: "播放器、画质、音质、解码、手势",
+                        subtitle: "播放器、画质、音质、自动播放",
                         value: SettingsStore.shared.playerMode.label,
                         symbol: "play.rectangle.fill",
                         tint: SettingsStore.shared.accent.color

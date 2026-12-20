@@ -115,6 +115,8 @@ struct DynamicVoteInfo: Hashable {
     let voteID: Int
     let title: String
     let joinCount: Int
+    /// 投票所属动态 ID（提交 /x/vote/do_vote 时作为 dynamic_id 传给服务端）
+    var dynamicID: Int = 0
 }
 
 struct DynamicItem: Identifiable, Hashable {

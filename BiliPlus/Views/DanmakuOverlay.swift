@@ -244,8 +244,12 @@ struct DanmakuOverlay: View {
     }
 
     private func danmakuText(_ item: DanmakuItem, fontSize: Double) -> some View {
-        let color = colorFromHex(String(format: "#%06X", item.color))
-            .opacity(SettingsStore.shared.danmakuOpacity)
+        // 设置里的「弹幕颜色」：非默认白色时作为全局覆盖色；默认白色保留 B 站弹幕自带颜色
+        let overrideHex = SettingsStore.shared.danmakuColorHex.uppercased()
+        let baseColor = (overrideHex.isEmpty || overrideHex == "#FFFFFF")
+            ? colorFromHex(String(format: "#%06X", item.color))
+            : colorFromHex(overrideHex)
+        let color = baseColor.opacity(SettingsStore.shared.danmakuOpacity)
         return Text(item.content)
             .font(.system(size: fontSize, weight: SettingsStore.shared.danmakuBold ? .bold : .semibold))
             .foregroundStyle(color)
