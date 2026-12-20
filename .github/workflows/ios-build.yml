@@ -14,17 +14,22 @@ concurrency:
 jobs:
   build:
     name: Build BiliPlus (Xcode 27)
-    runs-on: xcode-27
-    timeout-minutes: 30
+    runs-on: macos-26
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select Xcode 27
+      - name: Select Xcode 26+
         run: |
+          # 优先 Xcode 27.1，其次任意 Xcode 26+（hosted runner 自带）
           if [ -d /Applications/Xcode_27.1.app ]; then
             sudo xcode-select -s /Applications/Xcode_27.1.app
+          elif [ -d /Applications/Xcode_26.1.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.1.app
+          elif [ -d /Applications/Xcode_26.app ]; then
+            sudo xcode-select -s /Applications/Xcode_26.app
           fi
           xcode-select -p
           xcodebuild -version
