@@ -27,58 +27,61 @@ struct VideoCard: View {
     // MARK: - 沉浸式双列卡片
 
     private var immersiveCard: some View {
-        CoverImage(url: video.coverURL, cornerRadius: 14)
-            .frame(maxWidth: .infinity)
-            .aspectRatio(3 / 4, contentMode: .fill)
-            .clipped()
-            .overlay(alignment: .bottom) {
-                LinearGradient(
-                    colors: [
-                        Color.black.opacity(0.0),
-                        Color.black.opacity(0.35),
-                        Color.black.opacity(0.85),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
+        ZStack(alignment: .bottomLeading) {
+            Color.clear
+                .aspectRatio(3 / 4, contentMode: .fit)
+                .overlay(
+                    CoverImage(url: video.coverURL, cornerRadius: 14, expand: false)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 )
-                .allowsHitTesting(false)
-            }
-            .overlay(alignment: .bottomLeading) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(video.title)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                .clipped()
 
-                    HStack(spacing: 8) {
-                        if SettingsStore.shared.showUploaderName {
-                            Text(video.uploader.name)
-                                .font(.caption2)
-                                .lineLimit(1)
-                        }
-                        if SettingsStore.shared.showViewCount {
-                            Label(video.viewLabel, systemImage: "play.fill")
-                                .font(.caption2)
-                        }
-                        if SettingsStore.shared.showDanmakuCount && !video.danmakuLabel.isEmpty {
-                            Label(video.danmakuLabel, systemImage: "text.bubble")
-                                .font(.caption2)
-                        }
+            LinearGradient(
+                colors: [
+                    Color.black.opacity(0.0),
+                    Color.black.opacity(0.35),
+                    Color.black.opacity(0.88),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(video.title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+
+                HStack(spacing: 8) {
+                    if SettingsStore.shared.showUploaderName {
+                        Text(video.uploader.name).font(.caption2).lineLimit(1)
                     }
-                    .foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(1)
+                    if SettingsStore.shared.showViewCount {
+                        Label(video.viewLabel, systemImage: "play.fill").font(.caption2)
+                    }
+                    if SettingsStore.shared.showDanmakuCount && !video.danmakuLabel.isEmpty {
+                        Label(video.danmakuLabel, systemImage: "text.bubble").font(.caption2)
+                    }
                 }
-                .padding(.horizontal, 10)
-                .padding(.bottom, 9)
+                .foregroundStyle(.white.opacity(0.85))
+                .lineLimit(1)
             }
-            .overlay(alignment: .topTrailing) {
-                badge(video.durationLabel)
-                    .padding(7)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 9)
+
+            VStack {
+                HStack {
+                    Spacer()
+                    badge(video.durationLabel).padding(7)
+                }
+                Spacer()
             }
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     // MARK: - 单列

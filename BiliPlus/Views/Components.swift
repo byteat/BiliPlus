@@ -120,6 +120,8 @@ struct SegmentedPills<T: Hashable & Identifiable>: View {
 struct CoverImage: View {
     let url: String
     var cornerRadius: CGFloat = 12
+    /// 是否让内部占满可用空间；沉浸式大图卡片传 false，避免与 aspectRatio 冲突导致裁切
+    var expand: Bool = true
     @State private var image: UIImage?
 
     var body: some View {
@@ -132,7 +134,7 @@ struct CoverImage: View {
                 placeholder
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .modifier(CoverFrame(expand: expand))
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .clipped()
         .task(id: url) {
@@ -156,6 +158,17 @@ struct CoverImage: View {
                 .font(.title2)
                 .foregroundStyle(.white.opacity(0.85))
                 .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
+        }
+    }
+}
+
+private struct CoverFrame: ViewModifier {
+    let expand: Bool
+    func body(content: Content) -> some View {
+        if expand {
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            content
         }
     }
 }

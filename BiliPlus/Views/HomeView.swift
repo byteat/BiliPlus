@@ -135,7 +135,9 @@ struct HomeView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(4)
+            .padding(.leading, 4)
+            .padding(.trailing, 52)
+            .padding(.vertical, 4)
             .background(
                 Capsule()
                     .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
