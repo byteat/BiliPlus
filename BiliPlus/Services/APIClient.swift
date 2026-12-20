@@ -94,6 +94,26 @@ struct SearchVideo: Decodable {
 }
 
 @MainActor
+struct UploadedDynamicImage: Hashable {
+    let url: String
+    let width: Int
+    let height: Int
+    let size: Double
+}
+
+private struct UploadBFSData: Decodable {
+    let imageURL: String?
+    let imageWidth: Int?
+    let imageHeight: Int?
+    let imageSize: Double?
+    private enum CodingKeys: String, CodingKey {
+        case imageURL = "image_url"
+        case imageWidth = "image_width"
+        case imageHeight = "image_height"
+        case imageSize = "img_size"
+    }
+}
+
 final class APIClient {
     static let shared = APIClient()
 
@@ -339,6 +359,95 @@ final class APIClient {
         } catch {
             throw APIError.decoding(error.localizedDescription)
         }
+    }
+
+    /// 带登录 Cookie 的 JSON POST（如动态投票 `/x/vote/do_vote`）。
+    func postJSON(
+        _ path: String,
+        body: [String: Any],
+        query: [String: String] = [:],
+        host: String = "https://api.bilibili.com"
+    ) async throws -> ActionResponse {
+        guard let credential = CredentialStore.current else {
+            throw APIError.badStatus(401)
+        }
+        guard var components = URLComponents(string: host + path) else {
+            throw APIError.badStatus(0)
+        }
+        var items = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        if items.first(where: { $0.name == "csrf" }) == nil {
+            items.append(URLQueryItem(name: "csrf", value: credential.biliJCT))
+        }
+        components.queryItems = items
+        guard let url = components.url else { throw APIError.badStatus(0) }
+        let device = await ensureDeviceCookie()
+        let cookie = device.isEmpty ? credential.cookie : device + "; " + credential.cookie
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+        request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Origin")
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        request.setValue("application/json; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await dataWithRetry(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        return try decoder.decode(ActionResponse.self, from: data)
+    }
+
+    /// 动态图片上传（multipart POST `/x/dynamic/feed/draw/upload_bfs`，category=daily，biz=new_dyn）。
+    func uploadDynamicImage(data: Data, filename: String = "image.jpg") async throws -> UploadedDynamicImage {
+        guard let credential = CredentialStore.current else {
+            throw APIError.badStatus(401)
+        }
+        let boundary = "BiliPlusBoundary-\(UUID().uuidString)"
+        var body = Data()
+        func appendField(_ name: String, _ value: String) {
+            body.append(Data("--\(boundary)\r\n".utf8))
+            body.append(Data("Content-Disposition: form-data; name=\"\(name)\"\r\n\r\n".utf8))
+            body.append(Data("\(value)\r\n".utf8))
+        }
+        appendField("csrf", credential.biliJCT)
+        appendField("category", "daily")
+        appendField("biz", "new_dyn")
+        body.append(Data("--\(boundary)\r\n".utf8))
+        body.append(Data("Content-Disposition: form-data; name=\"file_up\"; filename=\"\(filename)\"\r\n".utf8))
+        body.append(Data("Content-Type: image/jpeg\r\n\r\n".utf8))
+        body.append(data)
+        body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+
+        guard let url = URL(string: "https://api.bilibili.com/x/dynamic/feed/draw/upload_bfs") else {
+            throw APIError.badStatus(0)
+        }
+        let device = await ensureDeviceCookie()
+        let cookie = device.isEmpty ? credential.cookie : device + "; " + credential.cookie
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 60
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+        request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Origin")
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.setValue(cookie, forHTTPHeaderField: "Cookie")
+        request.httpBody = body
+        let (responseData, response) = try await dataWithRetry(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        let envelope = try decoder.decode(APIEnvelope<UploadBFSData>.self, from: responseData)
+        guard envelope.code == 0, let payload = envelope.data, let imageURL = payload.imageURL, !imageURL.isEmpty else {
+            throw APIError.badStatus(envelope.code)
+        }
+        return UploadedDynamicImage(
+            url: imageURL.hasPrefix("http") ? imageURL : "https:" + imageURL,
+            width: payload.imageWidth ?? 0,
+            height: payload.imageHeight ?? 0,
+            size: payload.imageSize ?? Double(data.count)
+        )
     }
 
     // MARK: - 设备标识

@@ -83,6 +83,40 @@ struct HistoryEntry: Identifiable, Hashable {
     }
 }
 
+enum DynamicContentKind: String, Hashable {
+    case forward, video, draw, article, opus, live, vote, word, unknown
+
+    var label: String {
+        switch self {
+        case .forward: return "转发"
+        case .video: return "视频"
+        case .draw: return "图文"
+        case .article: return "专栏"
+        case .opus: return "图文"
+        case .live: return "直播"
+        case .vote: return "投票"
+        case .word: return "动态"
+        case .unknown: return "动态"
+        }
+    }
+}
+
+/// 被转发原动态的摘要（不递归嵌套）
+struct DynamicOrigin: Hashable {
+    let author: String
+    let avatar: String
+    let text: String
+    let imageURLs: [String]
+    let video: Video?
+    let kindLabel: String
+}
+
+struct DynamicVoteInfo: Hashable {
+    let voteID: Int
+    let title: String
+    let joinCount: Int
+}
+
 struct DynamicItem: Identifiable, Hashable {
     enum Kind: String, CaseIterable, Identifiable {
         case comprehensive = "综合"
@@ -103,6 +137,16 @@ struct DynamicItem: Identifiable, Hashable {
     let shares: Int
     let followed: Bool
     let kind: Kind
+    // 以下为按动态类型分派渲染所需的扩展字段（带默认值，兼容既有调用）
+    var authorMid: Int = 0
+    var contentKind: DynamicContentKind = .word
+    var origin: DynamicOrigin? = nil
+    var vote: DynamicVoteInfo? = nil
+    var liveRoomID: Int? = nil
+    var liveTitle: String? = nil
+    var liveCoverURL: String? = nil
+    var articleTitle: String? = nil
+    var articleCoverURL: String? = nil
 }
 
 struct Category: Identifiable, Hashable {

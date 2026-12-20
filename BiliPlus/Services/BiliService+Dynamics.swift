@@ -39,8 +39,9 @@ private struct DynamicFeedPayload: Decodable {
             let name: String?
             let face: String?
             let pubTs: Int?
+            let following: LooseBool?
             private enum CodingKeys: String, CodingKey {
-                case mid, name, face
+                case mid, name, face, following
                 case pubTs = "pub_ts"
             }
         }
@@ -55,6 +56,9 @@ private struct DynamicFeedPayload: Decodable {
             let draw: Draw?
             let opus: Opus?
             let article: Article?
+            let vote: Vote?
+            let live: Live?
+            let common: Common?
         }
         struct Archive: Decodable {
             let aid: Int?
@@ -89,6 +93,30 @@ private struct DynamicFeedPayload: Decodable {
             let desc: String?
             let covers: [String]?
         }
+        struct Vote: Decodable {
+            let voteID: Int?
+            let title: String?
+            let desc: String?
+            let joinNum: Int?
+            private enum CodingKeys: String, CodingKey {
+                case voteID = "vote_id"
+                case title, desc
+                case joinNum = "join_num"
+            }
+        }
+        struct Live: Decodable {
+            let id: Int?
+            let title: String?
+            let cover: String?
+        }
+        struct Common: Decodable {
+            let cover: String?
+            let title: String?
+            let desc: String?
+        }
+        struct Orig: Decodable {
+            let modules: Modules?
+        }
         struct Stat: Decodable {
             struct Count: Decodable { let count: Int? }
             let comment: Count?
@@ -99,9 +127,10 @@ private struct DynamicFeedPayload: Decodable {
         let idStr: String?
         let type: String?
         let modules: Modules?
+        let orig: Orig?
 
         private enum CodingKeys: String, CodingKey {
-            case type, modules
+            case type, modules, orig
             case idStr = "id_str"
         }
     }
@@ -177,48 +206,145 @@ extension BiliService {
         }
     }
 
+    private static func makeVideo(archive: DynamicFeedPayload.Item.Archive, author: DynamicFeedPayload.Item.Author?) -> Video? {
+        guard let bvid = archive.bvid, !bvid.isEmpty else { return nil }
+        return Video(
+            bvid: bvid,
+            aid: archive.aid ?? 0,
+            title: (archive.title ?? "视频").strippingBiliHTML,
+            coverURL: archive.cover ?? "",
+            description: archive.desc ?? "",
+            duration: parseDuration(archive.durationText ?? ""),
+            uploader: Uploader(
+                id: author?.mid ?? 0,
+                name: author?.name ?? "",
+                face: author?.face ?? ""
+            ),
+            stats: VideoStats(
+                view: archive.stat?.play ?? 0,
+                danmaku: archive.stat?.danmaku ?? 0
+            )
+        )
+    }
+
+    private static func mapOrigin(_ orig: DynamicFeedPayload.Item.Orig) -> DynamicOrigin? {
+        let author = orig.modules?.author
+        let body = orig.modules?.dynamic
+        let major = body?.major
+        var text = (body?.desc?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var images: [String] = []
+        var video: Video?
+        var kindLabel = "动态"
+
+        if let archive = major?.archive, let parsed = makeVideo(archive: archive, author: author) {
+            video = parsed
+            kindLabel = "视频"
+            if text.isEmpty { text = parsed.title }
+        } else if let vote = major?.vote {
+            kindLabel = "投票"
+            if text.isEmpty { text = vote.title ?? vote.desc ?? "" }
+        } else if let live = major?.live {
+            kindLabel = "直播"
+            if text.isEmpty { text = live.title ?? "" }
+            if let cover = live.cover, !cover.isEmpty { images = [cover] }
+        } else if let drawItems = major?.draw?.items, !drawItems.isEmpty {
+            images = drawItems.compactMap { $0.src }
+            kindLabel = "图文"
+        } else if let pics = major?.opus?.pics, !pics.isEmpty {
+            images = pics.compactMap { $0.url }
+            if text.isEmpty { text = major?.opus?.summary?.text ?? "" }
+            kindLabel = "图文"
+        } else if let article = major?.article {
+            kindLabel = "专栏"
+            if text.isEmpty { text = article.title ?? "" }
+            if let cover = article.covers?.first { images = [cover] }
+        } else if let common = major?.common {
+            if text.isEmpty { text = common.title ?? common.desc ?? "" }
+            if let cover = common.cover, !cover.isEmpty { images = [cover] }
+        }
+        if text.isEmpty && images.isEmpty && video == nil { return nil }
+        return DynamicOrigin(
+            author: author?.name ?? "用户",
+            avatar: author?.face ?? "",
+            text: text,
+            imageURLs: images,
+            video: video,
+            kindLabel: kindLabel
+        )
+    }
+
     private static func mapDynamic(_ item: DynamicFeedPayload.Item) -> DynamicItem? {
         guard let id = item.idStr, !id.isEmpty else { return nil }
         let author = item.modules?.author
         let body = item.modules?.dynamic
         let major = body?.major
-        let baseText = (body?.desc?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawType = item.type ?? ""
+        let majorType = major?.type ?? ""
+        var text = (body?.desc?.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
 
         var images: [String] = []
         var video: Video?
-        var text = baseText
+        var origin: DynamicOrigin?
+        var vote: DynamicVoteInfo?
+        var liveRoomID: Int?
+        var liveTitle: String?
+        var liveCover: String?
+        var articleTitle: String?
+        var articleCover: String?
+        var contentKind: DynamicContentKind = .word
 
-        if let archive = major?.archive, let bvid = archive.bvid, !bvid.isEmpty {
-            let uploader = Uploader(
-                id: author?.mid ?? 0,
-                name: author?.name ?? "",
-                face: author?.face ?? ""
+        if let orig = item.orig, let mapped = mapOrigin(orig) {
+            origin = mapped
+            contentKind = .forward
+        }
+
+        if let archive = major?.archive, let parsed = makeVideo(archive: archive, author: author) {
+            video = parsed
+            contentKind = .video
+            if text.isEmpty { text = parsed.title }
+        } else if let votePayload = major?.vote {
+            contentKind = .vote
+            vote = DynamicVoteInfo(
+                voteID: votePayload.voteID ?? 0,
+                title: votePayload.title ?? votePayload.desc ?? "投票",
+                joinCount: votePayload.joinNum ?? 0
             )
-            video = Video(
-                bvid: bvid,
-                aid: archive.aid ?? 0,
-                title: (archive.title ?? "视频").strippingBiliHTML,
-                coverURL: archive.cover ?? "",
-                description: archive.desc ?? "",
-                duration: Self.parseDuration(archive.durationText ?? ""),
-                uploader: uploader,
-                stats: VideoStats(
-                    view: archive.stat?.play ?? 0,
-                    danmaku: archive.stat?.danmaku ?? 0
-                )
-            )
-            if text.isEmpty { text = video?.title ?? "" }
+            if text.isEmpty { text = votePayload.desc ?? votePayload.title ?? "" }
+        } else if let live = major?.live {
+            contentKind = .live
+            liveRoomID = live.id
+            liveTitle = live.title
+            liveCover = live.cover
+            if text.isEmpty { text = live.title ?? "" }
         } else if let drawItems = major?.draw?.items, !drawItems.isEmpty {
             images = drawItems.compactMap { $0.src }
+            if contentKind != .forward { contentKind = .draw }
         } else if let pics = major?.opus?.pics, !pics.isEmpty {
             images = pics.compactMap { $0.url }
             if text.isEmpty { text = major?.opus?.summary?.text ?? "" }
+            if contentKind != .forward { contentKind = .opus }
         } else if let article = major?.article {
-            if text.isEmpty { text = article.title ?? "" }
-            if let cover = article.covers?.first { images = [cover] }
+            articleTitle = article.title
+            articleCover = article.covers?.first
+            if text.isEmpty { text = article.title ?? article.desc ?? "" }
+            if contentKind != .forward { contentKind = .article }
+        } else if let common = major?.common {
+            if text.isEmpty { text = common.title ?? common.desc ?? "" }
+            if let cover = common.cover, !cover.isEmpty { images = [cover] }
         }
 
-        if text.isEmpty && images.isEmpty && video == nil { return nil }
+        if contentKind == .forward && origin == nil { contentKind = .word }
+        if contentKind == .word {
+            if rawType == "DYNAMIC_TYPE_AV" || rawType == "DYNAMIC_TYPE_DRAW" || rawType == "DYNAMIC_TYPE_ARTICLE"
+                || rawType == "DYNAMIC_TYPE_OPUS" || rawType == "DYNAMIC_TYPE_VOTE" || rawType == "DYNAMIC_TYPE_LIVE_RCMD" {
+                contentKind = .unknown
+            }
+        }
+
+        if text.isEmpty && images.isEmpty && video == nil && origin == nil && vote == nil
+            && liveRoomID == nil && articleTitle == nil {
+            return nil
+        }
 
         let timestamp = author?.pubTs ?? 0
         let timeText: String
@@ -238,6 +364,7 @@ extension BiliService {
         }
 
         let stat = item.modules?.stat
+        let isBangumi = rawType == "DYNAMIC_TYPE_PGC" || majorType == "MAJOR_TYPE_PGC"
         return DynamicItem(
             id: id,
             author: author?.name ?? "用户",
@@ -249,8 +376,17 @@ extension BiliService {
             likes: stat?.like?.count ?? 0,
             comments: stat?.comment?.count ?? 0,
             shares: stat?.forward?.count ?? 0,
-            followed: true,
-            kind: .comprehensive
+            followed: author?.following?.value ?? false,
+            kind: isBangumi ? .bangumi : .comprehensive,
+            authorMid: author?.mid ?? 0,
+            contentKind: contentKind,
+            origin: origin,
+            vote: vote,
+            liveRoomID: liveRoomID,
+            liveTitle: liveTitle,
+            liveCoverURL: liveCover,
+            articleTitle: articleTitle,
+            articleCoverURL: articleCover
         )
     }
 

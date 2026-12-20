@@ -1,6 +1,6 @@
 import Foundation
 
-struct ActionResult {
+struct ActionResult: Error {
     let ok: Bool
     let message: String
 
@@ -259,27 +259,52 @@ extension BiliService {
         return result.ok ? .success(favorite ? "已加入收藏" : "已取消收藏") : result
     }
 
-    /// 发布纯文字动态
-    func publishDynamic(text: String) async -> ActionResult {
+    /// 上传一张动态图片（真实接口 `/x/dynamic/feed/draw/upload_bfs`）
+    func uploadDynamicImage(data: Data) async -> Result<UploadedDynamicImage, ActionResult> {
+        guard CredentialStore.current != nil else { return .failure(.failure("请先登录")) }
+        do {
+            let image = try await APIClient.shared.uploadDynamicImage(data: data)
+            return .success(image)
+        } catch {
+            return .failure(.failure("图片上传失败，请稍后重试"))
+        }
+    }
+
+    /// 发布动态：纯文字或 1–9 张图片，支持评论权限（真实接口 `/x/dynamic/feed/create/dyn`）
+    func publishDynamic(text: String, images: [UploadedDynamicImage] = [], replyOption: Int = 0) async -> ActionResult {
         guard CredentialStore.current != nil else { return .failure("请先登录") }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return .failure("动态内容不能为空") }
+        guard !trimmed.isEmpty || !images.isEmpty else { return .failure("动态内容不能为空") }
         guard let mid = (AccountStore.shared.profile.mid as Int?), mid > 0 else {
             return .failure("账号信息未加载")
         }
         let uploadID = "\(mid)_\(Int(Date().timeIntervalSince1970))_\(Int.random(in: 1000...9999))"
-        let dynReq: [String: Any] = [
+        var option: [String: Any] = [:]
+        if replyOption == 1 { option["up_choose_comment"] = 1 }
+        if replyOption == 2 { option["close_comment"] = 1 }
+        var dynReq: [String: Any] = [
             "content": [
                 "contents": [
                     ["raw_text": trimmed, "type": 1, "biz_id": ""]
                 ]
             ],
-            "scene": 1,
+            "scene": images.isEmpty ? 1 : 2,
             "upload_id": uploadID,
             "meta": [
                 "app_meta": ["from": "create.dynamic.web", "mobi_app": "web"]
             ]
         ]
+        if !option.isEmpty { dynReq["option"] = option }
+        if !images.isEmpty {
+            dynReq["pics"] = images.map { image -> [String: Any] in
+                [
+                    "img_src": image.url,
+                    "img_width": image.width,
+                    "img_height": image.height,
+                    "img_size": image.size,
+                ]
+            }
+        }
         guard let json = try? JSONSerialization.data(withJSONObject: ["dyn_req": dynReq]),
               let jsonString = String(data: json, encoding: .utf8) else {
             return .failure("参数构造失败")

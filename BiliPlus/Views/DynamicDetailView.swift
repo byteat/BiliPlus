@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 动态详情：完整内容 + 视频/图片 + 动态评论（type=17）
+/// 动态详情：按类型渲染完整内容（转发/视频/图文/投票/直播/专栏）+ 真实动态评论（type=17）
 struct DynamicDetailView: View {
     let item: DynamicItem
 
@@ -28,48 +28,15 @@ struct DynamicDetailView: View {
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            PillLabel("动态")
+                            PillLabel(item.contentKind.label)
                         }
 
-                        if !item.text.isEmpty {
-                            Text(item.text)
-                                .font(.body)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
+                        DynamicContentView(item: item)
 
-                        if !item.imageURLs.isEmpty {
-                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 6)], spacing: 6) {
-                                ForEach(Array(item.imageURLs.enumerated()), id: \.offset) { _, url in
-                                    CoverImage(url: url, cornerRadius: 8)
-                                        .aspectRatio(1, contentMode: .fill)
-                                        .clipped()
-                                }
-                            }
-                        }
-
-                        if let video = item.video {
-                            NavigationLink(value: Route.video(video)) {
-                                HStack(spacing: 10) {
-                                    CoverImage(url: video.coverURL, cornerRadius: 8)
-                                        .frame(width: 112, height: 68)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(video.title)
-                                            .font(.subheadline.weight(.semibold))
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(2)
-                                        Text(video.uploader.name)
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 0)
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption)
-                                        .foregroundStyle(.tertiary)
-                                }
-                                .padding(8)
-                                .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            }
-                            .buttonStyle(PressableButtonStyle())
+                        if SettingsStore.shared.showDynInteraction {
+                            Text("互动 · \(item.likes) 人点赞 · \(item.comments) 条评论 · \(item.shares) 次转发")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
 
                         Divider().opacity(0.4)
@@ -82,9 +49,23 @@ struct DynamicDetailView: View {
                             ) {
                                 toggleLike()
                             }
-                            statButton(system: "bubble.left", title: compactNumber(item.comments), active: false) {}
-                            statButton(system: "square.and.arrow.up", title: compactNumber(item.shares), active: false) {
+                            statButton(system: "arrow.2.squarepath", title: "转发", active: false) {
                                 showRepost = true
+                            }
+                            if let url = URL(string: "https://t.bilibili.com/\(item.id)") {
+                                ShareLink(item: url) {
+                                    HStack(spacing: 5) {
+                                        Image(systemName: "square.and.arrow.up")
+                                            .font(.system(size: 15, weight: .medium))
+                                        Text("分享")
+                                            .font(.caption)
+                                    }
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(minHeight: 44)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
                             }
                         }
                     }
@@ -163,7 +144,7 @@ struct DynamicDetailView: View {
             }
             .foregroundStyle(active ? SettingsStore.shared.accent.color : .secondary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

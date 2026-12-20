@@ -490,8 +490,6 @@ struct DynamicSettingsView: View {
 
             SectionHeader(title: L10n.t("内容过滤", "Content Filter"))
             SettingsGroup {
-                PlainToggleRow(title: L10n.t("显示动态警告/争议信息", "Show Warnings"), isOn: settingsBinding(\.showDynDispute))
-                RowDivider()
                 PlainToggleRow(title: L10n.t("屏蔽带货动态", "Block Promotional Dynamics"), isOn: settingsBinding(\.antiGoodsDyn))
                 RowDivider()
                 HStack {

@@ -1,11 +1,18 @@
 import SwiftUI
 
 struct FollowView: View {
+    private struct PendingFollow {
+        let mid: Int
+        let author: String
+        let willFollow: Bool
+    }
+
     @State private var kind: DynamicItem.Kind = .comprehensive
     @State private var items: [DynamicItem] = []
-    @State private var followedAuthors: Set<String> = []
+    @State private var followOverrides: [Int: Bool] = [:]
     @State private var likedIDs: Set<String> = []
-    @State private var followConfirmation: (author: String, willFollow: Bool)?
+    @State private var followConfirmation: PendingFollow?
+    @State private var followBusy = false
     @State private var nextOffset = ""
     @State private var hasMore = false
     @State private var isLoading = true
@@ -66,7 +73,7 @@ struct FollowView: View {
                 feed
             }
         }
-        .navigationTitle("关注")
+        .navigationTitle("动态")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -162,8 +169,9 @@ struct FollowView: View {
     // MARK: - 动态卡片
 
     private func dynamicCard(_ item: DynamicItem) -> some View {
-        let following = followedAuthors.contains(item.author)
+        let following = followOverrides[item.authorMid] ?? item.followed
         let liked = likedIDs.contains(item.id)
+        let shareURL = URL(string: "https://t.bilibili.com/\(item.id)")
 
         return GlassCard(cornerRadius: 18) {
             VStack(alignment: .leading, spacing: 12) {
@@ -178,54 +186,39 @@ struct FollowView: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 4)
-                    Button {
-                        followConfirmation = (author: item.author, willFollow: !following)
-                    } label: {
-                        Text(following ? "已关注" : "+ 关注")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(following ? .secondary : .primary)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 6)
-                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                            .frame(minHeight: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                }
-
-                if !item.text.isEmpty {
-                    Text(item.text)
-                        .font(.body)
-                        .lineLimit(6)
-                }
-
-                if !item.imageURLs.isEmpty {
-                    threeImageGrid(item)
-                }
-
-                if let video = item.video {
-                    NavigationLink(value: Route.video(video)) {
-                        HStack(spacing: 10) {
-                            CoverImage(url: video.coverURL, cornerRadius: 8)
-                                .frame(width: 96, height: 60)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(video.title)
-                                    .font(.caption.weight(.medium))
-                                    .lineLimit(2)
-                                Text(video.uploader.name)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "chevron.right")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
+                    if SettingsStore.shared.showFollowStatus && item.authorMid > 0 {
+                        Button {
+                            followConfirmation = PendingFollow(
+                                mid: item.authorMid,
+                                author: item.author,
+                                willFollow: !following
+                            )
+                        } label: {
+                            Text(following ? "已关注" : "+ 关注")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(following ? .secondary : .primary)
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 6)
+                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
-                        .padding(8)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .buttonStyle(PressableButtonStyle())
+                        .disabled(followBusy)
                     }
-                    .buttonStyle(PressableButtonStyle())
+                }
+
+                DynamicContentView(item: item, textLineLimit: 6)
+
+                if SettingsStore.shared.showDynInteraction {
+                    HStack(spacing: 10) {
+                        Label("\(compactNumber(item.likes)) 人点赞", systemImage: "hand.thumbsup")
+                        Label("\(compactNumber(item.comments)) 条评论", systemImage: "bubble.left")
+                        Label("\(compactNumber(item.shares)) 次转发", systemImage: "arrow.2.squarepath")
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 }
 
                 if SettingsStore.shared.showDynActionBar {
@@ -233,32 +226,63 @@ struct FollowView: View {
 
                     HStack(spacing: 0) {
                         actionButton(
-                        system: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
-                        count: item.likes + (liked ? 1 : 0),
-                        active: liked
-                    ) {
-                        guard AccountStore.shared.isSignedIn else {
-                            notice = "请先登录后点赞"
-                            showNotice = true
-                            return
-                        }
-                        let target = !liked
-                        Task {
-                            let result = await BiliService.shared.thumbDynamic(dynamicID: item.id, like: target)
-                            if result.ok {
-                                if target {
-                                    likedIDs.insert(item.id)
-                                } else {
-                                    likedIDs.remove(item.id)
-                                }
-                            } else {
-                                notice = result.message
+                            system: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
+                            count: item.likes + (liked ? 1 : 0),
+                            active: liked
+                        ) {
+                            guard AccountStore.shared.isSignedIn else {
+                                notice = "请先登录后点赞"
                                 showNotice = true
+                                return
+                            }
+                            let target = !liked
+                            Task {
+                                let result = await BiliService.shared.thumbDynamic(dynamicID: item.id, like: target)
+                                if result.ok {
+                                    if target {
+                                        likedIDs.insert(item.id)
+                                    } else {
+                                        likedIDs.remove(item.id)
+                                    }
+                                } else {
+                                    notice = result.message
+                                    showNotice = true
+                                }
                             }
                         }
-                    }
-                    actionButton(system: "bubble.left", count: item.comments, active: false) {}
-                        actionButton(system: "square.and.arrow.up", count: item.shares, active: false) {}
+
+                        NavigationLink(value: Route.dynamic(item)) {
+                            HStack(spacing: 5) {
+                                Image(systemName: "bubble.left")
+                                    .font(.system(size: 15, weight: .medium))
+                                Text(compactNumber(item.comments))
+                                    .font(.caption)
+                            }
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("评论 \(item.comments)")
+
+                        if let shareURL {
+                            ShareLink(item: shareURL) {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "square.and.arrow.up")
+                                        .font(.system(size: 15, weight: .medium))
+                                    Text(compactNumber(item.shares))
+                                        .font(.caption)
+                                }
+                                .foregroundStyle(.secondary)
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("分享动态")
+                        }
+
                         NavigationLink(value: Route.dynamic(item)) {
                             HStack(spacing: 5) {
                                 Image(systemName: "list.bullet.rectangle")
@@ -268,7 +292,7 @@ struct FollowView: View {
                             }
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
+                            .frame(minHeight: 44)
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -276,18 +300,6 @@ struct FollowView: View {
                 }
             }
             .padding(14)
-        }
-    }
-
-    private func threeImageGrid(_ item: DynamicItem) -> some View {
-        let count = min(item.imageURLs.count, 3)
-        return HStack(spacing: 6) {
-            ForEach(0..<count, id: \.self) { index in
-                CoverImage(url: item.imageURLs[index], cornerRadius: 8)
-                    .frame(maxWidth: .infinity)
-                    .aspectRatio(1, contentMode: .fill)
-                    .clipped()
-            }
         }
     }
 
@@ -306,7 +318,7 @@ struct FollowView: View {
             }
             .foregroundStyle(active ? SettingsStore.shared.accent.color : .secondary)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -332,7 +344,6 @@ struct FollowView: View {
         let page = await BiliService.shared.dynamicsFeed(offset: reset ? "" : nextOffset)
         if reset {
             items = page.items
-            followedAuthors = Set(page.items.map(\.author))
         } else {
             let existing = Set(items.map(\.id))
             items.append(contentsOf: page.items.filter { !existing.contains($0.id) })
@@ -347,14 +358,24 @@ struct FollowView: View {
         await load(reset: false)
     }
 
-    @MainActor
     private func applyFollowDecision() {
-        guard let pending = followConfirmation else { return }
-        if pending.willFollow {
-            followedAuthors.insert(pending.author)
-        } else {
-            followedAuthors.remove(pending.author)
-        }
+        guard let pending = followConfirmation, !followBusy else { return }
         followConfirmation = nil
+        guard AccountStore.shared.isSignedIn else {
+            notice = "请先登录后关注 UP 主"
+            showNotice = true
+            return
+        }
+        followBusy = true
+        Task {
+            let result = await BiliService.shared.followUser(mid: pending.mid, follow: pending.willFollow)
+            if result.ok {
+                followOverrides[pending.mid] = pending.willFollow
+            } else {
+                notice = result.message
+                showNotice = true
+            }
+            followBusy = false
+        }
     }
 }

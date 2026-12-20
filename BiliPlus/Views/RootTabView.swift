@@ -306,6 +306,8 @@ struct RootTabView: View {
             MessagesView()
         case .dynamic(let item):
             DynamicDetailView(item: item)
+        case .dynamicVote(let vote):
+            DynamicVoteView(vote: vote)
         case .followingPGC:
             FollowPGCView()
         }
