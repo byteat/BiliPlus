@@ -71,19 +71,6 @@ struct HomeView: View {
             .padding(.bottom, 24)
         }
         .background(WallpaperBackground())
-        .overlay(alignment: .topTrailing) {
-            NavigationLink(value: Route.search) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 40, height: 40)
-                    .appGlass(.circle)
-            }
-            .buttonStyle(PressableButtonStyle())
-            .padding(.trailing, 12)
-            .padding(.top, 4)
-            .offset(y: -2)
-        }
         .task(id: feed) {
             if loadedFeeds.contains(feed) && !SettingsStore.shared.refreshOnLaunch {
                 return
@@ -99,7 +86,18 @@ struct HomeView: View {
     // MARK: - 顶栏（PiliPlus 布局：搜索框 + 头像 + 下划线标签）
 
     private var header: some View {
-        tabs
+        HStack(spacing: 8) {
+            tabs
+            NavigationLink(value: Route.search) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 40, height: 40)
+                    .appGlass(.circle)
+            }
+            .buttonStyle(PressableButtonStyle())
+            .fixedSize()
+        }
     }
 
     private var tabs: some View {
@@ -135,9 +133,7 @@ struct HomeView: View {
                     .buttonStyle(.plain)
                 }
             }
-            .padding(.leading, 4)
-            .padding(.trailing, 52)
-            .padding(.vertical, 4)
+            .padding(4)
             .background(
                 Capsule()
                     .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
@@ -147,6 +143,7 @@ struct HomeView: View {
             )
         }
         .scrollClipDisabled()
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - 分段内容
