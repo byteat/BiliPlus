@@ -5,16 +5,20 @@ import UIKit
 struct CommentsView: View {
     let oid: Int
     let replyType: Int
+    /// 视频详情页已用玻璃分段展示「详情 / 评论 N」并在底部悬浮栏放排序入口，列表内不再重复标题
+    var showsHeader = true
 
-    init(aid: Int) {
+    init(aid: Int, showsHeader: Bool = true) {
         self.oid = aid
         self.replyType = 1
+        self.showsHeader = showsHeader
         _sort = State(initialValue: SettingsStore.shared.replyDefaultSort == "new" ? .newest : .hot)
     }
 
-    init(oid: Int, type: Int = 17) {
+    init(oid: Int, type: Int = 17, showsHeader: Bool = true) {
         self.oid = oid
         self.replyType = type
+        self.showsHeader = showsHeader
         _sort = State(initialValue: SettingsStore.shared.replyDefaultSort == "new" ? .newest : .hot)
     }
 
@@ -43,6 +47,9 @@ struct CommentsView: View {
     @State private var showReport = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var sentFeedbackCount = 0
+    @FocusState private var composerFocused: Bool
+    @State private var showComposerSheet = false
+    @Environment(\.colorScheme) private var colorScheme
 
     private var allComments: [Comment] { localComments + comments }
 
@@ -66,11 +73,28 @@ struct CommentsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text("评论 \(total > 0 ? total : allComments.count)")
-                    .font(.headline)
-                Spacer()
-                SegmentedPills(items: CommentSort.allCases, label: { $0.label }, selection: $sort)
+            if showsHeader {
+                HStack {
+                    Text("评论 \(total > 0 ? total : allComments.count)")
+                        .font(.headline)
+                    Spacer()
+                    Menu {
+                        ForEach(CommentSort.allCases) { option in
+                            Button {
+                                sort = option
+                            } label: {
+                                if sort == option {
+                                    Label(option == .hot ? "最热" : "最新", systemImage: "checkmark")
+                                } else {
+                                    Text(option == .hot ? "最热" : "最新")
+                                }
+                            }
+                        }
+                    } label: {
+                        commentPill(icon: "arrow.up.arrow.down", text: sort == .hot ? "最热" : "最新", active: false)
+                    }
+                    .accessibilityLabel("评论排序，当前\(sort == .hot ? "最热" : "最新")")
+                }
             }
 
             if isLoading && allComments.isEmpty {
@@ -115,13 +139,55 @@ struct CommentsView: View {
                 }
             }
 
-            composer
+            if showsHeader {
+                composer
+            }
         }
         .task(id: sort) {
             await load(reset: true)
         }
         .sheet(isPresented: $showReport) {
             reportSheet
+        }
+        .sheet(isPresented: $showComposerSheet) {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 12) {
+                    composer
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
+                .background(WallpaperBackground())
+                .navigationTitle("写评论")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("完成") {
+                            composerFocused = false
+                            showComposerSheet = false
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.height(280), .medium])
+            .presentationDragIndicator(.visible)
+            .onAppear {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    composerFocused = true
+                }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .biliPlusFocusCommentComposer)) { _ in
+            replyTo = nil
+            if showsHeader {
+                composerFocused = true
+            } else {
+                showComposerSheet = true
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .biliPlusSetCommentSort)) { note in
+            if let raw = note.object as? Int, let newSort = CommentSort(rawValue: raw) {
+                sort = newSort
+            }
         }
         .sensoryFeedback(.success, trigger: sentFeedbackCount) { _, _ in
             SettingsStore.shared.vibrationFeedback
@@ -214,138 +280,194 @@ struct CommentsView: View {
         let isLiked = liked.contains(comment.id)
         let loadedReplies = extraReplies[comment.id] ?? comment.replies
         let replyTotal = max(comment.replies.count, loadedReplies.count)
+        let accent = SettingsStore.shared.accent.color
+        let cardShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let location = (SettingsStore.shared.replyShowLocation && SettingsStore.shared.replyShowIP) ? comment.location : ""
+        let meta = [comment.timeText, location].filter { !$0.isEmpty }.joined(separator: " · ")
 
-        GlassCard(cornerRadius: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 8) {
-                    AsyncAvatar(url: comment.avatar, size: 34)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                AsyncAvatar(url: comment.avatar, size: 40)
+                VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(comment.author)
                             .font(.subheadline.weight(.semibold))
-                        PillLabel("LV\(comment.level)", symbol: "diamond.fill")
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Text("LV\(comment.level)")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(accent)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(accent.opacity(0.14), in: Capsule())
                         if comment.isUploader {
-                            PillLabel("UP", symbol: "crown.fill")
+                            Text("UP")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(accent, in: Capsule())
                         }
                         if comment.isPinned {
-                            PillLabel("置顶", symbol: "pin.fill")
+                            Label("置顶", systemImage: "pin.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    Spacer()
-                }
-
-                Text(comment.content)
-                    .font(.footnote)
-                    .lineLimit(isExpanded ? nil : SettingsStore.shared.replyFoldLines)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if isLong {
-                    Button {
-                        withAnimation(reduceMotion ? nil : MotionToken.ui) { toggleText(comment.id) }
-                    } label: {
-                        Text(isExpanded ? "收起" : "展开全文（超过 8 行）")
-                            .font(.caption2.weight(.medium))
-                            .foregroundStyle(SettingsStore.shared.accent.color)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                if SettingsStore.shared.replyShowImages && !comment.imageURLs.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 6) {
-                            ForEach(comment.imageURLs, id: \.self) { url in
-                                CoverImage(url: url, cornerRadius: 8)
-                                    .frame(width: 84, height: 84)
-                            }
-                        }
-                    }
-                    .scrollClipDisabled()
-                }
-
-                HStack(spacing: 12) {
-                    Text(comment.timeText)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    if SettingsStore.shared.replyShowLocation && SettingsStore.shared.replyShowIP && !comment.location.isEmpty {
-                        Text(comment.location)
+                    if !meta.isEmpty {
+                        Text(meta)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
-                    Spacer()
-                    if !comment.replies.isEmpty || loadedReplies.isEmpty == false || replyTotal > 0 {
-                        Button {
-                            toggleReplies(comment)
-                        } label: {
-                            if loadingReplies.contains(comment.id) {
-                                ProgressView().controlSize(.small)
-                            } else {
-                                Text(expandedReplies.contains(comment.id)
-                                     ? "收起回复" : "查看\(replyTotal)条回复")
-                                    .font(.caption2)
-                            }
+                }
+                Spacer(minLength: 0)
+            }
+
+            Text(comment.content)
+                .font(.subheadline)
+                .foregroundStyle(.primary)
+                .lineLimit(isExpanded ? nil : SettingsStore.shared.replyFoldLines)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if isLong {
+                Button {
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { toggleText(comment.id) }
+                } label: {
+                    Text(isExpanded ? "收起" : "展开全文")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(accent)
+                        .frame(minHeight: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+
+            if SettingsStore.shared.replyShowImages && !comment.imageURLs.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(comment.imageURLs, id: \.self) { url in
+                            CoverImage(url: url, cornerRadius: 12)
+                                .frame(width: 96, height: 96)
                         }
-                        .buttonStyle(.plain)
                     }
+                }
+                .scrollClipDisabled()
+            }
+
+            HStack(spacing: 8) {
+                if replyTotal > 0 || !loadedReplies.isEmpty {
+                    Button {
+                        toggleReplies(comment)
+                    } label: {
+                        if loadingReplies.contains(comment.id) {
+                            ProgressView().controlSize(.small).frame(minHeight: 40)
+                        } else {
+                            commentPill(
+                                icon: "bubble.left",
+                                text: expandedReplies.contains(comment.id) ? "收起" : "查看(\(replyTotal))",
+                                active: expandedReplies.contains(comment.id)
+                            )
+                        }
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityLabel(expandedReplies.contains(comment.id) ? "收起回复" : "查看 \(replyTotal) 条回复")
+                }
+                Spacer(minLength: 4)
+                Button {
+                    toggleLike(comment.id)
+                } label: {
+                    commentPill(
+                        icon: isLiked ? "hand.thumbsup.fill" : "hand.thumbsup",
+                        text: "\(comment.likes + (isLiked ? 1 : 0))",
+                        active: isLiked
+                    )
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityLabel("点赞 \(comment.likes + (isLiked ? 1 : 0))")
+                .accessibilityAddTraits(isLiked ? .isSelected : [])
+
+                Menu {
                     Button {
                         replyTo = comment
+                        if showsHeader { composerFocused = true } else { showComposerSheet = true }
                     } label: {
-                        Text("回复").font(.caption2)
+                        Label("回复", systemImage: "arrowshape.turn.up.left")
                     }
-                    .buttonStyle(.plain)
-                    Button {
-                        toggleLike(comment.id)
-                    } label: {
-                        Label("\(comment.likes + (isLiked ? 1 : 0))",
-                              systemImage: isLiked ? "heart.fill" : "heart")
-                            .font(.caption2)
-                            .foregroundStyle(isLiked ? .pink : .secondary)
-                    }
-                    .buttonStyle(.plain)
                     Button {
                         toggleDislike(comment.id)
                     } label: {
-                        Image(systemName: disliked.contains(comment.id)
-                              ? "hand.thumbsdown.fill" : "hand.thumbsdown")
-                            .font(.caption2)
-                            .foregroundStyle(disliked.contains(comment.id) ? .orange : .secondary)
+                        Label(disliked.contains(comment.id) ? "取消点踩" : "点踩",
+                              systemImage: disliked.contains(comment.id) ? "hand.thumbsdown.fill" : "hand.thumbsdown")
                     }
-                    .buttonStyle(.plain)
-                    Button {
+                    Button(role: .destructive) {
                         reportTarget = comment
                         reportDetail = ""
                         showReport = true
                     } label: {
-                        Image(systemName: "flag")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                        Label("举报", systemImage: "flag")
                     }
-                    .buttonStyle(.plain)
+                } label: {
+                    commentPill(icon: "ellipsis", text: "", active: false)
                 }
-
-                if expandedReplies.contains(comment.id) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(loadedReplies) { reply in
-                            replyRow(reply)
-                        }
-                        if !loadedReplies.isEmpty, loadedReplies.count % 20 == 0 {
-                            Button {
-                                loadMoreReplies(comment)
-                            } label: {
-                                if loadingReplies.contains(comment.id) {
-                                    ProgressView().controlSize(.small)
-                                } else {
-                                    Text("加载更多回复").font(.caption2)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.leading, 12)
-                    .padding(.top, 2)
-                }
+                .accessibilityLabel("更多操作")
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if expandedReplies.contains(comment.id) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(loadedReplies) { reply in
+                        replyRow(reply)
+                    }
+                    if !loadedReplies.isEmpty, loadedReplies.count % 20 == 0 {
+                        Button {
+                            loadMoreReplies(comment)
+                        } label: {
+                            if loadingReplies.contains(comment.id) {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text("加载更多回复").font(.caption2)
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.leading, 12)
+                .padding(.top, 2)
+            }
         }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.ultraThinMaterial, in: cardShape)
+        .background(
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(colorScheme == .dark ? 0.08 : 0.30),
+                    accent.opacity(colorScheme == .dark ? 0.08 : 0.10),
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            ),
+            in: cardShape
+        )
+        .overlay(cardShape.stroke(Color.white.opacity(colorScheme == .dark ? 0.20 : 0.5), lineWidth: 1))
+        .shadow(color: .black.opacity(0.05), radius: 10, x: 0, y: 3)
+    }
+
+    private func commentPill(icon: String, text: String, active: Bool) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .medium))
+            if !text.isEmpty {
+                Text(text)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(1)
+            }
+        }
+        .foregroundStyle(active ? SettingsStore.shared.accent.color : Color.primary.opacity(0.82))
+        .padding(.horizontal, text.isEmpty ? 10 : 12)
+        .frame(minHeight: 40)
+        .background(.ultraThinMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 1))
+        .contentShape(Capsule())
     }
 
     private func replyRow(_ reply: Comment) -> some View {
@@ -408,6 +530,7 @@ struct CommentsView: View {
 
                 TextField(replyTo == nil ? "写下评论…" : "写下回复…", text: $draft)
                     .textFieldStyle(.plain)
+                    .focused($composerFocused)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
 
@@ -557,4 +680,12 @@ struct CommentsView: View {
             await MainActor.run { sendError = result.message }
         }
     }
+}
+
+
+extension Notification.Name {
+    /// 视频详情页底部「写评论」按钮请求弹出评论输入
+    static let biliPlusFocusCommentComposer = Notification.Name("biliPlusFocusCommentComposer")
+    /// 视频详情页底部排序菜单请求切换评论排序，object 为 CommentSort.rawValue
+    static let biliPlusSetCommentSort = Notification.Name("biliPlusSetCommentSort")
 }

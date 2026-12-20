@@ -38,6 +38,8 @@ struct VideoDetailView: View {
     @State private var showDanmakuSettings = false
     @State private var savingCover = false
     @State private var inWatchLater = false
+    @State private var commentSortLabel = "最热"
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showReport = false
     @State private var reportReason = 6
     @State private var reportDetail = ""
@@ -62,7 +64,7 @@ struct VideoDetailView: View {
                     detailSection
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 } else {
-                    CommentsView(aid: displayed.aid)
+                    CommentsView(aid: displayed.aid, showsHeader: false)
                         .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
                 }
             }
@@ -74,7 +76,11 @@ struct VideoDetailView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            bottomActionBar
+            if tab == .detail {
+                bottomActionBar
+            } else {
+                commentBar
+            }
         }
         .overlay(alignment: .topTrailing) {
             moreMenuLayer
@@ -305,6 +311,10 @@ struct VideoDetailView: View {
         }
     }
 
+    private var selectedPillFill: Color {
+        colorScheme == .dark ? Color.white.opacity(0.24) : Color(uiColor: .systemBackground)
+    }
+
     private var detailTabBinding: Binding<DetailTab> {
         Binding(
             get: { tab },
@@ -423,7 +433,7 @@ struct VideoDetailView: View {
                         .frame(height: 40)
                         .background {
                             if tab == item {
-                                Capsule().fill(Color(uiColor: .systemBackground))
+                                Capsule().fill(selectedPillFill)
                             }
                         }
                         .contentShape(Capsule())
@@ -511,6 +521,73 @@ struct VideoDetailView: View {
         .accessibilityLabel(label)
         .accessibilityValue(count > 0 ? compactNumber(count) : "")
         .accessibilityAddTraits(active ? .isSelected : [])
+    }
+
+    // MARK: 评论区底部悬浮栏（参考 ref_6237：写评论 + 评论数/最热排序）
+
+    private var commentBar: some View {
+        HStack(spacing: 10) {
+            Button {
+                NotificationCenter.default.post(name: .biliPlusFocusCommentComposer, object: nil)
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 16, weight: .medium))
+                    Text("写评论")
+                        .font(.subheadline.weight(.semibold))
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 16)
+                .frame(height: 50)
+                .contentShape(Capsule())
+            }
+            .buttonStyle(PressableButtonStyle())
+            .appGlass(.capsule)
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("写评论")
+
+            HStack(spacing: 12) {
+                HStack(spacing: 4) {
+                    Image(systemName: "bubble.left")
+                        .font(.system(size: 14, weight: .medium))
+                    Text(compactNumber(displayed.stats.reply))
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                }
+                .foregroundStyle(.primary)
+                Menu {
+                    Button {
+                        commentSortLabel = "最热"
+                        NotificationCenter.default.post(name: .biliPlusSetCommentSort, object: CommentSort.hot.rawValue)
+                    } label: {
+                        if commentSortLabel == "最热" { Label("最热", systemImage: "checkmark") } else { Text("最热") }
+                    }
+                    Button {
+                        commentSortLabel = "最新"
+                        NotificationCenter.default.post(name: .biliPlusSetCommentSort, object: CommentSort.newest.rawValue)
+                    } label: {
+                        if commentSortLabel == "最新" { Label("最新", systemImage: "checkmark") } else { Text("最新") }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up.arrow.down")
+                            .font(.system(size: 13, weight: .medium))
+                        Text(commentSortLabel)
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(.primary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("评论排序，当前\(commentSortLabel)")
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 50)
+            .appGlass(.capsule)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
     }
 
     // MARK: 更多菜单（玻璃浮层，参考 ref_6236）
