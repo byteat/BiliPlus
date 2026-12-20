@@ -34,7 +34,7 @@ struct VideoCard: View {
             Color.clear
                 .aspectRatio(3 / 4, contentMode: .fit)
                 .overlay(
-                    CoverImage(url: video.coverURL, cornerRadius: 14, expand: false)
+                    CoverImage(url: video.coverURL, cornerRadius: 22, expand: false)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 )
                 .clipped()
@@ -54,7 +54,7 @@ struct VideoCard: View {
                 Text(video.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
-                    .lineLimit(isAX ? 3 : 2)
+                    .lineLimit(isAX ? 3 : 1)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
@@ -76,8 +76,8 @@ struct VideoCard: View {
                     .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.bottom, 9)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
 
             VStack {
                 HStack {
@@ -87,7 +87,7 @@ struct VideoCard: View {
                 Spacer()
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     // MARK: - 单列

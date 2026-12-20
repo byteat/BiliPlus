@@ -2,12 +2,12 @@ import SwiftUI
 import UIKit
 
 enum AppTab: Int, Identifiable, CaseIterable {
-    case home, follow, category, mine, search
+    case home, follow, category, mine, search, favorites
 
-    static var allCases: [AppTab] { [.home, .follow, .category, .mine, .search] }
+    static var allCases: [AppTab] { [.home, .follow, .category, .mine, .search, .favorites] }
     static var allKeys: [String] { allCases.map(\.key) }
     /// PiliPlus 默认底栏：首页 / 动态 / 我的；分区与搜索保留为可选标签。
-    static let defaultEnabledKeys: Set<String> = [AppTab.home.key, AppTab.follow.key, AppTab.mine.key]
+    static let defaultEnabledKeys: Set<String> = [AppTab.home.key, AppTab.follow.key, AppTab.favorites.key, AppTab.mine.key]
 
     var id: Int { rawValue }
     var key: String { String(rawValue) }
@@ -18,6 +18,7 @@ enum AppTab: Int, Identifiable, CaseIterable {
         case .category: return L10n.t("分区", "Categories", traditional: "分區")
         case .mine: return L10n.t("我的", "Me", traditional: "我的")
         case .search: return L10n.t("搜索", "Search", traditional: "搜尋")
+        case .favorites: return L10n.t("收藏", "Favorites", traditional: "收藏")
         }
     }
     var symbol: String {
@@ -27,6 +28,7 @@ enum AppTab: Int, Identifiable, CaseIterable {
         case .category: return "square.grid.2x2.fill"
         case .mine: return "person.crop.circle.fill"
         case .search: return "magnifyingglass"
+        case .favorites: return "heart.fill"
         }
     }
 }
@@ -142,6 +144,7 @@ struct RootTabView: View {
         case .category: CategoryView()
         case .mine: ProfileView()
         case .search: SearchView()
+        case .favorites: FavoritesView()
         }
     }
 
@@ -181,6 +184,13 @@ struct RootTabView: View {
                         tabContent(for: .search)
                     } label: {
                         Label(AppTab.search.title, systemImage: AppTab.search.symbol)
+                    }
+                }
+                if SettingsStore.shared.isTabEnabled(.favorites) {
+                    Tab(value: AppTab.favorites) {
+                        tabContent(for: .favorites)
+                    } label: {
+                        Label(AppTab.favorites.title, systemImage: AppTab.favorites.symbol)
                     }
                 }
             }
@@ -275,7 +285,7 @@ struct RootTabView: View {
         GeometryReader { proxy in
             let horizontalInset: CGFloat = 16
             let available = max(proxy.size.width - horizontalInset * 2, 0)
-            let preferred = CGFloat(visibleTabs.count) * 76 + 12
+            let preferred = CGFloat(visibleTabs.count) * 70 + 12
             let dockWidth = min(available, max(preferred, 216))
             HStack {
                 Spacer(minLength: 0)
@@ -333,6 +343,22 @@ struct RootTabView: View {
                 .appGlass(.capsule)
                 // 底栏属于导航 chrome：限制最大字号档位，避免 AX 字号下图标/文字溢出胶囊
                 .dynamicTypeSize(.large ... .xxLarge)
+                if !SettingsStore.shared.isTabEnabled(.search) {
+                    Button {
+                        path.append(Route.search)
+                    } label: {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundStyle(Color.primary)
+                            .frame(width: 46, height: 46)
+                            .background(Color(uiColor: .systemBackground).opacity(0.78), in: Circle())
+                            .appGlass(.circle)
+                            .hitArea44()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("搜索")
+                    .padding(.leading, 6)
+                }
                 Spacer(minLength: 0)
             }
             .frame(width: proxy.size.width)

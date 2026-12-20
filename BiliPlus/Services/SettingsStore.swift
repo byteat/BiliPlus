@@ -352,10 +352,10 @@ final class SettingsStore {
         }
 
         appearance = AppearanceMode(rawValue: string("appearance")) ?? .system
-        accent = AccentTheme(rawValue: string("accent")) ?? .pili
+        accent = AccentTheme(rawValue: string("accent")) ?? .pink
         glassStyle = GlassStyle(rawValue: string("glassStyle")) ?? .regular
-        lightWallpaper = WallpaperStyle(rawValue: string("lightWallpaper")) ?? .none
-        darkWallpaper = WallpaperStyle(rawValue: string("darkWallpaper")) ?? .none
+        lightWallpaper = WallpaperStyle(rawValue: string("lightWallpaper")) ?? .soft
+        darkWallpaper = WallpaperStyle(rawValue: string("darkWallpaper")) ?? .soft
         cardStyle = VideoCardStyle(rawValue: string("cardStyle")) ?? .double
         language = AppLanguage(rawValue: string("language")) ?? .simplified
         pureBlackTheme = bool("pureBlackTheme", false)

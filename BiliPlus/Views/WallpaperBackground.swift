@@ -34,8 +34,8 @@ struct WallpaperBackground: View {
             case .soft:
                 LinearGradient(
                     colors: colorScheme == .dark
-                        ? [Color(red: 0.07, green: 0.08, blue: 0.09), Color(red: 0.10, green: 0.11, blue: 0.12)]
-                        : [Color(red: 0.96, green: 0.97, blue: 0.98), Color(red: 0.93, green: 0.96, blue: 0.94)],
+                        ? [Color(red: 0.20, green: 0.13, blue: 0.10), Color(red: 0.07, green: 0.16, blue: 0.22)]
+                        : [Color(red: 1.0, green: 0.86, blue: 0.74), Color(red: 0.76, green: 0.91, blue: 0.96)],
                     startPoint: .top,
                     endPoint: .bottom
                 )
