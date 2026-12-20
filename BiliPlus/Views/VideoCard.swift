@@ -32,9 +32,9 @@ struct VideoCard: View {
     private var immersiveCard: some View {
         ZStack(alignment: .bottomLeading) {
             Color.clear
-                .aspectRatio(0.86, contentMode: .fit)
+                .aspectRatio(1.26, contentMode: .fit)
                 .overlay(
-                    CoverImage(url: video.coverURL, cornerRadius: 22, expand: false)
+                    CoverImage(url: video.coverURL, cornerRadius: 14, expand: false)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 )
                 .clipped()
@@ -88,7 +88,7 @@ struct VideoCard: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     // MARK: - 单列
