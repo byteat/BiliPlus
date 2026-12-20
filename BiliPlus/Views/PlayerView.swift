@@ -171,6 +171,7 @@ struct PlayerView: View {
                 }
             }
         }
+        .preferredColorScheme(SettingsStore.shared.darkPlayer ? .dark : nil)
         .onAppear { setupPlayer() }
         .task(id: streamTaskKey) {
             await loadStream(cid: currentCID)

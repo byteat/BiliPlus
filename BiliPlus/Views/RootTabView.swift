@@ -30,7 +30,17 @@ enum AppTab: Int, Identifiable, CaseIterable {
 }
 
 struct RootTabView: View {
-    @State private var selection: AppTab = .home
+    static var initialTab: AppTab {
+        switch SettingsStore.shared.defaultLaunchTab {
+        case "follow": return .follow
+        case "category": return .category
+        case "mine": return .mine
+        case "search": return .search
+        default: return .home
+        }
+    }
+
+    @State private var selection: AppTab = RootTabView.initialTab
     @State private var path = NavigationPath()
 
     init() {
@@ -247,7 +257,7 @@ private enum UserProfileTab: String, CaseIterable, Identifiable {
 struct UserProfileView: View {
     let uploader: Uploader
 
-    @State private var tab: UserProfileTab = .uploads
+    @State private var tab: UserProfileTab = SettingsStore.shared.userProfileDefaultTab == "dynamics" ? .dynamics : .uploads
     @State private var dynamicsItems: [DynamicItem] = []
     @State private var dynamicsOffset = ""
     @State private var dynamicsHasMore = false

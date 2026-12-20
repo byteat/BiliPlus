@@ -217,6 +217,9 @@ final class SettingsStore {
     var fullScreenGesture: Bool { didSet { save() } }
     var subtitleEnabled: Bool { didSet { save() } }
     var subtitleSize: Double { didSet { save() } }
+    var defaultLaunchTab: String { didSet { save() } }
+    var userProfileDefaultTab: String { didSet { save() } }
+    var darkPlayer: Bool { didSet { save() } }
 
     // 弹幕
     var danmakuEnabled: Bool { didSet { save() } }
@@ -347,6 +350,9 @@ final class SettingsStore {
         fullScreenGesture = bool("fullScreenGesture", true)
         subtitleEnabled = bool("subtitleEnabled", true)
         subtitleSize = double("subtitleSize", 16)
+        defaultLaunchTab = string("defaultLaunchTab", "home")
+        userProfileDefaultTab = string("userProfileDefaultTab", "uploads")
+        darkPlayer = bool("darkPlayer", false)
 
         danmakuEnabled = bool("danmakuEnabled", true)
         danmakuTapEnabled = bool("danmakuTapEnabled", true)
@@ -470,6 +476,9 @@ final class SettingsStore {
         defaults.set(fullScreenGesture, forKey: "fullScreenGesture")
         defaults.set(subtitleEnabled, forKey: "subtitleEnabled")
         defaults.set(subtitleSize, forKey: "subtitleSize")
+        defaults.set(defaultLaunchTab, forKey: "defaultLaunchTab")
+        defaults.set(userProfileDefaultTab, forKey: "userProfileDefaultTab")
+        defaults.set(darkPlayer, forKey: "darkPlayer")
 
         defaults.set(danmakuEnabled, forKey: "danmakuEnabled")
         defaults.set(danmakuTapEnabled, forKey: "danmakuTapEnabled")

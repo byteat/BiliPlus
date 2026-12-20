@@ -353,6 +353,15 @@ struct PlaybackSettingsView: View {
                 PlainToggleRow(title: L10n.t("双指缩放切换画面比例", "Pinch to Zoom"), isOn: settingsBinding(\.fullScreenGesture))
             }
 
+            SectionHeader(title: L10n.t("播放器外观", "Player Appearance"))
+            SettingsGroup {
+                PlainToggleRow(
+                    title: L10n.t("深色播放器", "Dark Player"),
+                    subtitle: L10n.t("播放页使用深色背景", "Use dark background on player page"),
+                    isOn: settingsBinding(\.darkPlayer)
+                )
+            }
+
             SectionHeader(title: L10n.t("字幕", "Subtitles"))
             SettingsGroup {
                 PlainToggleRow(title: L10n.t("显示字幕", "Show Subtitles"), subtitle: L10n.t("有字幕轨道时在画面底部显示", "Show subtitles at bottom"), isOn: settingsBinding(\.subtitleEnabled))
