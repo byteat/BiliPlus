@@ -124,14 +124,32 @@ struct FavoritesView: View {
                                             .foregroundStyle(.secondary)
                                     }
                                     Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption)
-                                        .foregroundStyle(.tertiary)
+                                    if editing {
+                                        Image(systemName: selected.contains(folder.id)
+                                              ? "checkmark.circle.fill" : "circle")
+                                            .font(.title3)
+                                            .foregroundStyle(selected.contains(folder.id)
+                                                              ? SettingsStore.shared.accent.color : .secondary)
+                                    } else {
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption)
+                                            .foregroundStyle(.tertiary)
+                                    }
                                 }
                                 .padding(10)
                             }
                         }
                         .buttonStyle(PressableButtonStyle())
+                        .disabled(editing)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            guard editing else { return }
+                            if selected.contains(folder.id) {
+                                selected.remove(folder.id)
+                            } else {
+                                selected.insert(folder.id)
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal, 14)
@@ -141,8 +159,97 @@ struct FavoritesView: View {
         .background(WallpaperBackground())
         .navigationTitle("我的收藏")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                HStack(spacing: 10) {
+                    Button {
+                        showCreate = true
+                    } label: {
+                        Image(systemName: "folder.badge.plus")
+                    }
+                    if !folders.isEmpty {
+                        Button(editing ? "完成" : "编辑") {
+                            withAnimation { editing.toggle() }
+                            selected.removeAll()
+                        }
+                    }
+                }
+            }
+            ToolbarItem(placement: .bottomBar) {
+                if editing {
+                    Button(role: .destructive) {
+                        let ids = Array(selected)
+                        selected.removeAll()
+                        Task {
+                            let result = await BiliService.shared.deleteFavoriteFolders(ids: ids)
+                            await MainActor.run {
+                                notice = result.message
+                                showNotice = true
+                            }
+                            await load()
+                        }
+                    } label: {
+                        Label("删除选中", systemImage: "trash")
+                            .foregroundStyle(.red)
+                    }
+                    .disabled(selected.isEmpty)
+                }
+            }
+        }
+        .alert("提示", isPresented: $showNotice) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(notice)
+        }
+        .sheet(isPresented: $showCreate) {
+            favoriteCreateSheet
+        }
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    private var favoriteCreateSheet: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("收藏夹名称")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("请输入名称", text: $newFolderTitle)
+                    .textFieldStyle(.plain)
+                    .padding(12)
+                    .background(
+                        Color(uiColor: .secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                Spacer()
+            }
+            .padding(18)
+            .background(WallpaperBackground())
+            .navigationTitle("新建收藏夹")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { showCreate = false }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("创建") {
+                        let title = newFolderTitle
+                        newFolderTitle = ""
+                        showCreate = false
+                        Task {
+                            let result = await BiliService.shared.createFavoriteFolder(title: title)
+                            await MainActor.run {
+                                notice = result.message
+                                showNotice = true
+                            }
+                            await load()
+                        }
+                    }
+                    .disabled(newFolderTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 
     @MainActor
