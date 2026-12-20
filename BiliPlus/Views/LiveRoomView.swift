@@ -14,6 +14,7 @@ struct LiveRoomView: View {
         return layer
     }()
     @State private var isLoadingStream = true
+    @State private var danmakuConnection: LiveDanmakuService?
     @State private var streamError = ""
     @State private var isPlaying = true
     @State private var messages: [LiveChatMessage] = []
@@ -46,6 +47,20 @@ struct LiveRoomView: View {
             if AccountStore.shared.isSignedIn, room.uid > 0 {
                 following = await BiliService.shared.relationStatus(mid: room.uid) ?? false
             }
+            let service = LiveDanmakuService.shared
+            service.onMessage = { text in
+                messages.append(
+                    LiveChatMessage(
+                        id: "ws-\(UUID().uuidString)",
+                        author: "弹幕",
+                        text: text,
+                        timeText: "",
+                        isMine: false
+                    )
+                )
+            }
+            danmakuConnection = service
+            await service.connect(roomID: room.id)
         }
         .task {
             await refreshChat()
@@ -56,6 +71,7 @@ struct LiveRoomView: View {
             }
         }
         .onDisappear {
+            LiveDanmakuService.shared.disconnect()
             player.pause()
         }
         .alert("确认关注主播？", isPresented: $showFollowConfirm) {
@@ -311,6 +327,10 @@ struct LiveRoomView: View {
     private func sendMessage() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
+        guard AccountStore.shared.isSignedIn else {
+            messages.append(LiveChatMessage(id: "sys-\(UUID().uuidString)", author: "系统", text: "请先登录后发送弹幕", timeText: "", isMine: false))
+            return
+        }
         messages.append(
             LiveChatMessage(
                 id: "local-\(UUID().uuidString)",
@@ -321,6 +341,12 @@ struct LiveRoomView: View {
             )
         )
         draft = ""
+        Task {
+            let ok = await LiveDanmakuService.shared.send(text)
+            if !ok {
+                messages.append(LiveChatMessage(id: "sys-\(UUID().uuidString)", author: "系统", text: "弹幕发送失败，请检查登录状态", timeText: "", isMine: false))
+            }
+        }
     }
 
     private func updateFollow(_ target: Bool) {
