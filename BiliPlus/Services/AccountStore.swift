@@ -66,7 +66,11 @@ final class AccountStore {
             dedeUserIDCkMd5: values["DedeUserID__ckMd5"],
             sid: values["sid"]
         )
-        CredentialStore.save(credential)
+        // 写入失败不得假装已登录：不继续刷新资料/历史/未读，直接返回 false 由登录页提示
+        guard CredentialStore.save(credential) else {
+            savedAccounts = CredentialStore.accounts
+            return false
+        }
         savedAccounts = CredentialStore.accounts
         await refreshProfile()
         await refreshHistory()
@@ -110,7 +114,9 @@ final class AccountStore {
             }
             if var credential = CredentialStore.current, credential.name != fresh.name {
                 credential.name = fresh.name
-                CredentialStore.save(credential)
+                if !CredentialStore.save(credential) {
+                    NSLog("%@", "[Keychain] refreshProfile name update save failed for mid=\(credential.mid); keeping cached profile name")
+                }
             }
         }
     }

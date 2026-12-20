@@ -9,8 +9,20 @@ enum CredentialStore {
     private static let activeKey = "biliplus.activeAccountMid"
     private static let midsKey = "biliplus.accountMids"
 
-    static private(set) var current: BiliCredential?
-    static private(set) var accounts: [BiliCredential] = []
+    // 私有存储：只由 bootstrap / save / remove 等内部路径读写，避免在 bootstrap 闭包内递归访问 computed 属性
+    private static var _current: BiliCredential?
+    private static var _accounts: [BiliCredential] = []
+
+    /// 任何读取都会先确保 bootstrap 已执行（冷启动时 AccountStore.init / isSignedIn 直接读 current 也能拿到钥匙串里的凭证）
+    static var current: BiliCredential? {
+        ensureBootstrapped()
+        return _current
+    }
+
+    static var accounts: [BiliCredential] {
+        ensureBootstrapped()
+        return _accounts
+    }
 
     private static let bootstrap: Void = {
         let defaults = UserDefaults.standard
@@ -33,17 +45,19 @@ enum CredentialStore {
                 loaded.append(credential)
             }
         }
-        accounts = loaded
+        _accounts = loaded
         let activeMID = defaults.integer(forKey: activeKey)
         if let match = loaded.first(where: { $0.mid == activeMID }) {
-            current = match
+            _current = match
         } else {
-            current = loaded.first
+            _current = loaded.first
             if let first = loaded.first { defaults.set(first.mid, forKey: activeKey) }
         }
+        log("bootstrap loaded accounts=\(loaded.count) currentMid=\(_current?.mid ?? 0) activeAccountMid=\(activeMID)")
     }()
 
-    private static func ensureBootstrapped() {
+    /// internal：冷启动入口（AccountStore.init / AppDelegate 探针）可显式调用；重复调用只会执行一次 bootstrap。
+    static func ensureBootstrapped() {
         _ = bootstrap
     }
 
@@ -57,14 +71,14 @@ enum CredentialStore {
             log("save failed for mid=\(credential.mid) status=\(status) (\(statusMessage(status)))")
             return false
         }
-        var list = accounts.filter { $0.mid != credential.mid }
+        var list = _accounts.filter { $0.mid != credential.mid }
         list.append(credential)
-        accounts = list
+        _accounts = list
         var mids = UserDefaults.standard.array(forKey: midsKey) as? [Int] ?? []
         if !mids.contains(credential.mid) { mids.append(credential.mid) }
         UserDefaults.standard.set(mids, forKey: midsKey)
         UserDefaults.standard.set(credential.mid, forKey: activeKey)
-        current = credential
+        _current = credential
         return true
     }
 
@@ -72,8 +86,8 @@ enum CredentialStore {
     @discardableResult
     static func switchTo(mid: Int) -> Bool {
         ensureBootstrapped()
-        guard let target = accounts.first(where: { $0.mid == mid }) else { return false }
-        current = target
+        guard let target = _accounts.first(where: { $0.mid == mid }) else { return false }
+        _current = target
         UserDefaults.standard.set(mid, forKey: activeKey)
         return true
     }
@@ -81,7 +95,7 @@ enum CredentialStore {
     /// 退出当前账号：仅删除当前账号凭证，若还有其它账号则自动切到下一个
     static func clear() {
         ensureBootstrapped()
-        if let active = current {
+        if let active = _current {
             remove(mid: active.mid)
         }
     }
@@ -89,13 +103,13 @@ enum CredentialStore {
     static func remove(mid: Int) {
         ensureBootstrapped()
         delete(account: "account-\(mid)")
-        accounts.removeAll { $0.mid == mid }
+        _accounts.removeAll { $0.mid == mid }
         var mids = UserDefaults.standard.array(forKey: midsKey) as? [Int] ?? []
         mids.removeAll { $0 == mid }
         UserDefaults.standard.set(mids, forKey: midsKey)
-        if current?.mid == mid {
-            current = accounts.first
-            if let next = current {
+        if _current?.mid == mid {
+            _current = _accounts.first
+            if let next = _current {
                 UserDefaults.standard.set(next.mid, forKey: activeKey)
             } else {
                 UserDefaults.standard.removeObject(forKey: activeKey)
@@ -106,10 +120,10 @@ enum CredentialStore {
     /// 清空全部账号（调试/重置用）
     static func removeAll() {
         ensureBootstrapped()
-        for account in accounts { delete(account: "account-\(account.mid)") }
+        for account in _accounts { delete(account: "account-\(account.mid)") }
         delete(account: legacyAccount)
-        accounts = []
-        current = nil
+        _accounts = []
+        _current = nil
         UserDefaults.standard.removeObject(forKey: midsKey)
         UserDefaults.standard.removeObject(forKey: activeKey)
     }
@@ -127,7 +141,8 @@ enum CredentialStore {
         return "OSStatus \(status)"
     }
 
-    /// 写入（先删后加）；返回 SecItemAdd 的 OSStatus，失败时打印状态码与说明。
+    /// 写入：先 SecItemUpdate 更新已有条目，不存在（errSecItemNotFound）才 SecItemAdd。
+    /// 不再先 delete 再 add，避免更新失败时把已有凭证删掉导致重启后丢登录态。
     @discardableResult
     private static func write(_ data: Data, account: String) -> OSStatus {
         let query: [String: Any] = [
@@ -135,18 +150,29 @@ enum CredentialStore {
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
-        let deleteStatus = SecItemDelete(query as CFDictionary)
-        if deleteStatus != errSecSuccess && deleteStatus != errSecItemNotFound {
-            log("SecItemDelete account=\(account) status=\(deleteStatus) (\(statusMessage(deleteStatus)))")
+        let updateAttributes: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        let updateStatus = SecItemUpdate(query as CFDictionary, updateAttributes as CFDictionary)
+        if updateStatus == errSecSuccess {
+            log("SecItemUpdate account=\(account) status=0 (updated existing item)")
+            return errSecSuccess
         }
-        var attributes = query
-        attributes[kSecValueData as String] = data
-        attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let addStatus = SecItemAdd(attributes as CFDictionary, nil)
-        if addStatus != errSecSuccess {
-            log("SecItemAdd account=\(account) status=\(addStatus) (\(statusMessage(addStatus)))")
+        if updateStatus == errSecItemNotFound {
+            var attributes = query
+            attributes[kSecValueData as String] = data
+            attributes[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            let addStatus = SecItemAdd(attributes as CFDictionary, nil)
+            if addStatus != errSecSuccess {
+                log("SecItemAdd account=\(account) status=\(addStatus) (\(statusMessage(addStatus)))")
+            } else {
+                log("SecItemAdd account=\(account) status=0 (new item)")
+            }
+            return addStatus
         }
-        return addStatus
+        log("SecItemUpdate account=\(account) status=\(updateStatus) (\(statusMessage(updateStatus)))")
+        return updateStatus
     }
 
     private static func read(account: String) -> Data? {
@@ -163,7 +189,11 @@ enum CredentialStore {
             log("SecItemCopyMatching account=\(account) status=\(status) (\(statusMessage(status)))")
             return nil
         }
-        return item as? Data
+        guard let data = item as? Data else {
+            log("SecItemCopyMatching account=\(account) status=0 but item type=\(String(describing: type(of: item))) is not Data")
+            return nil
+        }
+        return data
     }
 
     private static func delete(account: String) {
@@ -185,26 +215,53 @@ enum CredentialStore {
         let account = "probe-keychain"
         let payload = Data("biliplus-keychain-probe-v1".utf8)
         let writeStatus = write(payload, account: account)
-        let readBack = read(account: account)
-        let readMatch = readBack == payload
-        let line = "probe=write status=\(writeStatus) readBackMatch=\(readMatch) accountsLoaded=\(accounts.count) signedIn=\(current != nil)"
+        let readMatch = read(account: account) == payload
+        // 用真实 BiliCredential 的 JSON 编码走同一条 write/read 路径（独立探针账号，不影响真实账号列表）
+        var credentialMatch = false
+        var credentialStatus: OSStatus = -1
+        let sample = BiliCredential(sessdata: "probe", biliJCT: "probe", mid: 0, name: "probe")
+        if let encoded = try? JSONEncoder().encode(sample) {
+            credentialStatus = write(encoded, account: "probe-credential")
+            if let back = read(account: "probe-credential"),
+               let decoded = try? JSONDecoder().decode(BiliCredential.self, from: back) {
+                credentialMatch = decoded == sample
+            }
+        }
+        let line = "probe=write status=\(writeStatus) readBackMatch=\(readMatch) credentialStatus=\(credentialStatus) credentialRoundTrip=\(credentialMatch) accountsLoaded=\(_accounts.count) signedIn=\(_current != nil)"
         log(line)
         return line
     }
 
-    /// 只读探针：不写入，验证重启后钥匙串里的探针与账号凭证是否仍可读取。
+    /// 只读探针：不写入，验证重启后钥匙串里的探针与账号凭证是否仍可读取（会先触发 bootstrap）。
     static func probeKeychainRead() -> String {
+        ensureBootstrapped()
         let payload = Data("biliplus-keychain-probe-v1".utf8)
-        let readBack = read(account: "probe-keychain")
-        let probeMatch = readBack == payload
+        let probeMatch = read(account: "probe-keychain") == payload
+        let sample = BiliCredential(sessdata: "probe", biliJCT: "probe", mid: 0, name: "probe")
+        var credentialRoundTrip = false
+        if let back = read(account: "probe-credential"),
+           let decoded = try? JSONDecoder().decode(BiliCredential.self, from: back) {
+            credentialRoundTrip = decoded == sample
+        }
         var mids = UserDefaults.standard.array(forKey: midsKey) as? [Int] ?? []
         mids = mids.filter { $0 > 0 }
         var accountStatus: [String] = []
         for mid in mids {
             let data = read(account: "account-\(mid)")
-            accountStatus.append("mid=\(mid) readable=\(data != nil)")
+            let decodable = data.flatMap { try? JSONDecoder().decode(BiliCredential.self, from: $0) } != nil
+            accountStatus.append("mid=\(mid) readable=\(data != nil) decodable=\(decodable)")
         }
-        let line = "probe=read probeMatch=\(probeMatch) accountMids=\(mids) \(accountStatus.joined(separator: " ")) signedIn=\(current != nil)"
+        let line = "probe=read probeMatch=\(probeMatch) credentialRoundTrip=\(credentialRoundTrip) accountMids=\(mids) \(accountStatus.joined(separator: " ")) accountsLoaded=\(_accounts.count) currentMid=\(_current?.mid ?? 0) signedIn=\(_current != nil)"
+        log(line)
+        return line
+    }
+
+    /// 真实凭证加载探针：显式触发 bootstrap 后报告 accounts.count / current.mid / activeAccountMid / signedIn。
+    static func probeCredentialLoad() -> String {
+        ensureBootstrapped()
+        let active = UserDefaults.standard.integer(forKey: activeKey)
+        let mids = (_accounts.map(\.mid)).map(String.init).joined(separator: ",")
+        let line = "probe=credential-load accounts=\(_accounts.count) currentMid=\(_current?.mid ?? 0) currentName=\(_current?.name ?? "") activeAccountMid=\(active) signedIn=\(_current != nil) loadedMids=[\(mids)]"
         log(line)
         return line
     }

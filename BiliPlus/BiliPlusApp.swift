@@ -23,10 +23,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         try? session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
         try? session.setActive(true)
         let args = ProcessInfo.processInfo.arguments
-        if args.contains("--probe-keychain") || args.contains("--probe-keychain-read") {
-            let line = args.contains("--probe-keychain")
-                ? CredentialStore.probeKeychainWrite()
-                : CredentialStore.probeKeychainRead()
+        if args.contains("--probe-keychain") || args.contains("--probe-keychain-read") || args.contains("--probe-credential-load") {
+            let line: String
+            if args.contains("--probe-keychain") {
+                line = CredentialStore.probeKeychainWrite()
+            } else if args.contains("--probe-credential-load") {
+                line = CredentialStore.probeCredentialLoad()
+            } else {
+                line = CredentialStore.probeKeychainRead()
+            }
             if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
                 try? line.write(to: dir.appendingPathComponent("probe-keychain.txt"), atomically: true, encoding: .utf8)
             }

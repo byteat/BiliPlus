@@ -165,7 +165,7 @@ struct LoginView: View {
                     dismiss()
                 } else {
                     status = "登录失败"
-                    errorMessage = "凭证不完整，请刷新二维码重试"
+                    errorMessage = "登录失败：凭证不完整或钥匙串保存失败，请刷新二维码重试"
                     isExpired = true
                 }
                 return
