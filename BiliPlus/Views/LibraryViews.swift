@@ -85,6 +85,12 @@ struct WatchLaterView: View {
 struct FavoritesView: View {
     @State private var folders: [FavoriteFolder] = []
     @State private var isLoading = true
+    @State private var editing = false
+    @State private var selected: Set<Int> = []
+    @State private var showCreate = false
+    @State private var newFolderTitle = ""
+    @State private var notice = ""
+    @State private var showNotice = false
 
     var body: some View {
         ScrollView {

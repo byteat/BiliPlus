@@ -127,6 +127,34 @@ extension BiliService {
         return result.ok ? .success("评论已发送") : result
     }
 
+    /// 创建收藏夹
+    func createFavoriteFolder(title: String, privacy: Int = 1, intro: String = "") async -> ActionResult {
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return .failure("请输入收藏夹名称") }
+        let result = await performAction(
+            "/x/v3/fav/folder/add",
+            form: [
+                "title": name,
+                "privacy": "\(privacy)",
+                "intro": intro,
+                "cover": "",
+            ]
+        )
+        return result.ok ? .success("收藏夹已创建") : result
+    }
+
+    /// 删除收藏夹（支持多个 ID，逗号分隔）
+    func deleteFavoriteFolders(ids: [Int]) async -> ActionResult {
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        guard !ids.isEmpty else { return .failure("没有选中的收藏夹") }
+        let result = await performAction(
+            "/x/v3/fav/folder/del",
+            form: ["media_ids": ids.map(String.init).joined(separator: ","), "platform": "web"]
+        )
+        return result.ok ? .success("收藏夹已删除") : result
+    }
+
     func favoriteVideo(aid: Int, favorite: Bool, folderID: Int? = nil) async -> ActionResult {
         guard aid > 0 else { return .failure("缺少视频 ID") }
         guard CredentialStore.current != nil else { return .failure("请先登录") }
