@@ -17,8 +17,8 @@ struct DownloadsView: View {
 
                 if !DownloadManager.shared.finishedTasks.isEmpty {
                     SectionHeader(title: "已完成（\(DownloadManager.shared.finishedTasks.count)）")
-                    ForEach(DownloadManager.shared.groupedFinished.indices, id: \.self) { index in
-                        finishedGroup(DownloadManager.shared.groupedFinished[index])
+                    ForEach(DownloadManager.shared.groupedFinished) { group in
+                        finishedGroup(group)
                     }
                     Button("清除已完成") {
                         showClearConfirm = true
@@ -156,13 +156,13 @@ struct DownloadsView: View {
         }
     }
 
-    private func finishedGroup(_ group: (key: String, tasks: [DownloadTask])) -> some View {
+    private func finishedGroup(_ group: FinishedDownloadGroup) -> some View {
         GlassCard(cornerRadius: 16) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Image(systemName: "checkmark.circle.fill")
                         .foregroundStyle(.green)
-                    Text(group.key)
+                    Text(group.title)
                         .font(.subheadline.weight(.semibold))
                         .lineLimit(1)
                     Spacer()

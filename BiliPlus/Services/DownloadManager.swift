@@ -7,6 +7,12 @@ import AVFoundation
 /// - 按分 P（cid）独立建任务；
 /// - 暂停时用 URLSessionDownloadTask 的 resumeData 真续传，进度不归零；
 /// - 元数据持久化到 UserDefaults，重启后仍能看到已完成任务。
+struct FinishedDownloadGroup: Identifiable {
+    let id: String
+    let title: String
+    let tasks: [DownloadTask]
+}
+
 @MainActor
 @Observable
 final class DownloadManager {
@@ -22,12 +28,13 @@ final class DownloadManager {
     var activeDownloads: [DownloadTask] { tasks.filter { $0.state == .waiting || $0.state == .downloading || $0.state == .paused || $0.state == .failed } }
     var finishedTasks: [DownloadTask] { tasks.filter { $0.state == .finished } }
 
-    /// 已完成按视频分组，同一视频的多个分 P 折成一行
-    var groupedFinished: [(key: String, tasks: [DownloadTask])] {
+    /// 已完成按视频分组，同一视频的多个分 P 折成一行。
+    /// 用带稳定 `id`（视频 id）的结构体而不是元组下标，删除/清除后 SwiftUI 重渲染不会按旧 index 越界。
+    var groupedFinished: [FinishedDownloadGroup] {
         let grouped = Dictionary(grouping: finishedTasks) { $0.video.id }
         return grouped.map { key, value in
-            (key: value.first?.video.title ?? key, tasks: value)
-        }.sorted { $0.key < $1.key }
+            FinishedDownloadGroup(id: key, title: value.first?.video.title ?? key, tasks: value)
+        }.sorted { $0.title < $1.title }
     }
 
     private init() {

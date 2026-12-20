@@ -843,7 +843,7 @@ struct PlayerView: View {
         // 一旦真实出帧（playbackStarted）立即取消，倍速/长按/弹幕开关/暂停等后续交互不会再触发超时。
         loadWatchdog = Task { @MainActor in
             // PGC 的 m4s 走 upos 镜像 + out-of-band MIME 时首帧较慢（实测约 20s），给 30s；普通视频保持 15s
-            try? await Task.sleep(for: .seconds(pgcEpisode != nil ? 30 : 15))
+            try? await Task.sleep(for: .seconds(pgcEpisode != nil ? 70 : 15))
             guard !Task.isCancelled, generation == loadGeneration, !playbackStarted else { return }
             failWithTimeout(generation: generation)
         }
@@ -886,27 +886,60 @@ struct PlayerView: View {
                 await applyItem(makeAssetItem(url: muxed), resumePosition: resumePosition)
                 return
             }
-        } else if let stream = await awaitWithTimeout(seconds: 10, operation: { await resolveStream(cid: cid) }) {
+        } else if let resolved = await awaitWithTimeout(seconds: pgcEpisode != nil ? 20 : 10, operation: { await resolveStream(cid: cid) }) {
             guard !Task.isCancelled, generation == loadGeneration else { return }
+            if case .failure(let reason) = resolved {
+                // 番剧会员集/无可用地址：显示明确原因，不再落入「加载超时，点按重试」
+                loadWatchdog?.cancel()
+                isLoadingStream = false
+                streamErrorText = reason
+                streamError = true
+                NSLog("%@", "[Player] pgc unavailable cid=\(cid) pgc=\(pgcEpisode?.id ?? 0) reason=\(reason)")
+                return
+            }
+            guard case .stream(let stream) = resolved else { return }
             NSLog("%@", "[Player] resolved cid=\(cid) pgc=\(pgcEpisode?.id ?? 0) tracks=\(stream.videoTracks.count) audio=\(stream.audioTracks.count) muxed=\(stream.muxedURL != nil)")
             if !stream.qualities.isEmpty { qualities = stream.qualities }
             if stream.duration > 0 { PlayerStore.shared.duration = stream.duration }
 
-            if let videoTrack = stream.bestVideoTrack(
+            let ranked = stream.rankedVideoTracks(
                 preferring: selectedQuality,
                 codecPreference: SettingsStore.shared.defaultCodec
-            ) {
+            )
+            if let primary = ranked.first {
                 let audioTrack = stream.audioTrack(preference: audioQuality)
+                NSLog("%@", "[Player] select cid=\(cid) qn=\(primary.qn) codecid=\(primary.codecid) codecs=\(primary.codecs) host=\(primary.url.host ?? "") audio=\(audioTrack.map { "\($0.id)@\($0.url.host ?? "")" } ?? "nil") candidates=\(ranked.count)")
                 var item: AVPlayerItem?
-                if let audioTrack,
-                   let composition = await makeComposition(videoURL: videoTrack.url, audioURL: audioTrack.url) {
-                    item = AVPlayerItem(asset: composition)
-                } else {
-                    item = makeAssetItem(url: videoTrack.url)
+                if let audioTrack {
+                    // 逐条尝试候选轨（默认 AVC 优先、高画质优先）：单条合成超时 14s（首条）/9s（后续），
+                    // 避免一条慢轨或不可用轨把整个加载拖到看门狗超时；超时/失败立即换下一条。
+                    let attempts = Array(ranked.prefix(2))
+                    for (idx, candidate) in attempts.enumerated() {
+                        let composeStart = Date()
+                        let limit: Double = idx == 0 ? 40 : 8
+                        let composition = await raceWithTimeout(seconds: limit) {
+                            await self.makeComposition(videoURL: candidate.url, audioURL: audioTrack.url)
+                        }
+                        let elapsed = String(format: "%.1f", Date().timeIntervalSince(composeStart))
+                        if let composition {
+                            NSLog("%@", "[Player] composed cid=\(cid) qn=\(candidate.qn) codecid=\(candidate.codecid) host=\(candidate.url.host ?? "") in \(elapsed)s attempt=\(idx)")
+                            item = AVPlayerItem(asset: composition)
+                            break
+                        }
+                        NSLog("%@", "[Player] compose failed/timeout cid=\(cid) qn=\(candidate.qn) codecid=\(candidate.codecid) host=\(candidate.url.host ?? "") after \(elapsed)s attempt=\(idx) limit=\(Int(limit))s")
+                    }
+                    if item == nil {
+                        NSLog("%@", "[Player] compose exhausted cid=\(cid) fallback=video-only primary qn=\(primary.qn) codecid=\(primary.codecid)")
+                    }
+                }
+                if item == nil {
+                    // 最后兜底：直接用主视频轨起播（无音频也比黑屏超时好，后续重试/切集可恢复完整音画）
+                    item = makeAssetItem(url: primary.url)
+                    NSLog("%@", "[Player] apply video-only cid=\(cid) qn=\(primary.qn) codecid=\(primary.codecid) host=\(primary.url.host ?? "")")
                 }
                 if let item {
                     guard !Task.isCancelled, generation == loadGeneration else { return }
-                    NSLog("%@", "[Player] apply DASH cid=\(cid) qn=\(videoTrack.qn) url=\(videoTrack.url.absoluteString.prefix(260)) audio=\(audioTrack != nil) composed=\(item.asset is AVMutableComposition)")
+                    NSLog("%@", "[Player] apply DASH cid=\(cid) qn=\(primary.qn) url=\(primary.url.absoluteString.prefix(260)) audio=\(audioTrack != nil) composed=\(item.asset is AVMutableComposition)")
                     await applyItem(item, resumePosition: resumePosition)
                     // DASH 首帧看门狗：8 秒内未真正开始播放则切合流 MP4；PGC 没有 html5 合流回退，直接等 DASH 起播
                     if pgcEpisode == nil {
@@ -953,6 +986,22 @@ struct PlayerView: View {
 
     private func awaitWithTimeout<T>(seconds: Double, task: Task<T?, Never>) async -> T? {
         await awaitWithTimeout(seconds: seconds) { await task.value }
+    }
+
+    /// 真正的超时竞争：无论操作是否响应取消，到点即返回 nil（用于 AVFoundation 远端加载这类不响应取消的调用）。
+    /// 注意不能用 withTaskGroup：组作用域退出时会等待未完成的子任务，超时形同虚设；这里用一次性续体，谁先完成谁恢复。
+    private func raceWithTimeout<T>(seconds: Double, operation: @escaping @Sendable () async -> T?) async -> T? {
+        await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
+            let box = RaceOnceBox<T>()
+            Task {
+                let value = await operation()
+                box.finish(value, continuation)
+            }
+            Task {
+                try? await Task.sleep(for: .seconds(seconds))
+                box.finish(nil, continuation)
+            }
+        }
     }
 
     private func applyItem(_ item: AVPlayerItem, resumePosition: Double) async {
@@ -1035,21 +1084,32 @@ struct PlayerView: View {
         }
     }
 
-    private func resolveStream(cid: Int) async -> PlayStream? {
+    private enum ResolvedStream {
+        case stream(PlayStream)
+        case failure(String)
+    }
+
+    private func resolveStream(cid: Int) async -> ResolvedStream? {
         if let episode = pgcEpisode, let sid = seasonID {
-            return await BiliService.shared.pgcPlayStream(
+            switch await BiliService.shared.pgcPlayStream(
                 episodeID: episode.id,
                 seasonID: sid,
                 cid: episode.cid > 0 ? episode.cid : nil,
                 bvid: episode.bvid,
                 preferredQuality: selectedQuality
-            )
+            ) {
+            case .success(let stream): return .stream(stream)
+            case .failure(let failure): return .failure(failure.message)
+            }
         }
-        return await BiliService.shared.playStream(
+        if let stream = await BiliService.shared.playStream(
             for: video,
             cid: cid > 0 ? cid : nil,
             preferredQuality: selectedQuality
-        )
+        ) {
+            return .stream(stream)
+        }
+        return nil
     }
 
     private func checkSponsorSkip(at seconds: Double) {
@@ -1099,11 +1159,17 @@ struct PlayerView: View {
                 "AVURLAssetOutOfBandMIMETypeKey": "audio/mp4",
             ]
         )
+        // 串行加载轨道与时长：实测对同一 upos 镜像并发发起 4 个远端加载会互相拖慢甚至超时（>14s 不返回），
+        // 串行时每次 Range 请求约数秒，整体可在 30s 内完成；外层每次尝试都有硬超时，失败会换轨或回落单轨起播。
         do {
-            guard let sourceVideo = try await videoAsset.loadTracks(withMediaType: .video).first else {
+            let vTracks = try await videoAsset.loadTracks(withMediaType: .video)
+            NSLog("%@", "[Player] compose step video tracks=\(vTracks.count) host=\(videoURL.host ?? "")")
+            let videoDuration = try await videoAsset.load(.duration)
+            NSLog("%@", "[Player] compose step video duration=\(String(format: "%.1f", videoDuration.seconds)) host=\(videoURL.host ?? "")")
+            guard let sourceVideo = vTracks.first else {
+                NSLog("%@", "[Player] compose step video tracks empty host=\(videoURL.host ?? "")")
                 return nil
             }
-            let videoDuration = try await videoAsset.load(.duration)
             let compVideo = composition.addMutableTrack(
                 withMediaType: .video,
                 preferredTrackID: kCMPersistentTrackID_Invalid
@@ -1114,8 +1180,10 @@ struct PlayerView: View {
                 at: .zero
             )
 
-            if let sourceAudio = try await audioAsset.loadTracks(withMediaType: .audio).first {
-                let audioDuration = try await audioAsset.load(.duration)
+            let aTracks = (try? await audioAsset.loadTracks(withMediaType: .audio)) ?? []
+            NSLog("%@", "[Player] compose step audio tracks=\(aTracks.count) host=\(audioURL.host ?? "")")
+            if let sourceAudio = aTracks.first {
+                let audioDuration = (try? await audioAsset.load(.duration)) ?? videoDuration
                 let compAudio = composition.addMutableTrack(
                     withMediaType: .audio,
                     preferredTrackID: kCMPersistentTrackID_Invalid
@@ -1179,4 +1247,19 @@ struct PlayerView: View {
 
 extension Notification.Name {
     static let biliPlusNextEpisode = Notification.Name("biliPlusNextEpisode")
+}
+
+
+/// 一次性恢复的竞争盒：超时与真实结果谁先到谁恢复续体，另一个被忽略。
+private final class RaceOnceBox<T>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var finished = false
+
+    func finish(_ value: T?, _ continuation: CheckedContinuation<T?, Never>) {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !finished else { return }
+        finished = true
+        continuation.resume(returning: value)
+    }
 }

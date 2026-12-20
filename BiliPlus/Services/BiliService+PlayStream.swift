@@ -47,6 +47,21 @@ struct PlayStream {
         }.first
     }
 
+    /// 候选视频轨排序：优先用户偏好的编码（默认 H.264/AVC，模拟器与旧设备兼容性最好），同编码内按画质从高到低，
+    /// 再按带宽。播放器逐条尝试合成，主轨慢/不可用时回落到下一条 AVC 轨。
+    func rankedVideoTracks(preferring qn: Int, codecPreference: Int = 0) -> [DashVideoTrack] {
+        guard !videoTracks.isEmpty else { return [] }
+        let filtered = videoTracks.filter { $0.qn <= qn }
+        let pool = filtered.isEmpty ? videoTracks : filtered
+        return pool.sorted { lhs, rhs in
+            let lp = Self.codecPriority(lhs.codecid, preference: codecPreference)
+            let rp = Self.codecPriority(rhs.codecid, preference: codecPreference)
+            if lp != rp { return lp < rp }
+            if lhs.qn != rhs.qn { return lhs.qn > rhs.qn }
+            return lhs.bandwidth > rhs.bandwidth
+        }
+    }
+
     func audioTrack(preference: String = "highest") -> DashAudioTrack? {
         guard !audioTracks.isEmpty else { return nil }
         switch preference {
@@ -163,9 +178,34 @@ private struct WbiPlayURLData: Decodable {
     let dash: Dash?
     let durl: [Durl]?
     let supportFormats: [Format]?
+    /// PGC 未登录/非大会员访问会员集时：is_preview=1、error_code=-10403、无 DASH 轨道，仅返回试看 durl
+    let isPreview: Int?
+    let errorCode: Int?
+    let message: String?
+    let hasPaid: Bool?
+    let acceptQuality: [Int]?
     private enum CodingKeys: String, CodingKey {
-        case quality, timelength, dash, durl
+        case quality, timelength, dash, durl, message
         case supportFormats = "support_formats"
+        case isPreview = "is_preview"
+        case errorCode = "error_code"
+        case hasPaid = "has_paid"
+        case acceptQuality = "accept_quality"
+    }
+}
+
+/// PGC 播放失败原因：用于区分「需要大会员」与「暂无可播地址」，播放器据此显示明确文案而不是加载超时。
+enum PGCFailure: Error {
+    case needVip
+    case unavailable(String)
+
+    var message: String {
+        switch self {
+        case .needVip:
+            return "该集需要大会员，当前账号无法播放"
+        case .unavailable(let detail):
+            return detail.isEmpty ? "该集暂无可用的播放地址" : detail
+        }
     }
 }
 
@@ -264,7 +304,8 @@ extension BiliService {
         let badHosts = ["mountaintoys.cn", "mcdn.bilivideo.cn", "yirujs.com"]
         // PGC 等接口返回的 PCDN 边缘节点（mountaintoys:4483）与 upos-sz-mirrorhw* 会 302 到 yirujs 系 PCDN，
         // 在本机网络下不可用；同一 path+query 换到常规 upos 镜像即可正常 206 返回（已用 curl 验证）。
-        let mirrorHosts = ["upos-sz-mirrorcos.bilivideo.com", "upos-sz-mirrorali.bilivideo.com", "upos-sz-mirror08c.bilivideo.com"]
+        // 实测 AVFoundation 远端 loadTracks 耗时：mirror08c 最快（视频约 11s、音频约 6s），mirrorcos/ali 次之
+        let mirrorHosts = ["upos-sz-mirror08c.bilivideo.com", "upos-sz-mirrorcos.bilivideo.com", "upos-sz-mirrorali.bilivideo.com"]
         func mirrors(_ url: URL) -> [URL] {
             guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return [] }
             return mirrorHosts.compactMap { host in
@@ -342,7 +383,15 @@ extension BiliService {
         }
         qualities.sort { $0.qn > $1.qn }
 
-        let muxed = (data.durl ?? []).compactMap { $0.url.flatMap(Self.resolvedHTTPSURL) }.first
+        let muxed: URL?
+        if preferMirrors {
+            // PGC 的 durl 可能是 PCDN 边缘节点（mountaintoys:4483）或 302 到 yirujs，换 upos 镜像也 403，直接视为不可用
+            muxed = (data.durl ?? []).compactMap { $0.url }.compactMap {
+                Self.orderedPlaybackURLs(base: $0, backups: nil, preferMirrors: true).first
+            }.first
+        } else {
+            muxed = (data.durl ?? []).compactMap { $0.url.flatMap(Self.resolvedHTTPSURL) }.first
+        }
         let duration = data.dash?.duration ?? ((data.timelength ?? 0) / 1000.0)
         guard !videos.isEmpty || muxed != nil else { return nil }
 
@@ -377,15 +426,17 @@ extension BiliService {
         )
     }
 
-    /// 番剧/影视播放地址（PGC v2，data.video_info 中是 DASH）
+    /// 番剧/影视播放地址（PGC v2，result.video_info 中是 DASH）。
+    /// 返回 Result：会员集（is_preview=1 / error_code=-10403）或无可播地址时返回明确失败原因，
+    /// 不再把试看 PCDN durl 当有效合流地址交给播放器（否则 AVPlayer 报「错误的URL」后被误显示为加载超时）。
     func pgcPlayStream(
         episodeID: Int,
         seasonID: Int,
         cid: Int?,
         bvid: String,
         preferredQuality: Int = 80
-    ) async -> PlayStream? {
-        guard episodeID > 0 else { return nil }
+    ) async -> Result<PlayStream, PGCFailure> {
+        guard episodeID > 0 else { return .failure(.unavailable("剧集信息无效")) }
         var query: [String: String] = [
             "ep_id": "\(episodeID)",
             "season_id": "\(seasonID)",
@@ -399,6 +450,8 @@ extension BiliService {
         if !bvid.isEmpty { query["bvid"] = bvid }
 
         let referer = "https://www.bilibili.com/bangumi/play/ep\(episodeID)"
+        var failure: PGCFailure = .unavailable("该集暂无可用的播放地址")
+
         // 线路 1：v2 接口（顶层 result.video_info）
         do {
             let data = try await APIClient.shared.getData(
@@ -408,11 +461,29 @@ extension BiliService {
                 referer: referer
             )
             let envelope = try JSONDecoder().decode(PGCPlayV2Envelope.self, from: data)
-            if envelope.code == 0, let videoInfo = envelope.result?.videoInfo, let stream = makeStream(from: videoInfo, preferMirrors: true) {
-                NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) code=0 qualities=\(stream.qualities.count) tracks=\(stream.videoTracks.count) muxed=\(stream.muxedURL != nil)")
-                return stream
+            if envelope.code == 0, let videoInfo = envelope.result?.videoInfo {
+                let preview = videoInfo.isPreview == 1
+                let errCode = videoInfo.errorCode ?? 0
+                let dashVideos = videoInfo.dash?.video?.count ?? 0
+                let dashAudios = videoInfo.dash?.audio?.count ?? 0
+                let durlCount = videoInfo.durl?.count ?? 0
+                let fieldSummary = "isPreview=\(videoInfo.isPreview ?? -1) errorCode=\(errCode) hasPaid=\(String(describing: videoInfo.hasPaid)) quality=\(videoInfo.quality ?? -1) accept=\(videoInfo.acceptQuality ?? []) dashV=\(dashVideos) dashA=\(dashAudios) durl=\(durlCount) message=\(videoInfo.message ?? "")"
+                if let stream = makeStream(from: videoInfo, preferMirrors: true) {
+                    NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) code=0 qualities=\(stream.qualities.count) tracks=\(stream.videoTracks.count) audio=\(stream.audioTracks.count) muxed=\(stream.muxedURL != nil) \(fieldSummary)")
+                    return .success(stream)
+                }
+                NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) code=0 tracks=0 muxed=nil \(fieldSummary)")
+                if preview || errCode == -10403 {
+                    // 试看片段对非大会员无完整可播轨道（且常为不可用 PCDN），直接给出明确原因，v1 同样只返回试看
+                    NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) result=needVip")
+                    return .failure(.needVip)
+                }
+                if errCode != 0 {
+                    failure = .unavailable("该集暂不可播放（错误码 \(errCode)）")
+                }
+            } else {
+                NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) code=\(envelope.code ?? -1) message=\(envelope.message ?? "") videoInfo=\(envelope.result?.videoInfo != nil)")
             }
-            NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) code=\(envelope.code ?? -1) message=\(envelope.message ?? "") videoInfo=\(envelope.result?.videoInfo != nil)")
         } catch {
             NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) error=\(error.localizedDescription)")
         }
@@ -426,15 +497,26 @@ extension BiliService {
                 referer: referer
             )
             let envelope = try JSONDecoder().decode(PGCPlayV1Envelope.self, from: data)
-            if envelope.code == 0, let playData = envelope.result, let stream = makeStream(from: playData, preferMirrors: true) {
-                NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=0 qualities=\(stream.qualities.count) tracks=\(stream.videoTracks.count) muxed=\(stream.muxedURL != nil)")
-                return stream
+            if envelope.code == 0, let playData = envelope.result {
+                let fieldSummary = "isPreview=\(playData.isPreview ?? -1) errorCode=\(playData.errorCode ?? 0) dashV=\(playData.dash?.video?.count ?? 0) dashA=\(playData.dash?.audio?.count ?? 0) durl=\(playData.durl?.count ?? 0)"
+                if let stream = makeStream(from: playData, preferMirrors: true) {
+                    NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=0 qualities=\(stream.qualities.count) tracks=\(stream.videoTracks.count) audio=\(stream.audioTracks.count) muxed=\(stream.muxedURL != nil) \(fieldSummary)")
+                    return .success(stream)
+                }
+                NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=0 tracks=0 muxed=nil \(fieldSummary)")
+                if playData.isPreview == 1 || (playData.errorCode ?? 0) == -10403 {
+                    failure = .needVip
+                } else if let code = playData.errorCode, code != 0 {
+                    failure = .unavailable("该集暂不可播放（错误码 \(code)）")
+                }
+            } else {
+                NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=\(envelope.code ?? -1) message=\(envelope.message ?? "")")
             }
-            NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=\(envelope.code ?? -1) message=\(envelope.message ?? "")")
         } catch {
             NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) error=\(error.localizedDescription)")
         }
-        return nil
+        NSLog("%@", "[PGCPlay] ep=\(episodeID) result=failure reason=\(failure.message)")
+        return .failure(failure)
     }
 
     private static func qualityLabel(_ qn: Int) -> String {
