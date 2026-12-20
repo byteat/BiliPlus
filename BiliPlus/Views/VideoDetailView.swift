@@ -471,9 +471,8 @@ struct VideoDetailView: View {
                 }
                 .font(.system(size: 19, weight: .medium))
                 Text(title)
-                    .font(.caption2)
+                    .font(.caption)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.75)
             }
             .foregroundStyle(active ? SettingsStore.shared.accent.color : .primary)
             .frame(maxWidth: .infinity)
@@ -481,7 +480,10 @@ struct VideoDetailView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())
-        .appGlass(.capsule)
+        .background(
+            Color(uiColor: .tertiarySystemFill),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
     }
 
     private var descriptionCard: some View {

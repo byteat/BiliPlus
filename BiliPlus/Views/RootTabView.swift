@@ -417,7 +417,8 @@ struct UserProfileView: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.plain)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     .disabled(isLoadingMore)
                 }
             }
@@ -454,7 +455,8 @@ struct UserProfileView: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.plain)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     .disabled(isLoadingDynamics)
                 }
             }
@@ -577,9 +579,11 @@ struct UserProfileView: View {
                                 .foregroundStyle(followed ? .secondary : .primary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
+                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                .frame(minHeight: 44)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(PressableButtonStyle())
-                        .appGlass(.capsule)
                         .disabled(followBusy)
                     }
                 }

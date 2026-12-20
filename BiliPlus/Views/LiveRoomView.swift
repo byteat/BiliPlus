@@ -131,7 +131,7 @@ struct LiveRoomView: View {
                     Button("重试") {
                         Task { await loadStream() }
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.bordered)
                 }
                 .padding(12)
                 .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -285,10 +285,13 @@ struct LiveRoomView: View {
                         Button {
                             draft += emoji
                         } label: {
-                            Text(emoji).font(.title3)
+                            Text(emoji)
+                                .font(.title3)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .appGlass(.capsule)
                     }
                 }
             }
@@ -304,11 +307,13 @@ struct LiveRoomView: View {
                 } label: {
                     Text(following ? "已关注" : "关注")
                         .font(.caption.weight(.semibold))
+                        .foregroundStyle(SettingsStore.shared.accent.color)
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 7)
+                        .frame(minHeight: 44)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .appGlass(.capsule)
 
                 TextField("说点什么…", text: $draft)
                     .textFieldStyle(.plain)
@@ -316,7 +321,11 @@ struct LiveRoomView: View {
                     .padding(.vertical, 9)
 
                 Button("发送") { sendMessage() }
-                    .buttonStyle(.glass)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(SettingsStore.shared.accent.color)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                    .buttonStyle(.plain)
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(6)
@@ -405,13 +414,16 @@ struct LiveRoomView: View {
                 Stepper("\(scheduleMinutes) 分钟后退出", value: $scheduleMinutes,
                         in: 1...120, step: 5)
                     .padding(14)
-                    .appGlass(.rounded)
+                    .background(
+                        Color(uiColor: .secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    )
 
                 Button("确定") {
                     scheduleNote = "已设置 \(scheduleMinutes) 分钟后退出直播间"
                     showSchedule = false
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.borderedProminent)
 
                 if !scheduleNote.isEmpty {
                     Text(scheduleNote)

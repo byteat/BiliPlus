@@ -41,7 +41,7 @@ struct ProfileView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .appGlass(.capsule)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                 }
 
                 SectionHeader(title: L10n.t("媒体库", "Library", traditional: "媒體庫"))
@@ -70,7 +70,7 @@ struct ProfileView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 10)
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.bordered)
                 }
             }
             .padding(16)
@@ -119,7 +119,7 @@ struct ProfileView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button("登录 / 注册") { showLogin = true }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.borderedProminent)
             }
             .padding(.vertical, 22)
             .frame(maxWidth: .infinity)
@@ -265,7 +265,11 @@ struct HistoryView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .appGlass(.rounded)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .appSurfaceBorder(cornerRadius: 18)
     }
 
     private func delete(_ entry: HistoryEntry) {

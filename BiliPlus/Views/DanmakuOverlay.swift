@@ -187,6 +187,8 @@ struct DanmakuOverlay: View {
                 Button("关闭") { selected = nil }
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .padding(10)
         }
@@ -205,10 +207,11 @@ struct DanmakuOverlay: View {
                     .font(.caption2)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 6)
+            .frame(minHeight: 44)
+            .padding(.vertical, 4)
+            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .appGlass(.capsule)
     }
 }

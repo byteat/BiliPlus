@@ -20,7 +20,7 @@ struct DownloadsView: View {
                     Button("清除已完成") {
                         DownloadManager.shared.clearFinished()
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.bordered)
                 }
 
                 if DownloadManager.shared.tasks.isEmpty {
@@ -78,14 +78,14 @@ struct DownloadsView: View {
                                   systemImage: task.state == .paused ? "play.fill" : "pause.fill")
                                 .font(.caption2)
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(.bordered)
                         Button(role: .destructive) {
                             DownloadManager.shared.cancel(task.id)
                         } label: {
                             Label("取消", systemImage: "xmark")
                                 .font(.caption2)
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(.bordered)
                     }
                 } else if task.state == .failed {
                     HStack {
@@ -96,14 +96,14 @@ struct DownloadsView: View {
                             Label("重试", systemImage: "arrow.clockwise")
                                 .font(.caption2)
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(.bordered)
                         Button(role: .destructive) {
                             DownloadManager.shared.cancel(task.id)
                         } label: {
                             Label("移除", systemImage: "xmark")
                                 .font(.caption2)
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(.bordered)
                     }
                 } else {
                     HStack {
@@ -117,7 +117,7 @@ struct DownloadsView: View {
                         } label: {
                             Text("取消").font(.caption2)
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(.bordered)
                     }
                 }
             }

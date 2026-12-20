@@ -142,10 +142,11 @@ struct FollowView: View {
                                     .font(.caption.weight(.medium))
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
+                            .frame(minHeight: 44)
+                            .padding(.vertical, 4)
                         }
                         .buttonStyle(.plain)
-                        .appGlass(.capsule)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                         .disabled(isLoadingMore)
                     }
                 }
@@ -185,9 +186,11 @@ struct FollowView: View {
                             .foregroundStyle(following ? .secondary : .primary)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 6)
+                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(PressableButtonStyle())
-                    .appGlass(.capsule)
                 }
 
                 if !item.text.isEmpty {

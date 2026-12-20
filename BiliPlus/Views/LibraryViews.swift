@@ -13,7 +13,7 @@ struct SignInRequiredView: View {
                 message: message
             )
             Button("登录 / 注册") { showLogin = true }
-                .buttonStyle(.glass)
+                .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 30)
@@ -322,7 +322,8 @@ struct FavoriteVideosView: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.plain)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     .disabled(isLoadingMore)
                     .padding(.bottom, 24)
                 }

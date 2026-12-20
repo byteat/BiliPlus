@@ -69,7 +69,8 @@ struct FollowPGCView: View {
                             .padding(.horizontal, 20)
                             .padding(.vertical, 10)
                         }
-                        .buttonStyle(.glass)
+                        .buttonStyle(.plain)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                         .disabled(isLoadingMore)
                     }
                 }

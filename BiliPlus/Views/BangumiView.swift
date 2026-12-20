@@ -81,7 +81,7 @@ struct MovieFeedView: View {
                         .padding(.vertical, 12)
                     }
                     .buttonStyle(.plain)
-                    .appGlass(.capsule)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     .disabled(isLoadingMore)
                 }
             }
@@ -184,7 +184,7 @@ struct BangumiDetailView: View {
                     Button("重新加载") {
                         Task { await load() }
                     }
-                    .buttonStyle(.glass)
+                    .buttonStyle(.bordered)
                 }
             }
             .padding(.horizontal, 14)
@@ -250,9 +250,11 @@ struct BangumiDetailView: View {
                         .foregroundStyle(followed ? .secondary : .primary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
+                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableButtonStyle())
-                .appGlass(.capsule)
                 .disabled(followBusy)
             }
             if !season.evaluate.isEmpty {
@@ -295,7 +297,11 @@ struct BangumiDetailView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(PressableButtonStyle())
-                    .appGlass(.rounded)
+                    .background(
+                        Color(uiColor: selected ? .tertiarySystemFill : .secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                    .appSurfaceBorder(cornerRadius: 12)
                 }
             }
         }

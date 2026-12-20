@@ -81,7 +81,7 @@ struct LoginView: View {
                             Button("刷新二维码") {
                                 reloadToken += 1
                             }
-                            .buttonStyle(.glass)
+                            .buttonStyle(.borderedProminent)
                         }
                     }
                 }
@@ -194,7 +194,7 @@ struct LoginView: View {
                 Button("使用扫码登录") {
                     withAnimation(reduceMotion ? nil : MotionToken.ui) { tab = .qr }
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.borderedProminent)
             }
             .padding(22)
             .frame(maxWidth: .infinity)

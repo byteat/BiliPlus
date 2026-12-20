@@ -85,7 +85,7 @@ struct CommentsView: View {
                         .padding(.vertical, 12)
                     }
                     .buttonStyle(.plain)
-                    .appGlass(.capsule)
+                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                     .disabled(isLoadingMore)
                 }
             }
@@ -389,13 +389,19 @@ struct CommentsView: View {
                 Button {
                     sendComment()
                 } label: {
-                    if sending {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text("发送")
+                    Group {
+                        if sending {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("发送")
+                                .font(.subheadline.weight(.semibold))
+                        }
                     }
+                    .foregroundStyle(SettingsStore.shared.accent.color)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.glass)
+                .buttonStyle(.plain)
                 .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(6)
