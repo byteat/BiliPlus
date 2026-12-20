@@ -31,6 +31,7 @@ struct HomeView: View {
     @State private var loadedFeeds: Set<HomeFeed> = []
     @State private var recommendPage = 1
     @Namespace private var tabNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var visibleFeeds: [HomeFeed] {
         let order = SettingsStore.shared.homeFeedOrder
@@ -82,6 +83,9 @@ struct HomeView: View {
         .refreshable {
             await load(advance: true)
         }
+        .sensoryFeedback(.selection, trigger: feed) { _, _ in
+            SettingsStore.shared.vibrationFeedback
+        }
     }
 
     // MARK: - 顶栏（PiliPlus 布局：搜索框 + 头像 + 下划线标签）
@@ -93,7 +97,7 @@ struct HomeView: View {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(.primary)
-                    .frame(width: 42, height: 42)
+                    .frame(width: 44, height: 44)
                     .appGlass(.circle)
             }
             .buttonStyle(PressableButtonStyle())
@@ -107,10 +111,7 @@ struct HomeView: View {
         HStack(spacing: 0) {
             ForEach(visibleFeeds) { item in
                 Button {
-                    if SettingsStore.shared.vibrationFeedback {
-                        UISelectionFeedbackGenerator().selectionChanged()
-                    }
-                    withAnimation(.spring(response: 0.34, dampingFraction: 0.82)) {
+                    withAnimation(reduceMotion ? nil : MotionToken.selection) {
                         feed = item
                     }
                 } label: {
@@ -123,9 +124,13 @@ struct HomeView: View {
                         .background(
                             Group {
                                 if feed == item {
-                                    Capsule()
-                                        .fill(SettingsStore.shared.accent.color)
-                                        .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
+                                    if reduceMotion {
+                                        Capsule().fill(SettingsStore.shared.accent.color)
+                                    } else {
+                                        Capsule()
+                                            .fill(SettingsStore.shared.accent.color)
+                                            .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
+                                    }
                                 } else {
                                     Capsule().fill(Color.clear)
                                 }
@@ -143,7 +148,7 @@ struct HomeView: View {
                 .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
         )
         .overlay(
-            Capsule().stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
+            Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5)
         )
     }
 
@@ -256,10 +261,7 @@ struct HomeView: View {
             Color(uiColor: .secondarySystemGroupedBackground),
             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-        )
+        .appSurfaceBorder(cornerRadius: 14)
     }
 
     // MARK: - 数据

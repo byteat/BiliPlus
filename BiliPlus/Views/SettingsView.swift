@@ -227,10 +227,7 @@ struct SettingsView: View {
                 Color(uiColor: .secondarySystemGroupedBackground),
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-            )
+            .appSurfaceBorder(cornerRadius: 16)
         }
         .buttonStyle(PressableButtonStyle())
     }

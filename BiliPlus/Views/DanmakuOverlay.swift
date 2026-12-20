@@ -24,6 +24,7 @@ struct DanmakuOverlay: View {
     @State private var blockedSenders: Set<String> = []
     @State private var hidden: Set<Int64> = []
     @State private var reported: Set<Int64> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var lines: [DanmakuLine] {
         if items.isEmpty {
@@ -72,15 +73,28 @@ struct DanmakuOverlay: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             if isVisible {
-                TimelineView(.animation) { timeline in
-                    GeometryReader { geo in
-                        ForEach(lines) { line in
-                            if !hidden.contains(line.id), !blockedSenders.contains(line.sender), line.lane < maxLanes {
-                                danmakuText(
-                                    line,
-                                    in: geo.size,
-                                    at: timeline.date.timeIntervalSinceReferenceDate
-                                )
+                if reduceMotion {
+                    // Reduce Motion：停止横向滚动，改为静态弹幕列表（最多显示当前轨道数）
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(Array(lines.filter { !hidden.contains($0.id) && !blockedSenders.contains($0.sender) }.prefix(maxLanes))) { line in
+                            staticDanmakuText(line)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 46)
+                } else {
+                    TimelineView(.animation) { timeline in
+                        GeometryReader { geo in
+                            ForEach(lines) { line in
+                                if !hidden.contains(line.id), !blockedSenders.contains(line.sender), line.lane < maxLanes {
+                                    danmakuText(
+                                        line,
+                                        in: geo.size,
+                                        at: timeline.date.timeIntervalSinceReferenceDate
+                                    )
+                                }
                             }
                         }
                     }
@@ -91,7 +105,24 @@ struct DanmakuOverlay: View {
                 actionPanel(for: selected)
             }
         }
-        .animation(.snappy, value: selected?.id)
+        .animation(reduceMotion ? nil : MotionToken.ui, value: selected?.id)
+    }
+
+    @ViewBuilder
+    private func staticDanmakuText(_ line: DanmakuLine) -> some View {
+        let fontSize = SettingsStore.shared.danmakuFontSize
+        let color = colorFromHex(SettingsStore.shared.danmakuColorHex)
+            .opacity(SettingsStore.shared.danmakuOpacity)
+        Text(line.text)
+            .font(.system(size: fontSize, weight: SettingsStore.shared.danmakuBold ? .bold : .semibold))
+            .foregroundStyle(color)
+            .shadow(color: .black.opacity(0.85), radius: 2, y: 1)
+            .lineLimit(1)
+            .onTapGesture {
+                if SettingsStore.shared.danmakuTapEnabled {
+                    selected = line
+                }
+            }
     }
 
     @ViewBuilder
@@ -161,7 +192,7 @@ struct DanmakuOverlay: View {
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 10)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 
     private func panelButton(_ title: String, systemImage: String,

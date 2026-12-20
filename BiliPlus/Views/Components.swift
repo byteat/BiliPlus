@@ -7,31 +7,78 @@ enum GlassShape {
     case circle
 }
 
-extension View {
-    /// 全 App 统一的液态玻璃入口，跟随设置里的玻璃样式与主题色实时变化
-    @ViewBuilder
-    func appGlass(_ shape: GlassShape = .capsule) -> some View {
+private struct AppGlassModifier: ViewModifier {
+    let shape: GlassShape
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
+    private var materialShape: AnyShape {
         switch shape {
         case .capsule:
-            self.glassEffect(SettingsStore.shared.currentGlass(), in: Capsule())
+            return AnyShape(Capsule())
         case .rounded:
-            self.glassEffect(
-                SettingsStore.shared.currentGlass(),
-                in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-            )
+            return AnyShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         case .circle:
-            self.glassEffect(SettingsStore.shared.currentGlass(), in: Circle())
+            return AnyShape(Circle())
+        }
+    }
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if reduceTransparency {
+            if SettingsStore.shared.usesGlassMaterial {
+                // Reduce Transparency：回退为系统不透明分组底色，不再使用 glassEffect
+                content
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: materialShape)
+                    .overlay(
+                        materialShape.stroke(
+                            Color(uiColor: .separator),
+                            lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.75
+                        )
+                    )
+            } else {
+                content
+            }
+        } else {
+            content
+                .glassEffect(SettingsStore.shared.currentGlass(), in: materialShape)
+                .overlay {
+                    if colorSchemeContrast == .increased {
+                        materialShape.stroke(Color(uiColor: .separator), lineWidth: 1)
+                    }
+                }
         }
     }
 }
 
-/// 按下去立刻有反馈的按钮样式：轻微缩放 + 弹簧回弹（遵循 Apple 流体交互原则）
+extension View {
+    /// 全 App 统一的液态玻璃入口，跟随设置里的玻璃样式与主题色实时变化；
+    /// Reduce Transparency 时回退为系统不透明底色。
+    func appGlass(_ shape: GlassShape = .capsule) -> some View {
+        modifier(AppGlassModifier(shape: shape))
+    }
+}
+
+/// 按下去立刻有反馈的按钮样式：默认阻尼 1.0 的短弹簧，只做 scale(0.97) 与轻微透明度变化；
+/// Reduce Motion 开启时取消缩放，只保留透明度反馈。
 struct PressableButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.92 : 1)
-            .animation(.spring(response: 0.26, dampingFraction: 0.8), value: configuration.isPressed)
+        PressableButtonBody(isPressed: configuration.isPressed) {
+            configuration.label
+        }
+    }
+}
+
+private struct PressableButtonBody<Content: View>: View {
+    let isPressed: Bool
+    @ViewBuilder let content: () -> Content
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        content()
+            .scaleEffect(reduceMotion ? 1 : (isPressed ? 0.97 : 1))
+            .opacity(isPressed ? 0.9 : 1)
+            .animation(reduceMotion ? MotionToken.fade : MotionToken.press, value: isPressed)
     }
 }
 
@@ -45,6 +92,8 @@ struct GlassCard<Content: View>: View {
         self.content = content()
     }
 
+    @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+
     var body: some View {
         content
             .background(
@@ -53,9 +102,12 @@ struct GlassCard<Content: View>: View {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(Color.primary.opacity(0.06), lineWidth: 0.5)
+                    .stroke(
+                        Color(uiColor: .separator),
+                        lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.5
+                    )
             )
-            .shadow(color: .black.opacity(0.04), radius: 10, x: 0, y: 2)
+            .shadow(color: .black.opacity(colorSchemeContrast == .increased ? 0 : 0.04), radius: 10, x: 0, y: 2)
     }
 }
 
@@ -81,16 +133,14 @@ struct SegmentedPills<T: Hashable & Identifiable>: View {
     @Binding var selection: T
 
     @Namespace private var namespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
                 ForEach(items) { item in
                     Button {
-                        if SettingsStore.shared.vibrationFeedback {
-                            UISelectionFeedbackGenerator().selectionChanged()
-                        }
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                        withAnimation(reduceMotion ? nil : MotionToken.selection) {
                             selection = item
                         }
                     } label: {
@@ -101,19 +151,29 @@ struct SegmentedPills<T: Hashable & Identifiable>: View {
                             .padding(.vertical, 8)
                             .background {
                                 if selection == item {
-                                    Capsule()
-                                        .fill(SettingsStore.shared.accent.color.opacity(0.13))
-                                        .matchedGeometryEffect(id: "segment", in: namespace)
+                                    if reduceMotion {
+                                        Capsule()
+                                            .fill(SettingsStore.shared.accent.color.opacity(0.13))
+                                    } else {
+                                        Capsule()
+                                            .fill(SettingsStore.shared.accent.color.opacity(0.13))
+                                            .matchedGeometryEffect(id: "segment", in: namespace)
+                                    }
                                 }
                             }
+                            .frame(minHeight: 44)
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == item ? .isSelected : [])
                 }
             }
             .padding(.horizontal, 4)
         }
         .scrollClipDisabled()
+        .sensoryFeedback(.selection, trigger: selection) { _, _ in
+            SettingsStore.shared.vibrationFeedback
+        }
     }
 }
 

@@ -87,6 +87,7 @@ struct FavoritesView: View {
     @State private var isLoading = true
     @State private var editing = false
     @State private var selected: Set<Int> = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showCreate = false
     @State private var newFolderTitle = ""
     @State private var notice = ""
@@ -169,7 +170,7 @@ struct FavoritesView: View {
                     }
                     if !folders.isEmpty {
                         Button(editing ? "完成" : "编辑") {
-                            withAnimation { editing.toggle() }
+                            withAnimation(reduceMotion ? nil : MotionToken.ui) { editing.toggle() }
                             selected.removeAll()
                         }
                     }

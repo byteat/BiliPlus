@@ -105,10 +105,7 @@ struct SettingsGroup<Content: View>: View {
             Color(uiColor: .secondarySystemGroupedBackground),
             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-        )
+        .appSurfaceBorder(cornerRadius: 14)
     }
 }
 

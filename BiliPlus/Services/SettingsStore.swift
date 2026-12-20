@@ -556,6 +556,11 @@ final class SettingsStore {
         defaults.set(enableAI, forKey: "enableAI")
     }
 
+    /// 当前是否启用了液态玻璃材质（用于 Reduce Transparency 回退判断）
+    var usesGlassMaterial: Bool {
+        glassNavBar && glassStyle != .identity
+    }
+
     func currentGlass() -> Glass {
         glassNavBar ? glassStyle.glass(accent: accent.color) : .identity
     }

@@ -28,6 +28,7 @@ struct VideoDetailView: View {
     @State private var showFavoritePicker = false
     @State private var showShareSheet = false
     @State private var loadingFolders = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var displayed: Video { fetched ?? video }
 
@@ -42,10 +43,10 @@ struct VideoDetailView: View {
                 SegmentedPills(items: DetailTab.allCases, label: { $0.rawValue }, selection: detailTabBinding)
                 if tab == .detail {
                     detailSection
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
                 } else {
                     CommentsView(aid: displayed.aid)
-                        .transition(.opacity.combined(with: .move(edge: .bottom)))
+                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
                 }
             }
             .padding(.horizontal, 14)
@@ -62,7 +63,7 @@ struct VideoDetailView: View {
                     .padding(.vertical, 8)
                     .appGlass(.capsule)
                     .padding(.bottom, 26)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
         .sheet(isPresented: $showCommentSheet) {
@@ -175,6 +176,15 @@ struct VideoDetailView: View {
                 )
             }
         }
+        .sensoryFeedback(.success, trigger: liked) { _, newValue in
+            newValue && SettingsStore.shared.vibrationFeedback
+        }
+        .sensoryFeedback(.success, trigger: coined) { _, newValue in
+            newValue && SettingsStore.shared.vibrationFeedback
+        }
+        .sensoryFeedback(.success, trigger: favorited) { _, newValue in
+            newValue && SettingsStore.shared.vibrationFeedback
+        }
     }
 
     private var detailTabBinding: Binding<DetailTab> {
@@ -239,10 +249,7 @@ struct VideoDetailView: View {
                 Color(uiColor: .secondarySystemGroupedBackground),
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous)
             )
-            .overlay(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-            )
+            .appSurfaceBorder(cornerRadius: 14)
 
             actionButtons
             descriptionCard
@@ -454,9 +461,15 @@ struct VideoDetailView: View {
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 19, weight: .medium))
-                    .symbolEffect(.bounce, value: active)
+                Group {
+                    if reduceMotion {
+                        Image(systemName: systemImage)
+                    } else {
+                        Image(systemName: systemImage)
+                            .symbolEffect(.bounce, value: active)
+                    }
+                }
+                .font(.system(size: 19, weight: .medium))
                 Text(title)
                     .font(.caption2)
                     .lineLimit(1)
@@ -481,7 +494,7 @@ struct VideoDetailView: View {
 
                 if displayed.description.count > 60 {
                     Button {
-                        withAnimation { descriptionExpanded.toggle() }
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) { descriptionExpanded.toggle() }
                     } label: {
                         Text(descriptionExpanded ? "收起" : "展开更多")
                             .font(.caption2.weight(.medium))
@@ -530,10 +543,7 @@ struct VideoDetailView: View {
                     Color(uiColor: .secondarySystemGroupedBackground),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-                )
+                .appSurfaceBorder(cornerRadius: 12)
             }
         }
     }

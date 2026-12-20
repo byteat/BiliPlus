@@ -27,6 +27,7 @@ struct LiveRoomView: View {
     @State private var showSchedule = false
     @State private var scheduleMinutes = 10
     @State private var scheduleNote = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var roomNumber: Int { room.id }
 
@@ -165,8 +166,10 @@ struct LiveRoomView: View {
                                 .background(.ultraThinMaterial, in: Capsule())
                                 .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 0.5))
                                 .foregroundStyle(.white)
+                                .hitArea44()
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(player.isMuted ? "取消静音" : "静音")
 
                         Button {
                             PlayerStore.shared.showDanmaku.toggle()
@@ -179,8 +182,10 @@ struct LiveRoomView: View {
                                 .background(.ultraThinMaterial, in: Capsule())
                                 .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 0.5))
                                 .foregroundStyle(.white)
+                                .hitArea44()
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(PlayerStore.shared.showDanmaku ? "关闭弹幕" : "开启弹幕")
                     }
                 }
                 .padding(10)
@@ -235,7 +240,7 @@ struct LiveRoomView: View {
             .frame(maxHeight: .infinity)
             .onChange(of: messages.count) { _, _ in
                 if let id = messages.last?.id {
-                    withAnimation { proxy.scrollTo(id, anchor: .bottom) }
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { proxy.scrollTo(id, anchor: .bottom) }
                 }
             }
         }
@@ -267,10 +272,7 @@ struct LiveRoomView: View {
             Color(uiColor: .secondarySystemGroupedBackground),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-        )
+        .appSurfaceBorder(cornerRadius: 12)
     }
 
     // MARK: 独立输入栏（位于聊天区下方）

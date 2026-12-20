@@ -19,6 +19,7 @@ struct LoginView: View {
     @State private var errorMessage = ""
     @State private var isExpired = false
     @State private var reloadToken = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         NavigationStack {
@@ -191,7 +192,7 @@ struct LoginView: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 Button("使用扫码登录") {
-                    withAnimation(.snappy) { tab = .qr }
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { tab = .qr }
                 }
                 .buttonStyle(.glass)
             }

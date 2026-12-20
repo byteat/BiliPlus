@@ -44,6 +44,8 @@ struct HomeSettingsView: View {
 }
 
 struct VideoCardSettingsView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         SettingsPageScaffold(title: L10n.t("视频卡片", "Video Cards")) {
             SectionHeader(title: L10n.t("布局", "Layout"))
@@ -54,7 +56,7 @@ struct VideoCardSettingsView: View {
                         subtitle: subtitle(for: style),
                         selected: SettingsStore.shared.cardStyle == style
                     ) {
-                        withAnimation(.snappy) {
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) {
                             SettingsStore.shared.cardStyle = style
                         }
                     }
@@ -81,6 +83,8 @@ struct VideoCardSettingsView: View {
 // MARK: - 主题与外观
 
 struct ThemeSettingsView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     var body: some View {
         SettingsPageScaffold(title: L10n.t("主题与外观", "Theme & Appearance")) {
             preview
@@ -89,7 +93,7 @@ struct ThemeSettingsView: View {
             SettingsGroup {
                 ForEach(AppearanceMode.allCases) { mode in
                     PlainChoiceRow(title: mode.label, selected: SettingsStore.shared.appearance == mode) {
-                        withAnimation(.snappy) { SettingsStore.shared.appearance = mode }
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) { SettingsStore.shared.appearance = mode }
                     }
                     if mode != AppearanceMode.allCases.last { RowDivider() }
                 }
@@ -110,7 +114,7 @@ struct ThemeSettingsView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 12)], spacing: 12) {
                     ForEach(AccentTheme.allCases) { theme in
                         Button {
-                            withAnimation(.snappy) { SettingsStore.shared.accent = theme }
+                            withAnimation(reduceMotion ? nil : MotionToken.ui) { SettingsStore.shared.accent = theme }
                         } label: {
                             VStack(spacing: 6) {
                                 ZStack {
@@ -421,7 +425,7 @@ struct DanmakuSettingsView: View {
                             VStack(spacing: 5) {
                                 ZStack {
                                     Circle().fill(colorFromHex(item.1)).frame(width: 28, height: 28)
-                                        .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 1))
+                                        .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 1))
                                     if SettingsStore.shared.danmakuColorHex == item.1 {
                                         Image(systemName: "checkmark")
                                             .font(.system(size: 11, weight: .bold))

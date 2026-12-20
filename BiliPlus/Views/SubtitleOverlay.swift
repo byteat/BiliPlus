@@ -6,6 +6,7 @@ struct SubtitleOverlay: View {
     let position: Double
 
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var current: SubtitleLine? {
         lines.first { position >= $0.from && position <= $0.to }
@@ -24,8 +25,8 @@ struct SubtitleOverlay: View {
                     .padding(.vertical, 5)
                     .background(.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .shadow(color: .black.opacity(0.7), radius: 3, y: 1)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    .animation(.easeInOut(duration: 0.18), value: current.id)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+                    .animation(reduceMotion ? MotionToken.fade : .easeInOut(duration: 0.18), value: current.id)
             }
         }
         .allowsHitTesting(false)

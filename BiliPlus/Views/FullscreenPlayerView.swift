@@ -17,6 +17,7 @@ struct FullscreenPlayerView: View {
         return layer
     }()
     @State private var showControls = true
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
@@ -42,7 +43,7 @@ struct FullscreenPlayerView: View {
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture {
-                    withAnimation(.easeInOut(duration: 0.2)) { showControls.toggle() }
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { showControls.toggle() }
                 }
                 .onTapGesture(count: 2) {
                     seek(by: 10)
@@ -74,6 +75,7 @@ struct FullscreenPlayerView: View {
                         .foregroundStyle(.white)
                         .frame(width: 40, height: 40)
                         .appGlass(.circle)
+                        .hitArea44()
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("退出全屏")
@@ -93,6 +95,7 @@ struct FullscreenPlayerView: View {
                         .foregroundStyle(.white)
                         .frame(width: 38, height: 38)
                         .appGlass(.circle)
+                        .hitArea44()
                 }
                 .buttonStyle(.plain)
             }
@@ -109,6 +112,7 @@ struct FullscreenPlayerView: View {
                         .font(.system(size: 18, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 34, height: 34)
+                        .hitArea44()
                 }
                 .buttonStyle(.plain)
 

@@ -14,6 +14,7 @@ struct DanmakuComposerView: View {
     @State private var colorHex = "#FFFFFF"
     @State private var sending = false
     @State private var errorText = ""
+    @State private var sentFeedbackCount = 0
 
     private let colors = ["#FFFFFF", "#FE0302", "#FFD302", "#00CD00", "#4266BE", "#CC0273"]
 
@@ -74,7 +75,7 @@ struct DanmakuComposerView: View {
                         } label: {
                             ZStack {
                                 Circle().fill(colorFromHex(hex)).frame(width: 28, height: 28)
-                                    .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 1))
+                                    .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 1))
                                 if colorHex == hex {
                                     Image(systemName: "checkmark")
                                         .font(.system(size: 11, weight: .bold))
@@ -128,6 +129,9 @@ struct DanmakuComposerView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .sensoryFeedback(.success, trigger: sentFeedbackCount) { _, _ in
+            SettingsStore.shared.vibrationFeedback
+        }
     }
 
     private func send() {
@@ -157,6 +161,7 @@ struct DanmakuComposerView: View {
                     color: colorValue,
                     content: text
                 )
+                sentFeedbackCount += 1
                 onSent(item)
                 dismiss()
             } else {

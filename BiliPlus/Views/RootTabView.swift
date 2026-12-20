@@ -42,6 +42,7 @@ struct RootTabView: View {
 
     @State private var selection: AppTab = RootTabView.initialTab
     @State private var path = NavigationPath()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -148,6 +149,9 @@ struct RootTabView: View {
         .preferredColorScheme(SettingsStore.shared.appearance.colorScheme)
         .dynamicTypeSize(SettingsStore.shared.dynamicTypeSize)
         .tint(SettingsStore.shared.accent.color)
+        .sensoryFeedback(.selection, trigger: selection) { _, _ in
+            SettingsStore.shared.vibrationFeedback
+        }
     }
 
     /// 自定义窄底栏（宽度约 72% 屏宽，居中悬浮玻璃胶囊）
@@ -157,10 +161,7 @@ struct RootTabView: View {
             HStack(spacing: 0) {
                 ForEach(visibleTabs) { tab in
                     Button {
-                        if SettingsStore.shared.vibrationFeedback {
-                            UISelectionFeedbackGenerator().selectionChanged()
-                        }
-                        withAnimation(.spring(response: 0.32, dampingFraction: 0.84)) {
+                        withAnimation(reduceMotion ? nil : MotionToken.selection) {
                             selection = tab
                         }
                     } label: {
@@ -228,6 +229,7 @@ struct RootTabView: View {
 private struct MiniPlayerBar: View {
     let video: Video
     let expand: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 12) {
@@ -249,10 +251,10 @@ private struct MiniPlayerBar: View {
             } label: {
                 Image(systemName: PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill")
                     .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 36, height: 36)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.plain)
             .accessibilityLabel(PlayerStore.shared.isPlaying ? "暂停" : "播放")
 
             Button {
@@ -260,10 +262,10 @@ private struct MiniPlayerBar: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 32, height: 36)
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.glass)
+            .buttonStyle(.plain)
             .accessibilityLabel("关闭迷你播放器")
         }
         .padding(.horizontal, 12)
@@ -271,7 +273,7 @@ private struct MiniPlayerBar: View {
         .appGlass(.rounded)
         .contentShape(Rectangle())
         .onTapGesture(perform: expand)
-        .transition(.move(edge: .bottom).combined(with: .opacity))
+        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 }
 

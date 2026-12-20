@@ -41,6 +41,8 @@ struct CommentsView: View {
     @State private var reportReason = 6
     @State private var reportDetail = ""
     @State private var showReport = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var sentFeedbackCount = 0
 
     private var allComments: [Comment] { localComments + comments }
 
@@ -95,6 +97,9 @@ struct CommentsView: View {
         }
         .sheet(isPresented: $showReport) {
             reportSheet
+        }
+        .sensoryFeedback(.success, trigger: sentFeedbackCount) { _, _ in
+            SettingsStore.shared.vibrationFeedback
         }
     }
 
@@ -210,7 +215,7 @@ struct CommentsView: View {
 
                 if isLong {
                     Button {
-                        withAnimation { toggleText(comment.id) }
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) { toggleText(comment.id) }
                     } label: {
                         Text(isExpanded ? "收起" : "展开全文（超过 8 行）")
                             .font(.caption2.weight(.medium))
@@ -421,6 +426,7 @@ struct CommentsView: View {
             if result.ok {
                 draft = ""
                 replyTo = nil
+                sentFeedbackCount += 1
                 await load(reset: true)
             } else {
                 sendError = result.message

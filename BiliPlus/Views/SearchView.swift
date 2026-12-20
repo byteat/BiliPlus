@@ -56,6 +56,7 @@ struct SearchView: View {
     @State private var liveResults: [LiveRoomItem] = []
     @State private var articles: [SearchArticle] = []
     @State private var safariURL: SafariURL?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var history: [String] {
         SettingsStore.shared.searchHistory
@@ -198,9 +199,9 @@ struct SearchView: View {
             Image(systemName: "line.3.horizontal.decrease.circle")
                 .font(.system(size: 18, weight: .semibold))
                 .frame(width: 36, height: 36)
-                .contentShape(Circle())
+                .appGlass(.circle)
+                .hitArea44()
         }
-        .appGlass(.circle)
         .accessibilityLabel("筛选")
     }
 
@@ -213,7 +214,7 @@ struct SearchView: View {
                 Spacer(minLength: 0)
                 // 官网 1072：只有点「编辑」后才允许删除历史记录。
                 Button {
-                    withAnimation(.snappy) { editingHistory.toggle() }
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { editingHistory.toggle() }
                 } label: {
                     Text(editingHistory ? "完成" : "编辑")
                         .font(.caption)
@@ -265,7 +266,7 @@ struct SearchView: View {
                             Color(uiColor: .secondarySystemGroupedBackground),
                             in: Capsule()
                         )
-                        .overlay(Capsule().stroke(Color.primary.opacity(0.05), lineWidth: 0.5))
+                        .overlay(Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5))
                     }
                 }
             }
@@ -516,10 +517,7 @@ struct SearchView: View {
             Color(uiColor: .secondarySystemGroupedBackground),
             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-        )
+        .appSurfaceBorder(cornerRadius: 14)
     }
 
     @ViewBuilder

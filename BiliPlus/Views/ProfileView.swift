@@ -60,10 +60,7 @@ struct ProfileView: View {
                     Color(uiColor: .secondarySystemGroupedBackground),
                     in: RoundedRectangle(cornerRadius: 14, style: .continuous)
                 )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-                )
+                .appSurfaceBorder(cornerRadius: 14)
 
                 if AccountStore.shared.isSignedIn {
                     Button(role: .destructive) {
@@ -169,6 +166,7 @@ struct HistoryView: View {
     @State private var searchText = ""
     @State private var notice = ""
     @State private var showNotice = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView {
@@ -216,7 +214,7 @@ struct HistoryView: View {
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(editing ? "完成" : "编辑") {
-                    withAnimation { editing.toggle() }
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { editing.toggle() }
                 }
             }
         }

@@ -32,6 +32,7 @@ struct PlayerView: View {
     @State private var reportDetail = ""
     @State private var subtitleLines: [SubtitleLine] = []
     @State private var streamRetryCount = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var currentCID: Int {
         PlayerStore.shared.selectedPageID ?? video.cid
@@ -106,10 +107,10 @@ struct PlayerView: View {
                     .padding(.vertical, 8)
                     .background(.black.opacity(0.62), in: Capsule())
                     .allowsHitTesting(false)
-                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
             }
         }
-        .animation(.snappy(duration: 0.22), value: actionNotice)
+        .animation(reduceMotion ? MotionToken.fade : .snappy(duration: 0.22), value: actionNotice)
         .clipped()
         .sheet(isPresented: $showReport) {
             NavigationStack {
@@ -273,6 +274,7 @@ struct PlayerView: View {
                         .padding(.horizontal, 10)
                         .frame(height: 30)
                         .appGlass(.capsule)
+                        .hitArea44()
                 }
 
                 Spacer()
@@ -284,7 +286,9 @@ struct PlayerView: View {
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
                         .appGlass(.capsule)
+                        .hitArea44()
                 }
+                .accessibilityLabel("发送弹幕")
 
                 // 弹幕开关
                 Button { PlayerStore.shared.showDanmaku.toggle() } label: {
@@ -294,7 +298,9 @@ struct PlayerView: View {
                         .foregroundStyle(PlayerStore.shared.showDanmaku ? .white : .white.opacity(0.6))
                         .frame(width: 30, height: 30)
                         .appGlass(.capsule)
+                        .hitArea44()
                 }
+                .accessibilityLabel(PlayerStore.shared.showDanmaku ? "关闭弹幕" : "开启弹幕")
 
                 // 下载
                 Button {
@@ -306,7 +312,9 @@ struct PlayerView: View {
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
                         .appGlass(.capsule)
+                        .hitArea44()
                 }
+                .accessibilityLabel("下载")
 
                 // 更多（稍后再看/不感兴趣/举报）
                 Menu {
@@ -332,7 +340,9 @@ struct PlayerView: View {
                         .foregroundStyle(.white)
                         .frame(width: 30, height: 30)
                         .appGlass(.capsule)
+                        .hitArea44()
                 }
+                .accessibilityLabel("更多")
             }
             .padding(.horizontal, 10)
             .padding(.top, 6)

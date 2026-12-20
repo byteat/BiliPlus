@@ -72,10 +72,7 @@ struct MessagesView: View {
             Color(uiColor: .secondarySystemGroupedBackground),
             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-        )
+        .appSurfaceBorder(cornerRadius: 14)
     }
 
     private var feedList: some View {
@@ -141,10 +138,7 @@ struct MessagesView: View {
             Color(uiColor: .secondarySystemGroupedBackground),
             in: RoundedRectangle(cornerRadius: 14, style: .continuous)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-        )
+        .appSurfaceBorder(cornerRadius: 14)
     }
 
     private func sessionRow(_ session: IMSession) -> some View {
@@ -233,6 +227,7 @@ struct ChatView: View {
     @State private var safariURL: SafariURL?
     @State private var sending = false
     @State private var errorText = ""
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var selfUID: Int { AccountStore.shared.profile.mid }
 
@@ -263,7 +258,7 @@ struct ChatView: View {
                 }
                 .onChange(of: messages.count) { _, _ in
                     if let last = messages.last?.id {
-                        withAnimation(.snappy) { proxy.scrollTo(last, anchor: .bottom) }
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) { proxy.scrollTo(last, anchor: .bottom) }
                     }
                 }
             }
