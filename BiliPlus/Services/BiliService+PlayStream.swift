@@ -1,5 +1,8 @@
 import Foundation
 
+/// PGC 常规 upos 镜像顺序（实测 AVFoundation 远端 loadTracks / 渐进 mp4 在 08c 最快，cos、ali 次之；mirrorhw 会 302 到不可用 PCDN）
+private let pgcMirrorHosts = ["upos-sz-mirror08c.bilivideo.com", "upos-sz-mirrorcos.bilivideo.com", "upos-sz-mirrorali.bilivideo.com"]
+
 struct PlayQuality: Identifiable, Hashable {
     let qn: Int
     let label: String
@@ -160,7 +163,14 @@ private struct WbiPlayURLData: Decodable {
         let audio: [Audio]?
     }
 
-    struct Durl: Decodable { let url: String? }
+    struct Durl: Decodable {
+        let url: String?
+        let backupUrl: [String]?
+        private enum CodingKeys: String, CodingKey {
+            case url
+            case backupUrl = "backup_url"
+        }
+    }
 
     struct Format: Decodable {
         let quality: Int?
@@ -304,8 +314,7 @@ extension BiliService {
         let badHosts = ["mountaintoys.cn", "mcdn.bilivideo.cn", "yirujs.com"]
         // PGC 等接口返回的 PCDN 边缘节点（mountaintoys:4483）与 upos-sz-mirrorhw* 会 302 到 yirujs 系 PCDN，
         // 在本机网络下不可用；同一 path+query 换到常规 upos 镜像即可正常 206 返回（已用 curl 验证）。
-        // 实测 AVFoundation 远端 loadTracks 耗时：mirror08c 最快（视频约 11s、音频约 6s），mirrorcos/ali 次之
-        let mirrorHosts = ["upos-sz-mirror08c.bilivideo.com", "upos-sz-mirrorcos.bilivideo.com", "upos-sz-mirrorali.bilivideo.com"]
+        let mirrorHosts = pgcMirrorHosts
         func mirrors(_ url: URL) -> [URL] {
             guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return [] }
             return mirrorHosts.compactMap { host in
@@ -424,6 +433,90 @@ extension BiliService {
             qualities: qualities,
             duration: duration
         )
+    }
+
+    /// 把 PGC 合流 mp4 的单个 durl 转成可用播放地址：
+    /// - durl 落在 PCDN（mountaintoys:4483 等）时，`/upgcxcode/…mp4` 路径换到常规 upos 镜像可直接 206 返回（curl 实测 video/mp4），
+    ///   与 DASH 分轨的 `/v1/resource/upgcxcode` 不同，后者换镜像会 403；
+    /// - 同时保留 durl 的 backup_url（estghw/mirrorhw 等）与原始常规地址作为兜底。
+    private static func muxedPlaybackURLs(base: String?, backups: [String]?) -> [URL] {
+        var result: [URL] = []
+        var seen = Set<String>()
+        func append(_ url: URL) {
+            if seen.insert(url.absoluteString).inserted { result.append(url) }
+        }
+        func mirror(_ url: URL) {
+            guard let comps = URLComponents(url: url, resolvingAgainstBaseURL: false), comps.path.hasPrefix("/upgcxcode/") else { return }
+            for host in pgcMirrorHosts {
+                var copy = comps
+                copy.host = host
+                copy.port = nil
+                if let u = copy.url { append(u) }
+            }
+        }
+        // mirrorhw* 系节点会 302 到 yirujs PCDN 或在模拟器上 TLS 握手失败（实测 upos-sz-mirrorhwo1 TLS 错误），
+        // 与 mountaintoys/mcdn 一样只做镜像替换，不把原地址放进候选。
+        let badHosts = ["mountaintoys.cn", "mcdn.bilivideo.cn", "yirujs.com", "mirrorhw"]
+        func consider(_ raw: String?) {
+            guard let raw, let url = resolvedHTTPSURL(raw) else { return }
+            let host = url.host ?? ""
+            let isBad = url.port == 4483 || url.port == 8082 || badHosts.contains(where: { host.contains($0) })
+            if isBad {
+                mirror(url)
+            } else if host.contains("bilivideo.com") {
+                // upos/estghw 等节点统一先试常规镜像（08c/cos/ali 实测均可 206 返回 mp4），原地址排后兜底
+                mirror(url)
+                append(url)
+            } else {
+                append(url)
+            }
+        }
+        consider(base)
+        (backups ?? []).forEach { consider($0) }
+        return result
+    }
+
+    /// PGC 合流 MP4 优先线路：同一 ep 以 fnval=1 再请求一次 playurl，取单段 durl（完整 progressive mp4）。
+    /// 可直接 AVPlayerItem(url:) 播放，绕过 AVURLAsset.loadTracks 的远端解析（慢网络下视频轨可达 36s+）。
+    /// 会员试看集（is_preview=1 / error_code=-10403）或多段 durl 返回 nil，由 DASH 路径给出会员提示或继续回退。
+    func pgcMuxedURL(episodeID: Int, seasonID: Int, cid: Int?, bvid: String) async -> URL? {
+        guard episodeID > 0 else { return nil }
+        var query: [String: String] = [
+            "ep_id": "\(episodeID)",
+            "season_id": "\(seasonID)",
+            "qn": "64",
+            "fnval": "1",
+            "fnver": "0",
+            "fourk": "1",
+            "try_look": "1",
+        ]
+        if let cid, cid > 0 { query["cid"] = "\(cid)" }
+        if !bvid.isEmpty { query["bvid"] = bvid }
+        let referer = "https://www.bilibili.com/bangumi/play/ep\(episodeID)"
+        do {
+            let data = try await APIClient.shared.getData(
+                "/pgc/player/web/v2/playurl",
+                query: query,
+                signed: true,
+                referer: referer
+            )
+            let envelope = try JSONDecoder().decode(PGCPlayV2Envelope.self, from: data)
+            guard envelope.code == 0, let videoInfo = envelope.result?.videoInfo else {
+                NSLog("%@", "[PGCPlay] muxed ep=\(episodeID) code=\(envelope.code ?? -1) message=\(envelope.message ?? "") videoInfo=\(envelope.result?.videoInfo != nil)")
+                return nil
+            }
+            let preview = videoInfo.isPreview == 1 || (videoInfo.errorCode ?? 0) == -10403
+            let durls = videoInfo.durl ?? []
+            var urls: [URL] = []
+            if !preview, durls.count == 1 {
+                urls = Self.muxedPlaybackURLs(base: durls.first?.url, backups: durls.first?.backupUrl)
+            }
+            NSLog("%@", "[PGCPlay] muxed ep=\(episodeID) fnval=1 qn=64 code=0 quality=\(videoInfo.quality ?? -1) durl=\(durls.count) isPreview=\(videoInfo.isPreview ?? -1) errorCode=\(videoInfo.errorCode ?? 0) hosts=\(urls.map { $0.host ?? "" }) picked=\(urls.first?.host ?? "nil")")
+            return urls.first
+        } catch {
+            NSLog("%@", "[PGCPlay] muxed ep=\(episodeID) error=\(error.localizedDescription)")
+            return nil
+        }
     }
 
     /// 番剧/影视播放地址（PGC v2，result.video_info 中是 DASH）。

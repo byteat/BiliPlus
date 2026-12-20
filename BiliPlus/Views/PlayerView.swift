@@ -839,14 +839,9 @@ struct PlayerView: View {
         streamError = false
         playbackStarted = false
         streamErrorText = "视频源加载失败，点按重试"
-        // 总超时从 loadStream 开始计时，覆盖整个加载流程（解析 + 首帧），最迟 15 秒进入失败态；
-        // 一旦真实出帧（playbackStarted）立即取消，倍速/长按/弹幕开关/暂停等后续交互不会再触发超时。
-        loadWatchdog = Task { @MainActor in
-            // PGC 的 m4s 走 upos 镜像 + out-of-band MIME 时首帧较慢（实测约 20s），给 30s；普通视频保持 15s
-            try? await Task.sleep(for: .seconds(pgcEpisode != nil ? 70 : 15))
-            guard !Task.isCancelled, generation == loadGeneration, !playbackStarted else { return }
-            failWithTimeout(generation: generation)
-        }
+        // 总超时从 loadStream 开始计时，覆盖整个加载流程（解析 + 首帧）；一旦真实出帧（playbackStarted）立即取消。
+        // PGC 慢网络下解析/合成可达 40s+，总预算放宽到 120s；每次 applyItem 换源后再重置为 60s（见 armWatchdog）。
+        armWatchdog(generation: generation, seconds: pgcEpisode != nil ? 120 : 15)
         defer {
             if generation == loadGeneration { isLoadingStream = false }
         }
@@ -873,6 +868,28 @@ struct PlayerView: View {
             }
             await applyItem(localItem, resumePosition: localResume)
             return
+        }
+
+        // 1.5) PGC 合流 MP4 优先：fnval=1 的单段 durl（完整 mp4）经 upos 镜像直接 progressive 播放，
+        // 绕过 AVURLAsset.loadTracks 远端解析（慢网络下 DASH 视频轨可达 36s+）；拿不到合流地址再走 DASH。
+        if let episode = pgcEpisode, let sid = seasonID {
+            let muxedStart = Date()
+            let pgcMuxed = await raceWithTimeout(seconds: 8) {
+                await BiliService.shared.pgcMuxedURL(
+                    episodeID: episode.id,
+                    seasonID: sid,
+                    cid: episode.cid > 0 ? episode.cid : nil,
+                    bvid: episode.bvid
+                )
+            }
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            if let muxedURL = pgcMuxed {
+                NSLog("%@", "[Player] pgc muxed apply cid=\(cid) pgc=\(episode.id) host=\(muxedURL.host ?? "") in \(String(format: "%.1f", Date().timeIntervalSince(muxedStart)))s url=\(muxedURL.absoluteString.prefix(150))")
+                armWatchdog(generation: generation, seconds: 45)
+                await applyItem(makeAssetItem(url: muxedURL), resumePosition: resumePosition)
+                return
+            }
+            NSLog("%@", "[Player] pgc muxed unavailable cid=\(cid) pgc=\(episode.id) → DASH fallback")
         }
 
         // 2) html5 合流 MP4 地址与 DASH 线路并行解析，作为快速回退
@@ -940,6 +957,7 @@ struct PlayerView: View {
                 if let item {
                     guard !Task.isCancelled, generation == loadGeneration else { return }
                     NSLog("%@", "[Player] apply DASH cid=\(cid) qn=\(primary.qn) url=\(primary.url.absoluteString.prefix(260)) audio=\(audioTrack != nil) composed=\(item.asset is AVMutableComposition)")
+                    if pgcEpisode != nil { armWatchdog(generation: generation, seconds: 60) }
                     await applyItem(item, resumePosition: resumePosition)
                     // DASH 首帧看门狗：8 秒内未真正开始播放则切合流 MP4；PGC 没有 html5 合流回退，直接等 DASH 起播
                     if pgcEpisode == nil {
@@ -993,13 +1011,16 @@ struct PlayerView: View {
     private func raceWithTimeout<T>(seconds: Double, operation: @escaping @Sendable () async -> T?) async -> T? {
         await withCheckedContinuation { (continuation: CheckedContinuation<T?, Never>) in
             let box = RaceOnceBox<T>()
-            Task {
+            let opTask = Task {
                 let value = await operation()
                 box.finish(value, continuation)
             }
             Task {
                 try? await Task.sleep(for: .seconds(seconds))
-                box.finish(nil, continuation)
+                if box.finish(nil, continuation) {
+                    // 超时方先恢复续体：取消被放弃的操作（如远端 loadTracks 的后续步骤），避免它继续占用网络
+                    opTask.cancel()
+                }
             }
         }
     }
@@ -1010,8 +1031,18 @@ struct PlayerView: View {
 
         // 统一用已装载资源的实际时长回填：html5 合流回退（muxed）、DASH 合成轨与本地文件都走这里，
         // 避免继续沿用 PlayerStore.play(video) 写入的多 P 总时长导致进度条总时长/剩余时间错误。
+        // 远端 progressive mp4 的 duration 可能要等 moov 原子，最多等 1.5s，不能阻塞起播（replaceCurrentItem 已先执行）。
         var actualDuration = PlayerStore.shared.duration
-        if let seconds = try? await item.asset.load(.duration).seconds, seconds.isFinite, seconds > 0 {
+        let isRemoteURL = (item.asset as? AVURLAsset)?.url.isFileURL == false
+        let loadedSeconds: Double?
+        if isRemoteURL {
+            loadedSeconds = await raceWithTimeout(seconds: 1.5) {
+                try? await item.asset.load(.duration).seconds
+            }
+        } else {
+            loadedSeconds = try? await item.asset.load(.duration).seconds
+        }
+        if let seconds = loadedSeconds, seconds.isFinite, seconds > 0 {
             actualDuration = seconds
             PlayerStore.shared.duration = seconds
         }
@@ -1053,6 +1084,16 @@ struct PlayerView: View {
             } else {
                 failWithTimeout(generation: generation)
             }
+        }
+    }
+
+    /// 重新武装加载看门狗：每次换源/应用新 item 后从当前时刻重新计时，避免旧的超时把刚开始的播放误判为超时。
+    private func armWatchdog(generation: Int, seconds: Double) {
+        loadWatchdog?.cancel()
+        loadWatchdog = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, generation == loadGeneration, !playbackStarted else { return }
+            failWithTimeout(generation: generation)
         }
     }
 
@@ -1163,8 +1204,10 @@ struct PlayerView: View {
         // 串行时每次 Range 请求约数秒，整体可在 30s 内完成；外层每次尝试都有硬超时，失败会换轨或回落单轨起播。
         do {
             let vTracks = try await videoAsset.loadTracks(withMediaType: .video)
+            if Task.isCancelled { NSLog("%@", "[Player] compose cancelled after video tracks host=\(videoURL.host ?? "")"); return nil }
             NSLog("%@", "[Player] compose step video tracks=\(vTracks.count) host=\(videoURL.host ?? "")")
             let videoDuration = try await videoAsset.load(.duration)
+            if Task.isCancelled { NSLog("%@", "[Player] compose cancelled after video duration host=\(videoURL.host ?? "")"); return nil }
             NSLog("%@", "[Player] compose step video duration=\(String(format: "%.1f", videoDuration.seconds)) host=\(videoURL.host ?? "")")
             guard let sourceVideo = vTracks.first else {
                 NSLog("%@", "[Player] compose step video tracks empty host=\(videoURL.host ?? "")")
@@ -1181,6 +1224,7 @@ struct PlayerView: View {
             )
 
             let aTracks = (try? await audioAsset.loadTracks(withMediaType: .audio)) ?? []
+            if Task.isCancelled { NSLog("%@", "[Player] compose cancelled after audio tracks host=\(audioURL.host ?? "")"); return nil }
             NSLog("%@", "[Player] compose step audio tracks=\(aTracks.count) host=\(audioURL.host ?? "")")
             if let sourceAudio = aTracks.first {
                 let audioDuration = (try? await audioAsset.load(.duration)) ?? videoDuration
@@ -1255,11 +1299,14 @@ private final class RaceOnceBox<T>: @unchecked Sendable {
     private let lock = NSLock()
     private var finished = false
 
-    func finish(_ value: T?, _ continuation: CheckedContinuation<T?, Never>) {
+    /// 返回 true 表示本次调用赢得了竞争并恢复了续体；false 表示已有结果先到，本次忽略。
+    @discardableResult
+    func finish(_ value: T?, _ continuation: CheckedContinuation<T?, Never>) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        guard !finished else { return }
+        guard !finished else { return false }
         finished = true
         continuation.resume(returning: value)
+        return true
     }
 }
