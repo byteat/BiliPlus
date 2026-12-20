@@ -8,7 +8,8 @@ private struct BangumiCategory: Identifiable, Hashable {
 
 /// 首页「影视」分段：番剧 / 国创 / 综艺 / 电影 / 电视剧 / 纪录片 真实索引
 struct MovieFeedView: View {
-    @State private var category = BangumiCategory(id: 1, name: "番剧")
+    var fixedCategoryID: Int? = nil
+    @State private var category: BangumiCategory
     @State private var items: [BangumiItem] = []
     @State private var page = 1
     @State private var hasNext = false
@@ -19,7 +20,20 @@ struct MovieFeedView: View {
     @State private var showNotice = false
     @State private var isLoadingMore = false
 
-    private let categories: [BangumiCategory] = [
+    private let columns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+    ]
+
+    init(fixedCategoryID: Int? = nil) {
+        self.fixedCategoryID = fixedCategoryID
+        let initialID = fixedCategoryID ?? 1
+        let name = Self.categories.first { $0.id == initialID }?.name ?? "番剧"
+        _category = State(initialValue: BangumiCategory(id: initialID, name: name))
+    }
+
+    private static let categories: [BangumiCategory] = [
         BangumiCategory(id: 1, name: "番剧"),
         BangumiCategory(id: 2, name: "国创"),
         BangumiCategory(id: 3, name: "综艺"),
@@ -28,15 +42,11 @@ struct MovieFeedView: View {
         BangumiCategory(id: 7, name: "纪录片"),
     ]
 
-    private let columns = [
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12),
-        GridItem(.flexible(), spacing: 12),
-    ]
-
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SegmentedPills(items: categories, label: { $0.name }, selection: $category)
+            if fixedCategoryID == nil {
+                SegmentedPills(items: Self.categories, label: { $0.name }, selection: $category)
+            }
 
             if isLoading && items.isEmpty {
                 ProgressView("正在加载\(category.name)…")

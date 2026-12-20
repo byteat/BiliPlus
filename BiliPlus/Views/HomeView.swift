@@ -1,22 +1,24 @@
 import SwiftUI
 import UIKit
 
-/// 首页顶部信息流分段（与 PiliPlus 一致：推荐 / 热门 / 排行 / 直播 / 影视）
+/// 首页顶部信息流分段（对齐 PiliPlus 顺序：直播 / 推荐 / 热门 / 分区 / 番剧 / 影视）
 enum HomeFeed: String, CaseIterable, Identifiable {
+    case live = "直播"
     case recommend = "推荐"
     case popular = "热门"
-    case ranking = "排行"
-    case live = "直播"
+    case ranking = "分区"
+    case bangumi = "番剧"
     case movie = "影视"
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
+        case .live: return L10n.t("直播", "Live", traditional: "直播")
         case .recommend: return L10n.t("推荐", "For You", traditional: "推薦")
         case .popular: return L10n.t("热门", "Popular", traditional: "熱門")
-        case .ranking: return L10n.t("排行", "Ranking", traditional: "排行")
-        case .live: return L10n.t("直播", "Live", traditional: "直播")
+        case .ranking: return L10n.t("分区", "Categories", traditional: "分區")
+        case .bangumi: return L10n.t("番剧", "Anime", traditional: "番劇")
         case .movie: return L10n.t("影视", "Anime & Movies", traditional: "影視")
         }
     }
@@ -36,11 +38,16 @@ struct HomeView: View {
     private var visibleFeeds: [HomeFeed] {
         let order = SettingsStore.shared.homeFeedOrder
             .split(separator: ",")
-            .compactMap { HomeFeed(rawValue: String($0).trimmingCharacters(in: .whitespaces)) }
+            .compactMap { raw -> HomeFeed? in
+                let value = String(raw)
+                    .trimmingCharacters(in: .whitespaces)
+                    .replacingOccurrences(of: "排行", with: "分区")
+                return HomeFeed(rawValue: value)
+            }
         let disabled = Set(
             SettingsStore.shared.homeFeedDisabled
                 .split(separator: ",")
-                .map { String($0).trimmingCharacters(in: .whitespaces) }
+                .map { String($0).trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "排行", with: "分区") }
         )
         let base = order.isEmpty ? HomeFeed.allCases : order
         let isVisible: (HomeFeed) -> Bool = { feed in
@@ -95,34 +102,36 @@ struct HomeView: View {
             tabs
             NavigationLink(value: Route.search) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
                     .frame(width: 44, height: 44)
                     .appGlass(.circle)
             }
             .buttonStyle(PressableButtonStyle())
+            .accessibilityLabel("搜索")
             .fixedSize()
         }
         .padding(.vertical, 2)
     }
 
-    /// 固定不滑动的分段：所有标签均分整行宽度，避免整体横向滚动与搜索按钮重叠。
+    /// 可横向滚动的分段：六类标签按内容宽度排布，字号放大时不截断，命中高度 ≥ 44pt。
     private var tabs: some View {
-        HStack(spacing: 0) {
-            ForEach(visibleFeeds) { item in
-                Button {
-                    withAnimation(reduceMotion ? nil : MotionToken.selection) {
-                        feed = item
-                    }
-                } label: {
-                    Text(item.title)
-                        .font(.system(size: 15, weight: feed == item ? .semibold : .regular))
-                        .foregroundStyle(feed == item ? .white : .primary)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .background(
-                            Group {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(visibleFeeds) { item in
+                    Button {
+                        withAnimation(reduceMotion ? nil : MotionToken.selection) {
+                            feed = item
+                        }
+                    } label: {
+                        Text(item.title)
+                            .font(.subheadline.weight(feed == item ? .semibold : .regular))
+                            .foregroundStyle(feed == item ? .white : .primary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 14)
+                            .frame(minHeight: 44)
+                            .background {
                                 if feed == item {
                                     if reduceMotion {
                                         Capsule().fill(SettingsStore.shared.accent.color)
@@ -131,25 +140,25 @@ struct HomeView: View {
                                             .fill(SettingsStore.shared.accent.color)
                                             .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
                                     }
-                                } else {
-                                    Capsule().fill(Color.clear)
                                 }
                             }
-                        )
-                        .contentShape(Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(feed == item ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
             }
+            .padding(4)
+            .background(
+                Capsule()
+                    .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
+            )
+            .overlay(
+                Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5)
+            )
         }
-        .padding(4)
-        .frame(maxWidth: .infinity)
-        .background(
-            Capsule()
-                .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
-        )
-        .overlay(
-            Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5)
-        )
+        .scrollClipDisabled()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     // MARK: - 分段内容
@@ -173,6 +182,8 @@ struct HomeView: View {
             RankingFeedView()
         case .live:
             liveList
+        case .bangumi:
+            MovieFeedView(fixedCategoryID: 1)
         case .movie:
             MovieFeedView()
         }
@@ -286,7 +297,7 @@ struct HomeView: View {
             isLoadingLive = true
             liveRooms = await BiliService.shared.liveRecommendations()
             isLoadingLive = false
-        case .ranking, .movie:
+        case .ranking, .bangumi, .movie:
             break
         }
     }

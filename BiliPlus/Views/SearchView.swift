@@ -56,6 +56,7 @@ struct SearchView: View {
     @State private var liveResults: [LiveRoomItem] = []
     @State private var articles: [SearchArticle] = []
     @State private var safariURL: SafariURL?
+    @State private var defaultKeyword = ""
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var history: [String] {
@@ -133,6 +134,10 @@ struct SearchView: View {
             if trending.isEmpty {
                 trending = await BiliService.shared.trendingKeywords()
             }
+            if SettingsStore.shared.enableSearchWord, defaultKeyword.isEmpty,
+               let word = await BiliService.shared.defaultSearchKeyword() {
+                defaultKeyword = word
+            }
         }
         .background(WallpaperBackground())
         .navigationTitle("搜索")
@@ -154,7 +159,7 @@ struct SearchView: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
-            TextField("搜索视频、UP 主", text: $keyword)
+            TextField(searchPlaceholder, text: $keyword)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -181,6 +186,13 @@ struct SearchView: View {
         }
         .padding(12)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var searchPlaceholder: String {
+        if SettingsStore.shared.enableSearchWord, !defaultKeyword.isEmpty {
+            return defaultKeyword
+        }
+        return "搜索视频、UP 主"
     }
 
     private var filterMenu: some View {

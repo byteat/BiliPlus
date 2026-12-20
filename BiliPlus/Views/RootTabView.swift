@@ -4,15 +4,17 @@ import UIKit
 enum AppTab: Int, Identifiable, CaseIterable {
     case home, follow, category, mine, search
 
-    static var allCases: [AppTab] { [.home, .follow, .category, .mine] }
+    static var allCases: [AppTab] { [.home, .follow, .category, .mine, .search] }
     static var allKeys: [String] { allCases.map(\.key) }
+    /// PiliPlus 默认底栏：首页 / 动态 / 我的；分区与搜索保留为可选标签。
+    static let defaultEnabledKeys: Set<String> = [AppTab.home.key, AppTab.follow.key, AppTab.mine.key]
 
     var id: Int { rawValue }
     var key: String { String(rawValue) }
     var title: String {
         switch self {
         case .home: return L10n.t("首页", "Home", traditional: "首頁")
-        case .follow: return L10n.t("关注", "Following", traditional: "關注")
+        case .follow: return L10n.t("动态", "Activity", traditional: "動態")
         case .category: return L10n.t("分区", "Categories", traditional: "分區")
         case .mine: return L10n.t("我的", "Me", traditional: "我的")
         case .search: return L10n.t("搜索", "Search", traditional: "搜尋")
@@ -21,7 +23,7 @@ enum AppTab: Int, Identifiable, CaseIterable {
     var symbol: String {
         switch self {
         case .home: return "house.fill"
-        case .follow: return "person.2.fill"
+        case .follow: return "rectangle.stack.fill"
         case .category: return "square.grid.2x2.fill"
         case .mine: return "person.crop.circle.fill"
         case .search: return "magnifyingglass"
@@ -43,6 +45,8 @@ struct RootTabView: View {
     @State private var selection: AppTab = RootTabView.initialTab
     @State private var path = NavigationPath()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Namespace private var dockNamespace
+    @ScaledMetric(relativeTo: .caption) private var dockHeight: CGFloat = 62
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -76,9 +80,9 @@ struct RootTabView: View {
         tabRoot(for: tab)
             .toolbar(.hidden, for: .tabBar)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                VStack(spacing: 0) {
-                    if let video = PlayerStore.shared.current, PlayerStore.shared.isMini {
-                        GlassEffectContainer(spacing: 10) {
+                GlassEffectContainer(spacing: 10) {
+                    VStack(spacing: 0) {
+                        if let video = PlayerStore.shared.current, PlayerStore.shared.isMini {
                             MiniPlayerBar(video: video) {
                                 PlayerStore.shared.expand()
                                 path.append(Route.video(video))
@@ -86,8 +90,8 @@ struct RootTabView: View {
                             .padding(.horizontal, 12)
                             .padding(.bottom, 6)
                         }
+                        customDock
                     }
-                    customDock
                 }
             }
     }
@@ -134,6 +138,13 @@ struct RootTabView: View {
                         Label(AppTab.mine.title, systemImage: AppTab.mine.symbol)
                     }
                 }
+                if SettingsStore.shared.isTabEnabled(.search) {
+                    Tab(value: AppTab.search) {
+                        tabContent(for: .search)
+                    } label: {
+                        Label(AppTab.search.title, systemImage: AppTab.search.symbol)
+                    }
+                }
             }
             .tint(SettingsStore.shared.accent.color)
             .navigationDestination(for: Route.self) { route in
@@ -147,43 +158,64 @@ struct RootTabView: View {
             }
         }
         .preferredColorScheme(SettingsStore.shared.appearance.colorScheme)
-        .dynamicTypeSize(SettingsStore.shared.dynamicTypeSize)
         .tint(SettingsStore.shared.accent.color)
         .sensoryFeedback(.selection, trigger: selection) { _, _ in
             SettingsStore.shared.vibrationFeedback
         }
     }
 
-    /// 自定义窄底栏（宽度约 72% 屏宽，居中悬浮玻璃胶囊）
+    /// 悬浮玻璃底栏：宽度随可用安全区与开启的标签数量自适应，不再用 UIScreen 固定比例。
     private var customDock: some View {
-        HStack {
-            Spacer()
-            HStack(spacing: 0) {
-                ForEach(visibleTabs) { tab in
-                    Button {
-                        withAnimation(reduceMotion ? nil : MotionToken.selection) {
-                            selection = tab
+        GeometryReader { proxy in
+            let horizontalInset: CGFloat = 16
+            let available = max(proxy.size.width - horizontalInset * 2, 0)
+            let preferred = CGFloat(visibleTabs.count) * 76 + 12
+            let dockWidth = min(available, max(preferred, 216))
+            HStack {
+                Spacer(minLength: 0)
+                HStack(spacing: 0) {
+                    ForEach(visibleTabs) { tab in
+                        Button {
+                            withAnimation(reduceMotion ? nil : MotionToken.selection) {
+                                selection = tab
+                            }
+                        } label: {
+                            VStack(spacing: 3) {
+                                Image(systemName: tab.symbol)
+                                    .font(.title3.weight(selection == tab ? .semibold : .regular))
+                                Text(tab.title)
+                                    .font(.caption.weight(selection == tab ? .semibold : .regular))
+                            }
+                            .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : .secondary)
+                            .frame(maxWidth: .infinity)
+                            .frame(minHeight: 44)
+                            .padding(.vertical, 4)
+                            .background {
+                                if selection == tab {
+                                    if reduceMotion {
+                                        Capsule().fill(SettingsStore.shared.accent.color.opacity(0.14))
+                                    } else {
+                                        Capsule()
+                                            .fill(SettingsStore.shared.accent.color.opacity(0.14))
+                                            .matchedGeometryEffect(id: "dockSelection", in: dockNamespace)
+                                    }
+                                }
+                            }
+                            .contentShape(Capsule())
                         }
-                    } label: {
-                        VStack(spacing: 3) {
-                            Image(systemName: tab.symbol)
-                                .font(.system(size: 20, weight: selection == tab ? .semibold : .regular))
-                            Text(tab.title)
-                                .font(.system(size: 10, weight: selection == tab ? .semibold : .regular))
-                        }
-                        .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : .secondary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 9)
-                        .contentShape(Rectangle())
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(tab.title)
+                        .accessibilityAddTraits(selection == tab ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.horizontal, 6)
+                .frame(width: dockWidth)
+                .appGlass(.capsule)
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 6)
-            .frame(width: UIScreen.main.bounds.width * 0.72)
-            .appGlass(.capsule)
-            Spacer()
+            .frame(width: proxy.size.width)
         }
+        .frame(height: dockHeight)
         .padding(.bottom, 8)
     }
 

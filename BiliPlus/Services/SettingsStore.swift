@@ -329,11 +329,17 @@ final class SettingsStore {
         showDanmakuCount = bool("showDanmakuCount", true)
         showViewCount = bool("showViewCount", true)
 
-        homeDefaultTab = string("homeDefaultTab").isEmpty ? "推荐" : string("homeDefaultTab")
-        homeFeedOrder = string("homeFeedOrder").isEmpty
-            ? "推荐,热门,排行,直播,影视"
-            : string("homeFeedOrder")
-        homeFeedDisabled = string("homeFeedDisabled")
+        let storedDefaultTab = string("homeDefaultTab")
+        homeDefaultTab = storedDefaultTab.isEmpty
+            ? "推荐"
+            : storedDefaultTab.replacingOccurrences(of: "排行", with: "分区")
+        let storedOrder = string("homeFeedOrder")
+        if storedOrder.isEmpty || storedOrder == "推荐,热门,排行,直播,影视" {
+            homeFeedOrder = "直播,推荐,热门,分区,番剧,影视"
+        } else {
+            homeFeedOrder = storedOrder.replacingOccurrences(of: "排行", with: "分区")
+        }
+        homeFeedDisabled = string("homeFeedDisabled").replacingOccurrences(of: "排行", with: "分区")
         recommendSource = string("recommendSource").isEmpty ? "app" : string("recommendSource")
         showLiveOnHome = bool("showLiveOnHome", true)
         refreshOnLaunch = bool("refreshOnLaunch", false)
@@ -408,7 +414,15 @@ final class SettingsStore {
         enableSponsorBlock = bool("enableSponsorBlock", true)
 
         let savedTabs = store.stringArray(forKey: "enabledTabs") ?? []
-        enabledTabs = Set(savedTabs.isEmpty ? AppTab.allKeys : savedTabs)
+        let legacyDefaultTabs: Set<String> = ["0", "1", "2", "3"]
+        let savedSet = Set(savedTabs)
+        // 新默认：首页 / 动态 / 我的；旧默认（含分区）迁移一次，其余用户自定义保持不变。
+        // AppTab.follow 的 key 仍为 "1"，旧「关注」开关继续生效。
+        if savedSet.isEmpty || savedSet == legacyDefaultTabs {
+            enabledTabs = AppTab.defaultEnabledKeys
+        } else {
+            enabledTabs = savedSet
+        }
         centerTabs = bool("centerTabs", true)
         dockSize = string("dockSize").isEmpty ? "medium" : string("dockSize")
         glassNavBar = bool("glassNavBar", true)

@@ -232,7 +232,7 @@ struct LayoutSettingsView: View {
                     if tab != AppTab.allCases.last { RowDivider() }
                 }
             }
-            SettingsFooterText(text: "开启的标签越少，原生 Liquid Glass 底栏会自动收窄；至少保留一个标签。")
+            SettingsFooterText(text: "默认开启首页、动态、我的；分区与搜索可按需开启。开启的标签越少，悬浮底栏越窄；至少保留一个标签。")
 
             SectionHeader(title: L10n.t("导航与布局", "Navigation & Layout"))
             SettingsGroup {
@@ -1049,12 +1049,16 @@ private struct HomeFeedEditor: View {
         .onAppear {
             let parsed = SettingsStore.shared.homeFeedOrder
                 .split(separator: ",")
-                .compactMap { HomeFeed(rawValue: String($0).trimmingCharacters(in: .whitespaces)) }
-            order = parsed.isEmpty ? HomeFeed.allCases : parsed
+                .compactMap { HomeFeed(rawValue: String($0).trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "排行", with: "分区")) }
+            var full = parsed
+            for feed in HomeFeed.allCases where !full.contains(feed) {
+                full.append(feed)
+            }
+            order = full.isEmpty ? HomeFeed.allCases : full
             disabled = Set(
                 SettingsStore.shared.homeFeedDisabled
                     .split(separator: ",")
-                    .map { String($0).trimmingCharacters(in: .whitespaces) }
+                    .map { String($0).trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "排行", with: "分区") }
             )
         }
     }
