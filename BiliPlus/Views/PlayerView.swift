@@ -1,7 +1,6 @@
 import SwiftUI
 import UIKit
 import AVFoundation
-import AVKit
 import Combine
 
 /// 播放器：AVPlayerLayer + 弹幕层 + 控件层。封面始终作为兜底背景，视频源不可用时不会黑屏。
@@ -11,21 +10,7 @@ struct PlayerView: View {
     var seasonID: Int? = nil
 
     @State private var player = AVPlayer()
-    @State private var playerLayer: AVPlayerLayer = {
-        let layer = AVPlayerLayer()
-        layer.videoGravity = .resizeAspect
-        // 透明背景：视频首帧尚未就绪或加载失败时露出封面
-        layer.backgroundColor = UIColor.clear.cgColor
-        return layer
-    }()
     @State private var timeObserver: Any?
-    @State private var pipController: AVPictureInPictureController?
-    @State private var showControls = true
-    @State private var speedLocked = false
-    @State private var longPressActive = false
-    @State private var fill = true
-    @State private var lastVolumeDrag: CGFloat = 0
-    @State private var lastBrightnessDrag: CGFloat = 0
     @State private var lastProgressSave: Date = .distantPast
     @State private var selectedQuality = SettingsStore.shared.defaultQuality
     @State private var qualities: [PlayQuality] = [
@@ -45,7 +30,6 @@ struct PlayerView: View {
     @State private var showReport = false
     @State private var reportReason = 6
     @State private var reportDetail = ""
-    @State private var showFullscreen = false
     @State private var subtitleLines: [SubtitleLine] = []
     @State private var streamRetryCount = 0
 
@@ -261,26 +245,6 @@ struct PlayerView: View {
                 showNotice("播放失败：\\(error.localizedDescription)")
             }
         }
-        .onChange(of: PlayerStore.shared.pipRequested) { _, requested in
-            if requested {
-                PlayerStore.shared.saveProgress()
-                if let pipController, !pipController.isPictureInPictureActive {
-                    pipController.startPictureInPicture()
-                }
-                PlayerStore.shared.pipRequested = false
-            } else {
-                restoreProgressAfterPiP()
-            }
-        }
-        .simultaneousGesture(
-            MagnifyGesture()
-                .onEnded { value in
-                    withAnimation {
-                        fill = value.magnification >= 1
-                        playerLayer.videoGravity = fill ? .resizeAspectFill : .resizeAspect
-                    }
-                }
-        )
     }
 
     // MARK: - 顶部工具条（系统播放器之外的功能入口）
@@ -377,246 +341,6 @@ struct PlayerView: View {
         .allowsHitTesting(true)
     }
 
-    // MARK: - 遮罩与控件
-
-    private var scrims: some View {
-        VStack(spacing: 0) {
-            LinearGradient(colors: [.black.opacity(0.62), .black.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 82)
-            Spacer(minLength: 0)
-            LinearGradient(colors: [.black.opacity(0), .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 96)
-        }
-        .allowsHitTesting(false)
-    }
-
-    private var controls: some View {
-        GlassEffectContainer(spacing: 8) {
-            VStack(spacing: 8) {
-                topBar
-                Spacer(minLength: 0)
-                bottomBar
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 10)
-            .foregroundStyle(.white)
-        }
-    }
-
-    private var topBar: some View {
-        HStack(spacing: 8) {
-            if SettingsStore.shared.playerMode == .classic {
-                Image(systemName: "play.rectangle.fill")
-                    .font(.caption2)
-                Text(video.title)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-                    .layoutPriority(1)
-            } else {
-                Text(PlayerStore.shared.isPlaying ? "播放中" : "已暂停")
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                Spacer(minLength: 4)
-            }
-
-            Spacer(minLength: 4)
-
-            Menu {
-                ForEach(qualities) { option in
-                    Button {
-                        selectedQuality = option.qn
-                    } label: {
-                        if option.qn == selectedQuality {
-                            Label(option.label, systemImage: "checkmark")
-                        } else {
-                            Text(option.label)
-                        }
-                    }
-                }
-            } label: {
-                HStack(spacing: 3) {
-                    Text(currentQualityLabel)
-                    Image(systemName: "chevron.down")
-                        .font(.system(size: 8, weight: .bold))
-                }
-                .font(.caption2.weight(.semibold))
-                .padding(.horizontal, 9)
-                .frame(height: 28)
-                .appGlass(.capsule)
-                .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                PlayerStore.shared.showDanmaku.toggle()
-            } label: {
-                Image(systemName: PlayerStore.shared.showDanmaku
-                      ? "bubble.left.and.bubble.right.fill"
-                      : "bubble.left.and.bubble.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 32, height: 28)
-                    .appGlass(.capsule)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(PlayerStore.shared.showDanmaku ? "关闭弹幕" : "开启弹幕")
-
-            Menu {
-                Button("发弹幕") { showDanmakuComposer = true }
-                Button("画中画") { PlayerStore.shared.pipRequested = true }
-                Button("下载视频（\(SettingsStore.shared.downloadQuality)）") {
-                    DownloadManager.shared.enqueue(video, quality: SettingsStore.shared.downloadQuality)
-                }
-                Button(inWatchLater ? "移出稍后再看" : "稍后再看") {
-                    Task {
-                        let result: ActionResult
-                        if inWatchLater {
-                            result = await BiliService.shared.removeFromWatchLater(aid: video.aid)
-                        } else {
-                            result = await BiliService.shared.addToWatchLater(aid: video.aid, bvid: video.bvid)
-                        }
-                        if result.ok { inWatchLater.toggle() }
-                        showNotice(result.message)
-                    }
-                }
-                Button("不感兴趣") {
-                    Task {
-                        let result = await BiliService.shared.dislikeVideo(
-                            aid: video.aid, disliked: true
-                        )
-                        showNotice(result.message)
-                    }
-                }
-                Button("举报", role: .destructive) {
-                    showReport = true
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(width: 32, height: 28)
-                    .appGlass(.capsule)
-                    .contentShape(Capsule())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("更多")
-        }
-    }
-
-    private var bottomBar: some View {
-        HStack(spacing: 8) {
-            Button {
-                PlayerStore.shared.toggle()
-                if PlayerStore.shared.isPlaying {
-                    // 用户主动播放时从头开始或从上次位置开始（由 seek 状态决定）
-                    if player.currentTime().seconds < 0.1, PlayerStore.shared.position > 1 {
-                        player.seek(to: CMTime(seconds: PlayerStore.shared.position, preferredTimescale: 600))
-                    }
-                }
-            } label: {
-                Image(systemName: PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 30, height: 30)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(PlayerStore.shared.isPlaying ? "暂停" : "播放")
-
-            Text(timeText(Int(PlayerStore.shared.position)))
-                .font(.caption2.monospacedDigit())
-                .frame(width: 36, alignment: .leading)
-
-            PlayerScrubber(
-                position: PlayerStore.shared.position,
-                duration: max(PlayerStore.shared.duration, 1),
-                accent: SettingsStore.shared.accent.color
-            ) { seconds in
-                PlayerStore.shared.seek(to: seconds)
-                player.seek(to: CMTime(seconds: seconds, preferredTimescale: 600))
-            }
-            .frame(height: 26)
-
-            Text(timeText(Int(PlayerStore.shared.duration)))
-                .font(.caption2.monospacedDigit())
-                .frame(width: 40, alignment: .trailing)
-
-            speedButton
-            Button {
-                showFullscreen = true
-            } label: {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 28, height: 30)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("全屏")
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
-        .appGlass(.capsule)
-        .foregroundStyle(.white)
-    }
-
-    /// 长按 2 倍速；上滑锁定、下滑恢复（官网 1069）
-    private var speedButton: some View {
-        Button {
-            if !longPressActive {
-                PlayerStore.shared.speed = PlayerStore.shared.speed == 2.0 ? 1.0 : 2.0
-            }
-        } label: {
-            HStack(spacing: 2) {
-                Text(PlayerStore.shared.speed == 2.0 ? "2x" : "1x")
-                    .font(.caption2.weight(.bold))
-                if speedLocked {
-                    Image(systemName: "lock.fill").font(.system(size: 7))
-                }
-            }
-            .frame(minWidth: 26, minHeight: 30)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.5)
-                .onEnded { _ in
-                    longPressActive = true
-                    PlayerStore.shared.applyLongPressSpeed(true)
-                }
-        )
-        .gesture(
-            DragGesture(minimumDistance: 24)
-                .onChanged { value in
-                    if value.translation.height < -40 {
-                        speedLocked = true
-                        PlayerStore.shared.applyLongPressSpeed(true)
-                    } else if value.translation.height > 40 {
-                        speedLocked = false
-                        PlayerStore.shared.applyLongPressSpeed(false)
-                    }
-                }
-                .onEnded { _ in
-                    longPressActive = false
-                    if !speedLocked { PlayerStore.shared.applyLongPressSpeed(false) }
-                }
-        )
-        .accessibilityLabel("倍速")
-    }
-
-    private var brightnessSwipeArea: some View {
-        Color.clear
-            .frame(width: 48)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 4)
-                    .onChanged { value in
-                        let delta = (lastBrightnessDrag - value.translation.height) / 300
-                        lastBrightnessDrag = value.translation.height
-                        UIScreen.main.brightness = min(max(UIScreen.main.brightness + delta, 0), 1)
-                    }
-                    .onEnded { _ in lastBrightnessDrag = 0 }
-            )
-    }
-
     private func handlePlaybackEnded() {
         guard SettingsStore.shared.autoPlayNext else { return }
         if let episode = pgcEpisode {
@@ -634,36 +358,8 @@ struct PlayerView: View {
         showNotice("即将播放 \(next.part)")
     }
 
-    private var volumeSwipeArea: some View {
-        Color.clear
-            .frame(width: 48)
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 4)
-                    .onChanged { value in
-                        let delta = (lastVolumeDrag - value.translation.height) / 360
-                        lastVolumeDrag = value.translation.height
-                        PlayerStore.shared.volume = min(max(PlayerStore.shared.volume + delta, 0), 1)
-                        player.volume = Float(PlayerStore.shared.volume)
-                    }
-                    .onEnded { _ in lastVolumeDrag = 0 }
-            )
-    }
-
     // MARK: - 播放器生命周期
 
-    /// 画中画恢复 / 重新进入播放器时，从已下载视频的存档位置继续
-    private func restoreProgressAfterPiP() {
-        guard let current = PlayerStore.shared.current else { return }
-        let saved = PlayerStore.shared.resumableSeconds(for: current)
-        guard saved > 0 else { return }
-        let currentTime = player.currentTime().seconds
-        guard abs(currentTime - saved) > 1 else { return }
-        player.seek(to: CMTime(seconds: saved, preferredTimescale: 600))
-        PlayerStore.shared.position = saved
-    }
-
-    /// 获取真实播放流（DASH 合轨，失败回退合流 MP4；优先本地已下载文件），并恢复播放位置。
     private func loadStream(cid: Int) async {
         isLoadingStream = true
         streamError = false
@@ -837,10 +533,7 @@ struct PlayerView: View {
             }
         }
 
-        if AVPictureInPictureController.isPictureInPictureSupported() {
-            pipController = AVPictureInPictureController(playerLayer: playerLayer)
-            pipController?.canStartPictureInPictureAutomaticallyFromInline = true
-        }
+        // 画中画由系统播放器 AVPlayerViewController 自动管理
     }
 
     private func teardownPlayer() {
@@ -848,7 +541,6 @@ struct PlayerView: View {
             player.removeTimeObserver(token)
         }
         timeObserver = nil
-        pipController = nil
     }
 }
 
