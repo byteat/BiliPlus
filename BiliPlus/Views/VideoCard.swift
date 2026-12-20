@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 视频卡片：PiliPlus 风格的无容器卡片，玻璃只留给导航与控件层。
+/// 沉浸式视频卡片：封面铺满整卡，标题与信息叠在底部渐变上（参考用户提供的 PiliPlus 沉浸式布局）。
 struct VideoCard: View {
     let video: Video
 
@@ -16,7 +16,7 @@ struct VideoCard: View {
     private var cardContent: some View {
         switch SettingsStore.shared.cardStyle {
         case .double:
-            doubleLayout
+            immersiveCard
         case .single:
             singleLayout
         case .compactSingle:
@@ -24,34 +24,73 @@ struct VideoCard: View {
         }
     }
 
-    // MARK: - 双列
+    // MARK: - 沉浸式双列卡片
 
-    private var doubleLayout: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            wideCover
-            Text(video.title)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.primary)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-
-            if SettingsStore.shared.showUploaderName {
-                uploaderRow(size: 18)
+    private var immersiveCard: some View {
+        CoverImage(url: video.coverURL, cornerRadius: 14)
+            .frame(maxWidth: .infinity)
+            .aspectRatio(3 / 4, contentMode: .fill)
+            .clipped()
+            .overlay(alignment: .bottom) {
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.0),
+                        Color.black.opacity(0.35),
+                        Color.black.opacity(0.85),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .allowsHitTesting(false)
             }
+            .overlay(alignment: .bottomLeading) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(video.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
 
-            if SettingsStore.shared.showVideoStat {
-                statsLine
+                    HStack(spacing: 8) {
+                        if SettingsStore.shared.showUploaderName {
+                            Text(video.uploader.name)
+                                .font(.caption2)
+                                .lineLimit(1)
+                        }
+                        if SettingsStore.shared.showViewCount {
+                            Label(video.viewLabel, systemImage: "play.fill")
+                                .font(.caption2)
+                        }
+                        if SettingsStore.shared.showDanmakuCount && !video.danmakuLabel.isEmpty {
+                            Label(video.danmakuLabel, systemImage: "text.bubble")
+                                .font(.caption2)
+                        }
+                    }
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 9)
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .topTrailing) {
+                badge(video.durationLabel)
+                    .padding(7)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     // MARK: - 单列
 
     private var singleLayout: some View {
         HStack(alignment: .top, spacing: 12) {
-            thumbCover(width: 148, height: 92)
+            CoverImage(url: video.coverURL, cornerRadius: 10)
+                .frame(width: 148, height: 92)
+                .clipped()
+                .overlay(alignment: .bottomTrailing) {
+                    badge(video.durationLabel).padding(5)
+                }
             VStack(alignment: .leading, spacing: 7) {
                 Text(video.title)
                     .font(.system(size: 15, weight: .semibold))
@@ -73,7 +112,12 @@ struct VideoCard: View {
     /// 紧凑单列：所有统计收在同一行，不折行。
     private var compactLayout: some View {
         HStack(spacing: 10) {
-            thumbCover(width: 120, height: 74)
+            CoverImage(url: video.coverURL, cornerRadius: 8)
+                .frame(width: 120, height: 74)
+                .clipped()
+                .overlay(alignment: .bottomTrailing) {
+                    badge(video.durationLabel).padding(5)
+                }
             VStack(alignment: .leading, spacing: 5) {
                 Text(video.title)
                     .font(.system(size: 14, weight: .medium))
@@ -82,17 +126,14 @@ struct VideoCard: View {
                     .multilineTextAlignment(.leading)
                 HStack(spacing: 8) {
                     if SettingsStore.shared.showUploaderName {
-                        Text(video.uploader.name)
-                            .lineLimit(1)
+                        Text(video.uploader.name).lineLimit(1)
                     }
                     Spacer(minLength: 2)
                     if SettingsStore.shared.showViewCount {
-                        Label(video.viewLabel, systemImage: "play.fill")
-                            .lineLimit(1)
+                        Label(video.viewLabel, systemImage: "play.fill").lineLimit(1)
                     }
                     if SettingsStore.shared.showDanmakuCount {
-                        Label(video.danmakuLabel, systemImage: "text.bubble")
-                            .lineLimit(1)
+                        Label(video.danmakuLabel, systemImage: "text.bubble").lineLimit(1)
                     }
                 }
                 .font(.caption2)
@@ -106,33 +147,6 @@ struct VideoCard: View {
     }
 
     // MARK: - 零件
-
-    private var wideCover: some View {
-        CoverImage(url: video.coverURL, cornerRadius: 12)
-            .frame(maxWidth: .infinity)
-            .aspectRatio(16 / 9, contentMode: .fill)
-            .clipped()
-            .overlay(alignment: .bottomLeading) {
-                if SettingsStore.shared.showDanmakuCount && !video.danmakuLabel.isEmpty {
-                    badge("\(video.danmakuLabel) 弹幕", symbol: "text.bubble")
-                        .padding(6)
-                }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                badge(video.durationLabel)
-                    .padding(6)
-            }
-    }
-
-    private func thumbCover(width: CGFloat, height: CGFloat) -> some View {
-        CoverImage(url: video.coverURL, cornerRadius: 10)
-            .frame(width: width, height: height)
-            .clipped()
-            .overlay(alignment: .bottomTrailing) {
-                badge(video.durationLabel)
-                    .padding(5)
-            }
-    }
 
     private func badge(_ text: String, symbol: String? = nil) -> some View {
         HStack(spacing: 3) {

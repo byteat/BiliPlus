@@ -211,11 +211,10 @@ final class BiliService {
             return await legacyComments(oid: aid, type: type, sort: sort, page: Int(offset) ?? 1)
         }
         let pagination = "{\"offset\":\"\(offset)\"}"
-        let mode = sort == .hot ? "3" : "2"
         let query: [String: String] = [
             "oid": "\(aid)",
             "type": "1",
-            "mode": mode,
+            "mode": sort == .hot ? "3" : "2",
             "plat": "1",
             "web_location": "1315871",
             "pagination_str": pagination,
@@ -321,7 +320,8 @@ final class BiliService {
         } catch {
             // fall through
         }
-        return DemoData.categories.first { $0.id == rid }?.videos ?? DemoData.videos
+        // 分区接口失败时回退到真实全站热门，而不是示例视频，避免刷新后只剩几条演示数据
+        return await popular()
     }
 
     func dynamics() async -> [DynamicItem] {
@@ -329,7 +329,24 @@ final class BiliService {
         return DemoData.dynamics
     }
 
-    func categories() -> [Category] { DemoData.categories }
+    func categories() -> [Category] { CategoryCatalog.all }
+
+    /// 分区视频：优先使用分区动态接口（ps=20，可分页），失败回退排行榜
+    func regionVideos(rid: Int, page: Int = 1) async -> [Video] {
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/dynamic/region",
+                query: ["rid": "\(rid)", "ps": "20", "pn": "\(max(1, page))"],
+                as: PopularList.self
+            )
+            if envelope.code == 0, let list = envelope.data?.list, !list.isEmpty {
+                return list
+            }
+        } catch {
+            // 回退排行榜
+        }
+        return await rankingVideos(rid: rid)
+    }
 
     func liveRooms() -> [(title: String, viewers: Int)] {
         DemoData.liveTitles.enumerated().map { ($0.element, 1200 + $0.offset * 830) }

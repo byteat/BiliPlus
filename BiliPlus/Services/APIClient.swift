@@ -209,6 +209,8 @@ final class APIClient {
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Referer")
         request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        request.setValue("zh-CN,zh;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
+        request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Origin")
         if bootstrapDevice {
             let device = await ensureDeviceCookie()
             var combined = device

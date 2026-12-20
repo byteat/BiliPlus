@@ -113,6 +113,6 @@ struct CategoryDetailView: View {
     private func load() async {
         isLoading = true
         defer { isLoading = false }
-        videos = await BiliService.shared.rankingVideos(rid: category.id)
+        videos = await BiliService.shared.regionVideos(rid: category.id)
     }
 }

@@ -193,10 +193,26 @@ extension BiliService {
             query["avid"] = "\(video.aid)"
         }
 
+        // 线路 1：WBI 签名 playurl（画质最全）
         if let envelope = try? await APIClient.shared.envelope(
             "/x/player/wbi/playurl",
             query: query,
             signed: true,
+            as: WbiPlayURLData.self
+        ), envelope.code == 0, let data = envelope.data {
+            if let stream = makeStream(from: data) {
+                return stream
+            }
+        }
+
+        // 线路 2：不签名 playurl（WBI 签名失败时兜底）
+        var plainQuery = query
+        plainQuery["platform"] = "html5"
+        plainQuery.removeValue(forKey: "fnval")
+        if let envelope = try? await APIClient.shared.envelope(
+            "/x/player/playurl",
+            query: plainQuery,
+            signed: false,
             as: WbiPlayURLData.self
         ), envelope.code == 0, let data = envelope.data {
             if let stream = makeStream(from: data) {
@@ -265,10 +281,33 @@ extension BiliService {
         let muxed = (data.durl ?? []).compactMap { $0.url.flatMap(Self.resolvedHTTPSURL) }.first
         let duration = data.dash?.duration ?? ((data.timelength ?? 0) / 1000.0)
         guard !videos.isEmpty || muxed != nil else { return nil }
+
+        // 自定义 CDN：替换播放地址域名（设置里留空则自动选择）
+        let custom = SettingsStore.shared.customCDN
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let rehost: (URL) -> URL = { url in
+            guard !custom.isEmpty, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+            let hostOnly = custom.replacingOccurrences(of: "https://", with: "")
+                .replacingOccurrences(of: "http://", with: "")
+                .split(separator: "/").first.map(String.init) ?? custom
+            if !hostOnly.isEmpty, URL(string: "https://" + hostOnly) != nil {
+                components.host = hostOnly
+                components.scheme = "https"
+                return components.url ?? url
+            }
+            return url
+        }
+
         return PlayStream(
-            muxedURL: muxed,
-            videoTracks: videos,
-            audioTracks: audios,
+            muxedURL: muxed.map(rehost),
+            videoTracks: videos.map {
+                DashVideoTrack(qn: $0.qn, url: rehost($0.url), codecid: $0.codecid,
+                               codecs: $0.codecs, width: $0.width, height: $0.height,
+                               bandwidth: $0.bandwidth, frameRate: $0.frameRate)
+            },
+            audioTracks: audios.map {
+                DashAudioTrack(id: $0.id, url: rehost($0.url), codecs: $0.codecs, bandwidth: $0.bandwidth)
+            },
             qualities: qualities,
             duration: duration
         )

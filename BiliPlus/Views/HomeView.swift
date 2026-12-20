@@ -54,7 +54,7 @@ struct HomeView: View {
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
         case .double:
-            return [GridItem(.adaptive(minimum: 165), spacing: 12)]
+            return [GridItem(.adaptive(minimum: 165), spacing: 10)]
         case .single, .compactSingle:
             return [GridItem(.flexible())]
         }
@@ -71,6 +71,19 @@ struct HomeView: View {
             .padding(.bottom, 24)
         }
         .background(WallpaperBackground())
+        .overlay(alignment: .topTrailing) {
+            NavigationLink(value: Route.search) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                    .frame(width: 40, height: 40)
+                    .appGlass(.circle)
+            }
+            .buttonStyle(PressableButtonStyle())
+            .padding(.trailing, 12)
+            .padding(.top, 4)
+            .offset(y: -2)
+        }
         .task(id: feed) {
             if loadedFeeds.contains(feed) && !SettingsStore.shared.refreshOnLaunch {
                 return
@@ -86,55 +99,12 @@ struct HomeView: View {
     // MARK: - 顶栏（PiliPlus 布局：搜索框 + 头像 + 下划线标签）
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                NavigationLink(value: Route.search) {
-                    HStack(spacing: 8) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 16, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        Text(SettingsStore.shared.enableSearchWord ? L10n.t("搜索视频、UP 主", "Search videos & creators", traditional: "搜尋影片、UP 主") : L10n.t("搜索", "Search", traditional: "搜尋"))
-                            .font(.system(size: 16))
-                            .foregroundStyle(.secondary)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(height: 42)
-                    .background(
-                        Color(uiColor: .secondarySystemGroupedBackground),
-                        in: Capsule()
-                    )
-                    .overlay(
-                        Capsule().stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
-                    )
-                }
-                .buttonStyle(PressableButtonStyle())
-
-                NavigationLink(value: Route.settings) {
-                    if AccountStore.shared.isSignedIn {
-                        AsyncAvatar(url: AccountStore.shared.profile.avatar, size: 38)
-                    } else {
-                        ZStack {
-                            Circle().fill(Color(uiColor: .secondarySystemGroupedBackground))
-                            Image(systemName: "person.crop.circle.fill")
-                                .font(.system(size: 26))
-                                .foregroundStyle(SettingsStore.shared.accent.color.opacity(0.85))
-                        }
-                        .frame(width: 38, height: 38)
-                    }
-                }
-                .buttonStyle(PressableButtonStyle())
-                .accessibilityLabel("设置")
-            }
-
-            tabs
-        }
+        tabs
     }
 
     private var tabs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
-                if SettingsStore.shared.centerTabs { Spacer(minLength: 0) }
                 ForEach(visibleFeeds) { item in
                     Button {
                         if SettingsStore.shared.vibrationFeedback {
@@ -144,30 +114,35 @@ struct HomeView: View {
                             feed = item
                         }
                     } label: {
-                        VStack(spacing: 6) {
-                            Text(item.title)
-                                .font(.system(size: 16, weight: feed == item ? .semibold : .regular))
-                                .foregroundStyle(feed == item ? Color.primary : Color.secondary)
-                            ZStack {
-                                Capsule().fill(Color.clear).frame(width: 22, height: 3)
-                                if feed == item {
-                                    Capsule()
-                                        .fill(SettingsStore.shared.accent.color)
-                                        .frame(width: 22, height: 3)
-                                        .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
+                        Text(item.title)
+                            .font(.system(size: 16, weight: feed == item ? .semibold : .regular))
+                            .foregroundStyle(feed == item ? .white : .primary)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 9)
+                            .background(
+                                Group {
+                                    if feed == item {
+                                        Capsule()
+                                            .fill(SettingsStore.shared.accent.color)
+                                            .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
+                                    } else {
+                                        Capsule().fill(Color.clear)
+                                    }
                                 }
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.top, 4)
-                        .contentShape(Rectangle())
+                            )
+                            .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                 }
-                if SettingsStore.shared.centerTabs { Spacer(minLength: 0) }
             }
-            .frame(minWidth: SettingsStore.shared.centerTabs ? UIScreen.main.bounds.width - 24 : nil)
-            .padding(.horizontal, 2)
+            .padding(4)
+            .background(
+                Capsule()
+                    .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
+            )
+            .overlay(
+                Capsule().stroke(Color.primary.opacity(0.05), lineWidth: 0.5)
+            )
         }
         .scrollClipDisabled()
     }

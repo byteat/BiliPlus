@@ -129,11 +129,6 @@ struct RootTabView: View {
                         Label(AppTab.mine.title, systemImage: AppTab.mine.symbol)
                     }
                 }
-                Tab(value: AppTab.search, role: .search) {
-                    tabContent(for: .search)
-                } label: {
-                    Label(AppTab.search.title, systemImage: AppTab.search.symbol)
-                }
             }
             .tint(SettingsStore.shared.accent.color)
             .navigationDestination(for: Route.self) { route in

@@ -317,14 +317,16 @@ struct PlayerView: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 8) {
-            topBar
-            Spacer(minLength: 0)
-            bottomBar
+        GlassEffectContainer(spacing: 8) {
+            VStack(spacing: 8) {
+                topBar
+                Spacer(minLength: 0)
+                bottomBar
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
+            .foregroundStyle(.white)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 10)
-        .foregroundStyle(.white)
     }
 
     private var topBar: some View {
@@ -367,8 +369,7 @@ struct PlayerView: View {
                 .font(.caption2.weight(.semibold))
                 .padding(.horizontal, 9)
                 .frame(height: 28)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 0.5))
+                .appGlass(.capsule)
                 .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -381,8 +382,7 @@ struct PlayerView: View {
                       : "bubble.left.and.bubble.right")
                     .font(.system(size: 13, weight: .semibold))
                     .frame(width: 32, height: 28)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 0.5))
+                    .appGlass(.capsule)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -421,8 +421,7 @@ struct PlayerView: View {
                 Image(systemName: "ellipsis")
                     .font(.system(size: 14, weight: .semibold))
                     .frame(width: 32, height: 28)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 0.5))
+                    .appGlass(.capsule)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -481,13 +480,7 @@ struct PlayerView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
-        .background {
-            ZStack {
-                Capsule().fill(.ultraThinMaterial)
-                Capsule().fill(.black.opacity(0.32))
-            }
-        }
-        .overlay(Capsule().stroke(.white.opacity(0.2), lineWidth: 0.5))
+        .appGlass(.capsule)
         .foregroundStyle(.white)
     }
 

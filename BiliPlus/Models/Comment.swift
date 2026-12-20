@@ -50,28 +50,28 @@ struct Comment: Identifiable, Hashable, Decodable {
         isUploader = (try c.decodeIfPresent(Int.self, forKey: .isUploader) ?? 0) == 1
         replies = try c.decodeIfPresent([Comment].self, forKey: .replies) ?? []
 
-        let member = try c.nestedContainer(keyedBy: MemberKeys.self, forKey: .member)
-        author = try member.decodeIfPresent(String.self, forKey: .name) ?? "匿名用户"
-        avatar = try member.decodeIfPresent(String.self, forKey: .avatar) ?? ""
-        if let midInt = try? member.decodeIfPresent(Int.self, forKey: .mid) {
-            authorMid = midInt
-        } else if let midString = try? member.decodeIfPresent(String.self, forKey: .mid) {
-            authorMid = Int(midString) ?? 0
+        let member = try? c.nestedContainer(keyedBy: MemberKeys.self, forKey: .member)
+        author = member?.decodeIfPresent(String.self, forKey: .name) ?? "匿名用户"
+        avatar = member?.decodeIfPresent(String.self, forKey: .avatar) ?? ""
+        if let midInt = try? member?.decodeIfPresent(Int.self, forKey: .mid) {
+            authorMid = midInt ?? 0
+        } else if let midString = try? member?.decodeIfPresent(String.self, forKey: .mid) {
+            authorMid = Int(midString ?? "") ?? 0
         } else {
             authorMid = 0
         }
-        var levelValue = try member.decodeIfPresent(Int.self, forKey: .level) ?? 0
+        var levelValue = member?.decodeIfPresent(Int.self, forKey: .level) ?? 0
         if levelValue == 0,
-           let info = try? member.nestedContainer(keyedBy: LevelKeys.self, forKey: .levelInfo) {
+           let info = try? member?.nestedContainer(keyedBy: LevelKeys.self, forKey: .levelInfo) {
             levelValue = try info.decodeIfPresent(Int.self, forKey: .currentLevel) ?? 0
         }
         level = levelValue
 
-        let body = try c.nestedContainer(keyedBy: ContentKeys.self, forKey: .content)
-        content = try body.decodeIfPresent(String.self, forKey: .message) ?? ""
-        var images = try body.decodeIfPresent([String].self, forKey: .images) ?? []
+        let body = try? c.nestedContainer(keyedBy: ContentKeys.self, forKey: .content)
+        content = body?.decodeIfPresent(String.self, forKey: .message) ?? ""
+        var images = body?.decodeIfPresent([String].self, forKey: .images) ?? []
         if images.isEmpty,
-           let pictures = try? body.decodeIfPresent([Picture].self, forKey: .pictures) {
+           let pictures = try? body?.decodeIfPresent([Picture].self, forKey: .pictures) {
             images = pictures.map(\.imgSrc)
         }
         imageURLs = images
