@@ -81,6 +81,12 @@ struct RootTabView: View {
             initialPath.append(Route.search)
         } else if args.contains("--screenshot-downloads") || args.contains("--screenshot-download") {
             initialPath.append(Route.downloads)
+        } else if args.contains("--screenshot-history") {
+            initialPath.append(Route.history)
+        } else if args.contains("--screenshot-watchlater") {
+            initialPath.append(Route.watchLater)
+        } else if args.contains("--screenshot-favorites") {
+            initialPath.append(Route.favorites)
         } else if args.contains("--screenshot-category") {
             initialSelection = .category
         }

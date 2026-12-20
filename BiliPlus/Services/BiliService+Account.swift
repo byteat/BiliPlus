@@ -20,6 +20,45 @@ struct FavoritePage {
     let total: Int
 }
 
+/// 历史记录游标分页的一页结果
+struct HistoryPage {
+    let entries: [HistoryEntry]
+    let max: Int
+    let viewAt: Int
+    let hasMore: Bool
+}
+
+/// 稍后再看分页的一页结果
+struct WatchLaterPage {
+    let videos: [Video]
+    let hasMore: Bool
+    let total: Int
+}
+
+/// 收藏夹内视频排序方式（对应 `/x/v3/fav/resource/list` 的 order 参数）
+enum FavOrder: String, CaseIterable, Identifiable {
+    case mtime
+    case view
+    case pubtime
+
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .mtime: return "最近收藏"
+        case .view: return "最多播放"
+        case .pubtime: return "最近投稿"
+        }
+    }
+}
+
+/// 收藏视频在收藏夹之间的移动 / 复制
+enum FavTransferMode {
+    case move
+    case copy
+
+    var title: String { self == .move ? "移动" : "复制" }
+}
+
 // MARK: - 响应模型
 
 private struct QRGenerateData: Decodable {
@@ -81,6 +120,7 @@ private struct WatchLaterData: Decodable {
         let stat: Stat?
     }
     let list: [Item]?
+    let count: Int?
 }
 
 private struct FavFoldersData: Decodable {
@@ -154,7 +194,18 @@ private struct HistoryData: Decodable {
             case authorFace = "author_face"
         }
     }
+    struct Cursor: Decodable {
+        let max: Int?
+        let viewAt: Int?
+        let business: String?
+        let ps: Int?
+        private enum CodingKeys: String, CodingKey {
+            case max, business, ps
+            case viewAt = "view_at"
+        }
+    }
     let list: [Item]?
+    let cursor: Cursor?
 }
 
 // MARK: - 扫码登录
@@ -299,38 +350,67 @@ extension BiliService {
         )
     }
 
-    func watchLaterVideos() async -> [Video] {
-        guard CredentialStore.current != nil else { return [] }
-        do {
-            let envelope = try await APIClient.shared.envelope(
-                "/x/v2/history/toview/web",
-                as: WatchLaterData.self
-            )
-            guard envelope.code == 0, let list = envelope.data?.list else { return [] }
-            return list.compactMap { item in
-                guard let bvid = item.bvid, !bvid.isEmpty else { return nil }
-                return Video(
-                    bvid: bvid,
-                    aid: item.aid ?? 0,
-                    cid: item.cid ?? 0,
-                    title: (item.title ?? "未命名视频").strippingBiliHTML,
-                    coverURL: item.pic ?? "",
-                    duration: item.duration ?? 0,
-                    publishedAt: item.pubdate.map { Date(timeIntervalSince1970: TimeInterval($0)) },
-                    uploader: Uploader(
-                        id: item.owner?.mid ?? 0,
-                        name: item.owner?.name ?? "",
-                        face: item.owner?.face ?? ""
-                    ),
-                    stats: VideoStats(
-                        view: item.stat?.view ?? 0,
-                        danmaku: item.stat?.danmaku ?? 0
-                    )
-                )
-            }
-        } catch {
-            return []
+    /// 稍后再看分页（真实接口 `/x/v2/history/toview/web`，支持关键词 `key` 与分页 `pn/ps`）。
+    func watchLaterPage(page: Int = 1, keyword: String = "", pageSize: Int = 20) async -> WatchLaterPage {
+        guard CredentialStore.current != nil else {
+            return WatchLaterPage(videos: [], hasMore: false, total: 0)
         }
+        let current = max(1, page)
+        let query: [String: String] = [
+            "pn": "\(current)",
+            "ps": "\(pageSize)",
+            "key": keyword,
+            "viewed": "0",
+            "asc": "false",
+            "need_split": "true",
+            "web_location": "333.881",
+        ]
+        var envelope: APIEnvelope<WatchLaterData>?
+        if let signed = try? await APIClient.shared.envelope(
+            "/x/v2/history/toview/web",
+            query: query,
+            signed: true,
+            as: WatchLaterData.self
+        ), signed.code == 0 {
+            envelope = signed
+        } else if let plain = try? await APIClient.shared.envelope(
+            "/x/v2/history/toview/web",
+            query: query,
+            as: WatchLaterData.self
+        ), plain.code == 0 {
+            envelope = plain
+        }
+        guard let data = envelope?.data, let list = data.list else {
+            return WatchLaterPage(videos: [], hasMore: false, total: 0)
+        }
+        let videos = list.compactMap { item -> Video? in
+            guard let bvid = item.bvid, !bvid.isEmpty else { return nil }
+            return Video(
+                bvid: bvid,
+                aid: item.aid ?? 0,
+                cid: item.cid ?? 0,
+                title: (item.title ?? "未命名视频").strippingBiliHTML,
+                coverURL: item.pic ?? "",
+                duration: item.duration ?? 0,
+                publishedAt: item.pubdate.map { Date(timeIntervalSince1970: TimeInterval($0)) },
+                uploader: Uploader(
+                    id: item.owner?.mid ?? 0,
+                    name: item.owner?.name ?? "",
+                    face: item.owner?.face ?? ""
+                ),
+                stats: VideoStats(
+                    view: item.stat?.view ?? 0,
+                    danmaku: item.stat?.danmaku ?? 0
+                )
+            )
+        }
+        let total = max(data.count ?? videos.count, videos.count)
+        let hasMore = videos.count >= pageSize && (data.count.map { _ in total > current * pageSize } ?? true)
+        return WatchLaterPage(videos: videos, hasMore: hasMore, total: total)
+    }
+
+    func watchLaterVideos() async -> [Video] {
+        await watchLaterPage().videos
     }
 
     func favoriteFolders(mid: Int) async -> [FavoriteFolder] {
@@ -356,7 +436,12 @@ extension BiliService {
         }
     }
 
-    func favoriteVideos(mediaID: Int, page: Int = 1) async -> FavoritePage {
+    func favoriteVideos(
+        mediaID: Int,
+        page: Int = 1,
+        order: FavOrder = .mtime,
+        keyword: String = ""
+    ) async -> FavoritePage {
         guard CredentialStore.current != nil else {
             return FavoritePage(title: "收藏夹", videos: [], hasMore: false, total: 0)
         }
@@ -368,10 +453,10 @@ extension BiliService {
                     "pn": "\(max(1, page))",
                     "ps": "20",
                     "platform": "web",
-                    "order": "mtime",
+                    "order": order.rawValue,
                     "type": "0",
                     "tid": "0",
-                    "keyword": "",
+                    "keyword": keyword,
                 ],
                 as: FavResourceData.self
             )
@@ -404,9 +489,17 @@ extension BiliService {
         }
     }
 
-    func historyEntries() async -> [HistoryEntry] {
-        guard CredentialStore.current != nil else { return [] }
-        let query = ["type": "archive", "ps": "20", "max": "0", "view_at": "0"]
+    /// 历史记录游标分页（真实接口 `/x/web-interface/history/cursor`，`max`/`view_at` 来自上一页 cursor）。
+    func historyPage(max: Int = 0, viewAt: Int = 0) async -> HistoryPage {
+        guard CredentialStore.current != nil else {
+            return HistoryPage(entries: [], max: 0, viewAt: 0, hasMore: false)
+        }
+        let query = [
+            "type": "archive",
+            "ps": "20",
+            "max": "\(max)",
+            "view_at": "\(viewAt)",
+        ]
 
         var data: HistoryData?
         if let envelope = try? await APIClient.shared.envelope(
@@ -425,12 +518,14 @@ extension BiliService {
            ), envelope.code == 0 {
             data = envelope.data
         }
-        guard let list = data?.list else { return [] }
+        guard let data, let list = data.list else {
+            return HistoryPage(entries: [], max: 0, viewAt: 0, hasMore: false)
+        }
 
-        return list.compactMap { item in
+        let entries: [HistoryEntry] = list.compactMap { item -> HistoryEntry? in
             guard let bvid = item.bvid, !bvid.isEmpty else { return nil }
-            let duration = max(item.duration ?? 0, 1)
-            let progress = max(0, min(item.progress ?? 0, duration))
+            let duration = Swift.max(item.duration ?? 0, 1)
+            let progress = Swift.max(0, Swift.min(item.progress ?? 0, duration))
             let video = Video(
                 bvid: bvid,
                 aid: item.aid ?? 0,
@@ -452,6 +547,14 @@ extension BiliService {
                 duration: Double(duration)
             )
         }
+        let cursorMax = data.cursor?.max ?? 0
+        let cursorViewAt = data.cursor?.viewAt ?? 0
+        let hasMore = entries.count >= 20 && (cursorMax != 0 || cursorViewAt != 0)
+        return HistoryPage(entries: entries, max: cursorMax, viewAt: cursorViewAt, hasMore: hasMore)
+    }
+
+    func historyEntries() async -> [HistoryEntry] {
+        await historyPage().entries
     }
 }
 

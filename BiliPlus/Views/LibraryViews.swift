@@ -28,7 +28,21 @@ struct SignInRequiredView: View {
 
 struct WatchLaterView: View {
     @State private var videos: [Video] = []
+    @State private var page = 1
+    @State private var hasMore = false
+    @State private var total = 0
     @State private var isLoading = true
+    @State private var isLoadingMore = false
+    @State private var editing = false
+    @State private var searchText = ""
+    @State private var notice = ""
+    @State private var showNotice = false
+    @State private var showClearConfirm = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var keyword: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
@@ -41,6 +55,7 @@ struct WatchLaterView: View {
         ScrollView {
             if !AccountStore.shared.isSignedIn {
                 SignInRequiredView(message: "登录后即可查看稍后再看列表")
+                    .padding(.top, 20)
             } else if isLoading && videos.isEmpty {
                 ProgressView("正在加载稍后再看…")
                     .frame(maxWidth: .infinity)
@@ -48,36 +63,216 @@ struct WatchLaterView: View {
             } else if videos.isEmpty {
                 EmptyStateView(
                     symbol: "bookmark",
-                    title: "稍后再看是空的",
-                    message: "在视频播放页点击更多菜单加入稍后再看"
+                    title: keyword.isEmpty ? "稍后再看是空的" : "没有匹配的视频",
+                    message: keyword.isEmpty ? "在视频播放页点击更多菜单加入稍后再看" : "换个关键词再试"
                 )
                 .padding(.top, 50)
-            } else {
-                LazyVGrid(columns: gridColumns, spacing: 14) {
-                    ForEach(videos) { video in
-                        VideoCard(video: video)
-                    }
+                if hasMore {
+                    loadMoreButton
+                        .padding(.top, 12)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+            } else {
+                if editing {
+                    LazyVStack(spacing: 10) {
+                        ForEach(videos) { video in
+                            HStack(spacing: 8) {
+                                watchLaterRow(video)
+                                Button(role: .destructive) {
+                                    delete(video)
+                                } label: {
+                                    Image(systemName: "trash.circle.fill")
+                                        .font(.title3)
+                                        .frame(width: 44, height: 44)
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("从稍后再看移除 \(video.title)")
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                } else {
+                    LazyVGrid(columns: gridColumns, spacing: 14) {
+                        ForEach(videos) { video in
+                            VideoCard(video: video)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                }
+
+                if hasMore {
+                    loadMoreButton
+                        .padding(.top, 4)
+                        .padding(.bottom, 24)
+                }
             }
         }
         .background(WallpaperBackground())
         .navigationTitle("稍后再看")
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
-        .refreshable { await load() }
+        .searchable(text: $searchText, prompt: "搜索稍后再看")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                if AccountStore.shared.isSignedIn && !videos.isEmpty {
+                    Button(editing ? "完成" : "编辑") {
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) { editing.toggle() }
+                    }
+                }
+            }
+            ToolbarItem(placement: .bottomBar) {
+                if editing && !videos.isEmpty {
+                    Button(role: .destructive) {
+                        showClearConfirm = true
+                    } label: {
+                        Label("清空稍后再看", systemImage: "trash")
+                    }
+                }
+            }
+        }
+        .alert("提示", isPresented: $showNotice) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(notice)
+        }
+        .confirmationDialog("清空稍后再看？", isPresented: $showClearConfirm, titleVisibility: .visible) {
+            Button("清空", role: .destructive) { clearAll() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将调用 B 站接口清空账号下的稍后再看列表，无法撤销。")
+        }
+        // 搜索词变化（含首次出现）时防抖 350ms 后按关键词从第 1 页重新加载
+        .task(id: searchText) {
+            if !keyword.isEmpty {
+                try? await Task.sleep(for: .milliseconds(350))
+            }
+            guard !Task.isCancelled else { return }
+            await load(reset: true)
+        }
+        .refreshable { await load(reset: true) }
+    }
+
+    private var loadMoreButton: some View {
+        Button {
+            Task { await load(reset: false) }
+        } label: {
+            HStack(spacing: 6) {
+                if isLoadingMore { ProgressView().controlSize(.small) }
+                Text(isLoadingMore ? "加载中…" : "加载更多")
+                    .font(.caption.weight(.medium))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+        }
+        .buttonStyle(.plain)
+        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .disabled(isLoadingMore)
+    }
+
+    @ViewBuilder
+    private func watchLaterRow(_ video: Video) -> some View {
+        HStack(spacing: 12) {
+            CoverImage(url: video.coverURL, cornerRadius: 10)
+                .frame(width: 118, height: 70)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(video.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                Text(video.uploader.name)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(video.durationLabel)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .appSurfaceBorder(cornerRadius: 18)
     }
 
     @MainActor
-    private func load() async {
+    private func load(reset: Bool) async {
         guard AccountStore.shared.isSignedIn else {
             isLoading = false
+            isLoadingMore = false
             return
         }
-        isLoading = true
-        defer { isLoading = false }
-        videos = await BiliService.shared.watchLaterVideos()
+        if reset {
+            isLoading = true
+            isLoadingMore = false
+        } else {
+            guard hasMore, !isLoadingMore else { return }
+            isLoadingMore = true
+        }
+        defer {
+            isLoading = false
+            isLoadingMore = false
+        }
+        let requestedKeyword = keyword
+        let targetPage = reset ? 1 : page + 1
+        let result = await BiliService.shared.watchLaterPage(page: targetPage, keyword: requestedKeyword)
+        // 丢弃过期响应：等待期间搜索词已变化
+        guard requestedKeyword == keyword else { return }
+        page = targetPage
+        hasMore = result.hasMore
+        total = result.total
+        if reset {
+            videos = result.videos
+        } else {
+            let existing = Set(videos.map(\.id))
+            videos.append(contentsOf: result.videos.filter { !existing.contains($0.id) })
+        }
+    }
+
+    private func delete(_ video: Video) {
+        Task {
+            let result = await BiliService.shared.removeFromWatchLater(aid: video.aid)
+            if result.ok {
+                await MainActor.run {
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) {
+                        videos.removeAll { $0.id == video.id }
+                        total = max(0, total - 1)
+                        if videos.isEmpty { editing = false }
+                    }
+                }
+                if videos.isEmpty && hasMore {
+                    await load(reset: true)
+                }
+            } else {
+                await MainActor.run {
+                    notice = result.message
+                    showNotice = true
+                }
+            }
+        }
+    }
+
+    private func clearAll() {
+        Task {
+            let result = await BiliService.shared.clearWatchLater()
+            if result.ok {
+                await MainActor.run {
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) {
+                        videos.removeAll()
+                        total = 0
+                        hasMore = false
+                        page = 1
+                        editing = false
+                    }
+                }
+            }
+            await MainActor.run {
+                notice = result.message
+                showNotice = true
+            }
+        }
     }
 }
 
@@ -281,6 +476,26 @@ struct FavoriteVideosView: View {
     @State private var total = 0
     @State private var isLoading = true
     @State private var isLoadingMore = false
+    @State private var order: FavOrder = .mtime
+    @State private var searchText = ""
+    @State private var editing = false
+    @State private var selected: Set<String> = []
+    @State private var transferMode: FavTransferMode = .move
+    @State private var showFolderPicker = false
+    @State private var folders: [FavoriteFolder] = []
+    @State private var isLoadingFolders = false
+    @State private var isTransferring = false
+    @State private var notice = ""
+    @State private var showNotice = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var keyword: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var targetFolders: [FavoriteFolder] {
+        folders.filter { $0.id != mediaID }
+    }
 
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
@@ -298,43 +513,274 @@ struct FavoriteVideosView: View {
             } else if videos.isEmpty {
                 EmptyStateView(
                     symbol: "star",
-                    title: "收藏夹为空",
-                    message: "这个收藏夹里还没有视频"
+                    title: keyword.isEmpty ? "收藏夹为空" : "没有匹配的视频",
+                    message: keyword.isEmpty ? "这个收藏夹里还没有视频" : "换个关键词或排序方式再试"
                 )
                 .padding(.top, 50)
-            } else {
-                LazyVGrid(columns: gridColumns, spacing: 14) {
-                    ForEach(videos) { video in
-                        VideoCard(video: video)
-                    }
+                if hasMore {
+                    loadMoreButton
+                        .padding(.top, 12)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
+            } else {
+                if editing {
+                    LazyVStack(spacing: 10) {
+                        ForEach(videos) { video in
+                            Button {
+                                toggleSelection(video)
+                            } label: {
+                                HStack(spacing: 10) {
+                                    Image(systemName: selected.contains(video.id) ? "checkmark.circle.fill" : "circle")
+                                        .font(.title3)
+                                        .foregroundStyle(selected.contains(video.id)
+                                                          ? SettingsStore.shared.accent.color : .secondary)
+                                    favoriteRow(video)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(video.title)
+                            .accessibilityAddTraits(selected.contains(video.id) ? .isSelected : [])
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                } else {
+                    LazyVGrid(columns: gridColumns, spacing: 14) {
+                        ForEach(videos) { video in
+                            VideoCard(video: video)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                }
 
                 if hasMore {
-                    Button {
-                        Task { await loadMore() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if isLoadingMore { ProgressView().controlSize(.small) }
-                            Text(isLoadingMore ? "加载中…" : "加载更多")
-                                .font(.caption.weight(.medium))
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 10)
-                    }
-                    .buttonStyle(.plain)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                    .disabled(isLoadingMore)
-                    .padding(.bottom, 24)
+                    loadMoreButton
+                        .padding(.top, 4)
+                        .padding(.bottom, 24)
                 }
             }
         }
         .background(WallpaperBackground())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load(reset: true) }
+        .searchable(text: $searchText, prompt: "搜索收藏夹内视频")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                HStack(spacing: 12) {
+                    Menu {
+                        Picker("排序方式", selection: $order) {
+                            ForEach(FavOrder.allCases) { option in
+                                Text(option.title).tag(option)
+                            }
+                        }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("排序方式：\(order.title)")
+
+                    if !videos.isEmpty {
+                        Button(editing ? "完成" : "编辑") {
+                            withAnimation(reduceMotion ? nil : MotionToken.ui) {
+                                editing.toggle()
+                                selected.removeAll()
+                            }
+                        }
+                    }
+                }
+            }
+            ToolbarItem(placement: .bottomBar) {
+                if editing {
+                    HStack(spacing: 20) {
+                        Button {
+                            openFolderPicker(mode: .move)
+                        } label: {
+                            Label("移动到…", systemImage: "folder")
+                        }
+                        .disabled(selected.isEmpty || isTransferring)
+                        Button {
+                            openFolderPicker(mode: .copy)
+                        } label: {
+                            Label("复制到…", systemImage: "doc.on.doc")
+                        }
+                        .disabled(selected.isEmpty || isTransferring)
+                    }
+                }
+            }
+        }
+        .onChange(of: order) { _, _ in
+            Task { await load(reset: true) }
+        }
+        .task(id: searchText) {
+            if !keyword.isEmpty {
+                try? await Task.sleep(for: .milliseconds(350))
+            }
+            guard !Task.isCancelled else { return }
+            await load(reset: true)
+        }
         .refreshable { await load(reset: true) }
+        .sheet(isPresented: $showFolderPicker) {
+            folderPickerSheet
+        }
+        .alert("提示", isPresented: $showNotice) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(notice)
+        }
+    }
+
+    private var loadMoreButton: some View {
+        Button {
+            Task { await load(reset: false) }
+        } label: {
+            HStack(spacing: 6) {
+                if isLoadingMore { ProgressView().controlSize(.small) }
+                Text(isLoadingMore ? "加载中…" : "加载更多")
+                    .font(.caption.weight(.medium))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+        }
+        .buttonStyle(.plain)
+        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .disabled(isLoadingMore)
+    }
+
+    @ViewBuilder
+    private func favoriteRow(_ video: Video) -> some View {
+        HStack(spacing: 12) {
+            CoverImage(url: video.coverURL, cornerRadius: 10)
+                .frame(width: 118, height: 70)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(video.title)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(2)
+                Text(video.uploader.name)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                Text(video.durationLabel)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            Color(uiColor: .secondarySystemGroupedBackground),
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .appSurfaceBorder(cornerRadius: 18)
+    }
+
+    private func toggleSelection(_ video: Video) {
+        if selected.contains(video.id) {
+            selected.remove(video.id)
+        } else {
+            selected.insert(video.id)
+        }
+    }
+
+    private func openFolderPicker(mode: FavTransferMode) {
+        transferMode = mode
+        showFolderPicker = true
+        isLoadingFolders = true
+        Task {
+            if AccountStore.shared.profile.mid == 0 {
+                await AccountStore.shared.refreshProfile()
+            }
+            let list = await BiliService.shared.favoriteFolders(mid: AccountStore.shared.profile.mid)
+            await MainActor.run {
+                folders = list
+                isLoadingFolders = false
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var folderPickerSheet: some View {
+        NavigationStack {
+            Group {
+                if isLoadingFolders {
+                    ProgressView("正在加载收藏夹…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if targetFolders.isEmpty {
+                    EmptyStateView(
+                        symbol: "folder",
+                        title: "没有其他收藏夹",
+                        message: "请先在「我的收藏」中新建一个收藏夹"
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    List(targetFolders) { folder in
+                        Button {
+                            Task { await performTransfer(to: folder) }
+                        } label: {
+                            HStack(spacing: 12) {
+                                CoverImage(url: folder.coverURL, cornerRadius: 8)
+                                    .frame(width: 72, height: 46)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(folder.title)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text("\(folder.mediaCount) 个视频")
+                                        .font(.caption)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if isTransferring {
+                                    ProgressView().controlSize(.small)
+                                }
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isTransferring)
+                    }
+                    .listStyle(.plain)
+                }
+            }
+            .navigationTitle("\(transferMode.title)到收藏夹")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { showFolderPicker = false }
+                        .disabled(isTransferring)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    @MainActor
+    private func performTransfer(to folder: FavoriteFolder) async {
+        let aids = videos.filter { selected.contains($0.id) }.map(\.aid).filter { $0 > 0 }
+        guard !aids.isEmpty else {
+            notice = "选中的视频缺少 aid，无法操作"
+            showNotice = true
+            return
+        }
+        isTransferring = true
+        let mode = transferMode
+        let result = await BiliService.shared.transferFavoriteVideos(
+            aids: aids,
+            from: mediaID,
+            to: folder.id,
+            mode: mode
+        )
+        isTransferring = false
+        showFolderPicker = false
+        notice = result.message
+        showNotice = true
+        if result.ok {
+            selected.removeAll()
+            editing = false
+            await load(reset: true)
+        }
     }
 
     @MainActor
@@ -342,29 +788,34 @@ struct FavoriteVideosView: View {
         if reset {
             page = 1
             isLoading = true
-            videos = []
+            isLoadingMore = false
         } else {
+            guard hasMore, !isLoadingMore else { return }
             isLoadingMore = true
         }
         defer {
             isLoading = false
             isLoadingMore = false
         }
-        let result = await BiliService.shared.favoriteVideos(mediaID: mediaID, page: page)
+        let requestedKeyword = keyword
+        let requestedOrder = order
+        let targetPage = reset ? 1 : page + 1
+        let result = await BiliService.shared.favoriteVideos(
+            mediaID: mediaID,
+            page: targetPage,
+            order: requestedOrder,
+            keyword: requestedKeyword
+        )
+        // 丢弃过期响应：等待期间搜索词或排序方式已变化
+        guard requestedKeyword == keyword, requestedOrder == order else { return }
+        page = targetPage
+        hasMore = result.hasMore
+        total = result.total
         if reset {
             videos = result.videos
-            total = result.total
         } else {
             let existing = Set(videos.map(\.id))
             videos.append(contentsOf: result.videos.filter { !existing.contains($0.id) })
         }
-        hasMore = result.hasMore
-    }
-
-    @MainActor
-    private func loadMore() async {
-        guard !isLoadingMore, hasMore else { return }
-        page += 1
-        await load(reset: false)
     }
 }

@@ -391,4 +391,42 @@ extension BiliService {
         )
         return result.ok ? .success("已移出稍后再看") : result
     }
+
+    /// 清空稍后再看（真实接口 `/x/v2/history/toview/clear`，不带 clean_type 表示清空全部）
+    func clearWatchLater() async -> ActionResult {
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        let result = await performAction("/x/v2/history/toview/clear", form: [:])
+        return result.ok ? .success("已清空稍后再看") : result
+    }
+
+    /// 在收藏夹之间移动 / 复制视频（真实接口 `/x/v3/fav/resource/move` 或 `/copy`）。
+    /// `resources` 格式为 `avid:2,avid:2`（2 = 视频稿件），与上游 `copyOrMoveFav` 一致。
+    func transferFavoriteVideos(
+        aids: [Int],
+        from sourceID: Int,
+        to targetID: Int,
+        mode: FavTransferMode
+    ) async -> ActionResult {
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        let valid = aids.filter { $0 > 0 }
+        guard !valid.isEmpty else { return .failure("请先选择视频") }
+        guard sourceID > 0, targetID > 0, sourceID != targetID else {
+            return .failure("请选择其他收藏夹")
+        }
+        if AccountStore.shared.profile.mid == 0 {
+            await AccountStore.shared.refreshProfile()
+        }
+        let path = mode == .move ? "/x/v3/fav/resource/move" : "/x/v3/fav/resource/copy"
+        let result = await performAction(
+            path,
+            form: [
+                "src_media_id": "\(sourceID)",
+                "tar_media_id": "\(targetID)",
+                "mid": "\(AccountStore.shared.profile.mid)",
+                "resources": valid.map { "\($0):2" }.joined(separator: ","),
+                "platform": "web",
+            ]
+        )
+        return result.ok ? .success(mode == .move ? "已移动 \(valid.count) 个视频" : "已复制 \(valid.count) 个视频") : result
+    }
 }

@@ -7,6 +7,12 @@ final class AccountStore {
 
     var profile: AccountProfile = .guest
     var history: [HistoryEntry] = []
+    /// 历史记录游标分页状态（`/x/web-interface/history/cursor`）
+    var historyHasMore = false
+    var isLoadingMoreHistory = false
+    var isRefreshingHistory = false
+    private var historyMax = 0
+    private var historyViewAt = 0
 
     private let profileKey = "biliplus.profile"
 
@@ -75,11 +81,36 @@ final class AccountStore {
 
     func refreshHistory() async {
         guard isSignedIn else { return }
-        let remote = await BiliService.shared.historyEntries()
-        guard !remote.isEmpty else { return }
-        let remoteIDs = Set(remote.map(\.id))
+        isRefreshingHistory = true
+        defer { isRefreshingHistory = false }
+        let page = await BiliService.shared.historyPage(max: 0, viewAt: 0)
+        historyMax = page.max
+        historyViewAt = page.viewAt
+        historyHasMore = page.hasMore
+        guard !page.entries.isEmpty else {
+            historyHasMore = false
+            return
+        }
+        let remoteIDs = Set(page.entries.map(\.id))
         let localOnly = history.filter { !remoteIDs.contains($0.id) }
-        history = remote + localOnly
+        history = page.entries + localOnly
+    }
+
+    /// 加载下一页历史记录（游标来自上一页 cursor.max / cursor.view_at）。
+    func loadMoreHistory() async {
+        guard isSignedIn, historyHasMore, !isLoadingMoreHistory else { return }
+        isLoadingMoreHistory = true
+        defer { isLoadingMoreHistory = false }
+        let page = await BiliService.shared.historyPage(max: historyMax, viewAt: historyViewAt)
+        historyMax = page.max
+        historyViewAt = page.viewAt
+        historyHasMore = page.hasMore
+        guard !page.entries.isEmpty else { return }
+        let existing = Set(history.map(\.id))
+        let fresh = page.entries.filter { !existing.contains($0.id) }
+        guard !fresh.isEmpty else { return }
+        history.append(contentsOf: fresh)
+        history.sort { $0.watchedAt > $1.watchedAt }
     }
 
     /// App 启动 / 进入我的页时调用
@@ -96,6 +127,9 @@ final class AccountStore {
         CredentialStore.clear()
         profile = .guest
         history.removeAll()
+        historyHasMore = false
+        historyMax = 0
+        historyViewAt = 0
         UserDefaults.standard.removeObject(forKey: profileKey)
         SearchCache.clear()
     }

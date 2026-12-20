@@ -167,20 +167,56 @@ struct HistoryView: View {
     @State private var searchText = ""
     @State private var notice = ""
     @State private var showNotice = false
+    @State private var showClearConfirm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var trimmedQuery: String {
+        searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// `.searchable` 的搜索词在本地对已加载的历史记录按标题 / UP 主名过滤（不区分大小写）。
+    private var filteredHistory: [HistoryEntry] {
+        let all = AccountStore.shared.history
+        guard !trimmedQuery.isEmpty else { return all }
+        return all.filter { entry in
+            entry.video.title.localizedCaseInsensitiveContains(trimmedQuery)
+                || entry.video.uploader.name.localizedCaseInsensitiveContains(trimmedQuery)
+        }
+    }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
-                if AccountStore.shared.history.isEmpty {
-                    EmptyStateView(
-                        symbol: "clock.arrow.circlepath",
-                        title: "暂无观看记录",
-                        message: "观看视频后会自动记录到这里（隐身模式下不记录）"
-                    )
-                } else {
+            if !AccountStore.shared.isSignedIn {
+                SignInRequiredView(message: "登录后即可同步观看历史记录")
+                    .padding(.top, 20)
+            } else if AccountStore.shared.isRefreshingHistory && AccountStore.shared.history.isEmpty {
+                ProgressView("正在加载历史记录…")
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 80)
+            } else if filteredHistory.isEmpty {
+                VStack(spacing: 16) {
+                    if trimmedQuery.isEmpty {
+                        EmptyStateView(
+                            symbol: "clock.arrow.circlepath",
+                            title: "暂无观看记录",
+                            message: "观看视频后会自动记录到这里（隐身模式下不记录）"
+                        )
+                    } else {
+                        EmptyStateView(
+                            symbol: "magnifyingglass",
+                            title: "没有匹配的观看记录",
+                            message: "换个关键词，或加载更多历史记录后再试"
+                        )
+                    }
+                    if AccountStore.shared.historyHasMore {
+                        loadMoreButton
+                    }
+                }
+                .padding(.top, 30)
+            } else {
+                VStack(spacing: 16) {
                     ForEach(groups, id: \.self) { group in
-                        let entries = AccountStore.shared.history.filter { $0.group == group }
+                        let entries = filteredHistory.filter { $0.group == group }
                         if !entries.isEmpty {
                             SectionHeader(title: group)
                             ForEach(entries) { entry in
@@ -192,8 +228,10 @@ struct HistoryView: View {
                                         } label: {
                                             Image(systemName: "trash.circle.fill")
                                                 .font(.title3)
+                                                .frame(width: 44, height: 44)
                                         }
                                         .buttonStyle(.plain)
+                                        .accessibilityLabel("删除 \(entry.video.title)")
                                     }
                                 } else {
                                     NavigationLink(value: Route.video(entry.video)) {
@@ -204,18 +242,32 @@ struct HistoryView: View {
                             }
                         }
                     }
+                    if AccountStore.shared.historyHasMore {
+                        loadMoreButton
+                    }
                 }
+                .padding(16)
+                .padding(.bottom, 30)
             }
-            .padding(16)
-            .padding(.bottom, 30)
         }
         .background(WallpaperBackground())
         .navigationTitle("历史记录")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button(editing ? "完成" : "编辑") {
-                    withAnimation(reduceMotion ? nil : MotionToken.ui) { editing.toggle() }
+                if AccountStore.shared.isSignedIn && !AccountStore.shared.history.isEmpty {
+                    Button(editing ? "完成" : "编辑") {
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) { editing.toggle() }
+                    }
+                }
+            }
+            ToolbarItem(placement: .bottomBar) {
+                if editing && !AccountStore.shared.history.isEmpty {
+                    Button(role: .destructive) {
+                        showClearConfirm = true
+                    } label: {
+                        Label("清空历史", systemImage: "trash")
+                    }
                 }
             }
         }
@@ -225,12 +277,37 @@ struct HistoryView: View {
         } message: {
             Text(notice)
         }
+        .confirmationDialog("清空全部观看历史？", isPresented: $showClearConfirm, titleVisibility: .visible) {
+            Button("清空历史", role: .destructive) { clearAll() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("将调用 B 站接口删除账号下的全部观看历史，无法撤销。")
+        }
         .task {
             await AccountStore.shared.bootstrap()
         }
         .refreshable {
             await AccountStore.shared.refreshHistory()
         }
+    }
+
+    private var loadMoreButton: some View {
+        Button {
+            Task { await AccountStore.shared.loadMoreHistory() }
+        } label: {
+            HStack(spacing: 6) {
+                if AccountStore.shared.isLoadingMoreHistory {
+                    ProgressView().controlSize(.small)
+                }
+                Text(AccountStore.shared.isLoadingMoreHistory ? "加载中…" : "加载更多")
+                    .font(.caption.weight(.medium))
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 10)
+        }
+        .buttonStyle(.plain)
+        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .disabled(AccountStore.shared.isLoadingMoreHistory)
     }
 
     @ViewBuilder
@@ -282,6 +359,23 @@ struct HistoryView: View {
                     notice = result.message
                     showNotice = true
                 }
+            }
+        }
+    }
+
+    private func clearAll() {
+        Task {
+            let result = await BiliService.shared.clearHistory()
+            if result.ok {
+                AccountStore.shared.history.removeAll()
+                AccountStore.shared.historyHasMore = false
+                await MainActor.run {
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { editing = false }
+                }
+            }
+            await MainActor.run {
+                notice = result.message
+                showNotice = true
             }
         }
     }
