@@ -10,6 +10,8 @@ struct DynamicDetailView: View {
     @State private var dynamicID = 0
     @State private var notice = ""
     @State private var showNotice = false
+    @State private var showRepost = false
+    @State private var repostText = ""
 
     var body: some View {
         ScrollView {
@@ -82,9 +84,7 @@ struct DynamicDetailView: View {
                             }
                             statButton(system: "bubble.left", title: compactNumber(item.comments), active: false) {}
                             statButton(system: "square.and.arrow.up", title: compactNumber(item.shares), active: false) {
-                                UIPasteboard.general.string = "https://t.bilibili.com/\(item.id)"
-                                notice = "动态链接已复制"
-                                showNotice = true
+                                showRepost = true
                             }
                         }
                     }
@@ -111,6 +111,19 @@ struct DynamicDetailView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(notice)
+        }
+        .alert("转发动态", isPresented: $showRepost) {
+            TextField("说点什么（可选）", text: $repostText)
+            Button("取消", role: .cancel) { repostText = "" }
+            Button("转发") {
+                let text = repostText
+                repostText = ""
+                Task {
+                    let result = await BiliService.shared.repostDynamic(dynamicID: item.id, text: text)
+                    notice = result.message
+                    showNotice = true
+                }
+            }
         }
     }
 

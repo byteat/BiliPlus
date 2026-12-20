@@ -106,6 +106,46 @@ extension BiliService {
         return result.ok ? .success(favorite ? "已加入收藏" : "已取消收藏") : result
     }
 
+    /// 转发动态
+    func repostDynamic(dynamicID: String, text: String) async -> ActionResult {
+        guard !dynamicID.isEmpty else { return .failure("缺少动态 ID") }
+        guard CredentialStore.current != nil else { return .failure("请先登录") }
+        guard let mid = (AccountStore.shared.profile.mid as Int?), mid > 0 else {
+            return .failure("账号信息未加载")
+        }
+        let uploadID = "\(mid)_\(Int(Date().timeIntervalSince1970))_\(Int.random(in: 1000...9999))"
+        let dynamicRequest: [String: Any] = [
+            "content": [
+                "contents": [
+                    ["raw_text": text, "type": 1, "biz_id": ""]
+                ]
+            ],
+            "scene": 4,
+            "upload_id": uploadID,
+            "meta": [
+                "app_meta": ["from": "create.dynamic.web", "mobi_app": "web"]
+            ]
+        ]
+        let webRepostSrc: [String: Any] = ["dyn_id_str": dynamicID]
+        let body: [String: Any] = [
+            "dyn_req": dynamicRequest,
+            "web_repost_src": webRepostSrc,
+        ]
+        guard let json = try? JSONSerialization.data(withJSONObject: body),
+              let jsonString = String(data: json, encoding: .utf8) else {
+            return .failure("参数构造失败")
+        }
+        do {
+            let response = try await APIClient.shared.postForm(
+                "/x/dynamic/repost",
+                form: ["dyn_req": jsonString, "platform": "web"]
+            )
+            return response.code == 0 ? .success("转发成功") : .failure(response.message ?? "转发失败")
+        } catch {
+            return .failure("网络错误，请稍后重试")
+        }
+    }
+
     /// 动态点赞 / 取消点赞
     func thumbDynamic(dynamicID: String, like: Bool) async -> ActionResult {
         guard !dynamicID.isEmpty else { return .failure("缺少动态 ID") }
