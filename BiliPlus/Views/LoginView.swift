@@ -21,6 +21,23 @@ struct LoginView: View {
     @State private var reloadToken = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    init() {
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("--screenshot-login-sms") {
+            _tab = State(initialValue: .sms)
+        }
+    }
+
+    // 短信登录
+    @State private var phone = ""
+    @State private var smsCode = ""
+    @State private var smsStatus = ""
+    @State private var smsError = ""
+    @State private var smsSending = false
+    @State private var smsLoggingIn = false
+    @State private var smsCountdown = 0
+    @State private var smsCountdownTask: Task<Void, Never>?
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -178,28 +195,182 @@ struct LoginView: View {
         return UIImage(cgImage: cgImage)
     }
 
-    // MARK: - 短信登录说明
+    // MARK: - 短信登录
+
+    private var phoneValid: Bool {
+        phone.count == 11 && phone.allSatisfy({ $0.isNumber })
+    }
 
     private var smsPanel: some View {
         GlassCard(cornerRadius: 22) {
-            VStack(spacing: 12) {
-                Image(systemName: "message.badge")
-                    .font(.system(size: 36))
-                    .foregroundStyle(SettingsStore.shared.accent.color)
-                Text("短信登录暂未开放")
-                    .font(.headline)
-                Text("B 站短信登录需要完成安全验证。当前版本请使用扫码登录，凭证同样只保存在系统钥匙串中。")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                Button("使用扫码登录") {
-                    withAnimation(reduceMotion ? nil : MotionToken.ui) { tab = .qr }
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 8) {
+                    Image(systemName: "message.badge")
+                        .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(SettingsStore.shared.accent.color)
+                    Text("手机号验证码登录")
+                        .font(.headline)
+                    Spacer()
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("手机号")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text("+86")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.secondary)
+                        TextField("请输入 11 位手机号", text: $phone)
+                            .keyboardType(.numberPad)
+                            .textContentType(.telephoneNumber)
+                            .onChange(of: phone) { _, value in
+                                phone = String(value.filter { $0.isNumber }.prefix(11))
+                            }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 10)
+                    .background(
+                        Color(uiColor: .secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    )
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("验证码")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        TextField("请输入短信验证码", text: $smsCode)
+                            .keyboardType(.numberPad)
+                            .textContentType(.oneTimeCode)
+                            .onChange(of: smsCode) { _, value in
+                                smsCode = String(value.filter { $0.isNumber }.prefix(6))
+                            }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 10)
+                            .background(
+                                Color(uiColor: .secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            )
+                        Button {
+                            sendSMSCode()
+                        } label: {
+                            if smsSending {
+                                ProgressView().controlSize(.small)
+                                    .frame(minWidth: 92)
+                            } else {
+                                Text(smsCountdown > 0 ? "重新发送(\(smsCountdown)s)" : "发送验证码")
+                                    .font(.caption.weight(.semibold))
+                                    .frame(minWidth: 92)
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(SettingsStore.shared.accent.fillColor)
+                        .disabled(smsSending || smsCountdown > 0 || !phoneValid)
+                    }
+                }
+
+                if !smsStatus.isEmpty {
+                    Text(smsStatus)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if !smsError.isEmpty {
+                    Text(smsError)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Button {
+                    submitSMSLogin()
+                } label: {
+                    HStack(spacing: 6) {
+                        if smsLoggingIn { ProgressView().controlSize(.small) }
+                        Text("登录")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(SettingsStore.shared.accent.fillColor)
+                .disabled(smsLoggingIn || !phoneValid || smsCode.isEmpty)
+
+                Text("验证码由 B 站官方接口发送；若服务端要求安全验证，会在此显示 B 站返回的提示。也可切换到扫码登录。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(22)
+            .padding(18)
             .frame(maxWidth: .infinity)
+        }
+        .onDisappear {
+            smsCountdownTask?.cancel()
+        }
+    }
+
+    private func sendSMSCode() {
+        guard phoneValid, !smsSending, smsCountdown == 0 else { return }
+        smsSending = true
+        smsError = ""
+        smsStatus = ""
+        let tel = phone
+        Task {
+            let result = await BiliService.shared.sendSMSLoginCode(tel: tel)
+            smsSending = false
+            if result.ok {
+                smsStatus = "验证码已发送，请查看短信"
+                startCountdown()
+            } else {
+                smsError = result.message
+            }
+        }
+    }
+
+    private func startCountdown() {
+        smsCountdownTask?.cancel()
+        smsCountdown = 60
+        smsCountdownTask = Task {
+            while !Task.isCancelled, smsCountdown > 0 {
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+                smsCountdown -= 1
+            }
+        }
+    }
+
+    private func submitSMSLogin() {
+        guard phoneValid, !smsCode.isEmpty, !smsLoggingIn else { return }
+        smsLoggingIn = true
+        smsError = ""
+        smsStatus = "正在登录…"
+        let tel = phone
+        let code = smsCode
+        Task {
+            let result = await BiliService.shared.smsLogin(tel: tel, code: code)
+            switch result {
+            case .succeeded(let cookie):
+                smsStatus = "登录成功，正在同步账号…"
+                let ok = await AccountStore.shared.signIn(cookie: cookie)
+                smsLoggingIn = false
+                if ok {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    dismiss()
+                } else {
+                    smsStatus = ""
+                    smsError = "凭证不完整，请重试"
+                }
+            case .failed(let message):
+                smsLoggingIn = false
+                smsStatus = ""
+                smsError = message
+            default:
+                smsLoggingIn = false
+                smsStatus = ""
+                smsError = "登录未完成，请稍后重试"
+            }
         }
     }
 

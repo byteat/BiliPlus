@@ -231,7 +231,6 @@ final class SettingsStore {
     var cardStyle: VideoCardStyle { didSet { save() } }
     var language: AppLanguage { didSet { save() } }
     var pureBlackTheme: Bool { didSet { save() } }
-    var interfaceScale: Double { didSet { save() } }
 
     // 内容卡片
     var showUploaderName: Bool { didSet { save() } }
@@ -256,15 +255,9 @@ final class SettingsStore {
     var defaultCodec: Int { didSet { save() } }
     var defaultSpeed: Double { didSet { save() } }
     var longPressSpeed: Double { didSet { save() } }
-    var enableHardwareDecode: Bool { didSet { save() } }
     var autoPlayNext: Bool { didSet { save() } }
-    var resumeOnReturn: Bool { didSet { save() } }
     var autoSaveDownloadedProgress: Bool { didSet { save() } }
-    var swipeVolume: Bool { didSet { save() } }
-    var swipeBrightness: Bool { didSet { save() } }
-    var collapsePlayerOnScroll: Bool { didSet { save() } }
     var rememberPosition: Bool { didSet { save() } }
-    var fullScreenGesture: Bool { didSet { save() } }
     var subtitleEnabled: Bool { didSet { save() } }
     var subtitleSize: Double { didSet { save() } }
     var defaultLaunchTab: String { didSet { save() } }
@@ -281,7 +274,6 @@ final class SettingsStore {
     var danmakuArea: DanmakuArea { didSet { save() } }
     var danmakuColorHex: String { didSet { save() } }
     var danmakuMerge: Bool { didSet { save() } }
-    var danmakuShowVip: Bool { didSet { save() } }
     var danmakuBold: Bool { didSet { save() } }
 
     // 评论
@@ -294,7 +286,6 @@ final class SettingsStore {
 
     // 动态
     var dynamicCheckInterval: Int { didSet { save() } }
-    var showDynDispute: Bool { didSet { save() } }
     var dynKeywordFilter: String { didSet { save() } }
     var antiGoodsDyn: Bool { didSet { save() } }
     var showDynActionBar: Bool { didSet { save() } }
@@ -326,23 +317,14 @@ final class SettingsStore {
 
     // 个性与导航
     var enabledTabs: Set<String> { didSet { save() } }
-    var centerTabs: Bool { didSet { save() } }
-    var dockSize: String { didSet { save() } }
     var glassNavBar: Bool { didSet { save() } }
     var commentSheet: Bool { didSet { save() } }
 
     // 其他
-    var http2Enabled: Bool { didSet { save() } }
     var retryCount: Int { didSet { save() } }
     var retryInterval: Int { didSet { save() } }
     var proxyHost: String { didSet { save() } }
     var maxCacheSizeMB: Int { didSet { save() } }
-    var autoUpdate: Bool { didSet { save() } }
-    var silentDownImg: Bool { didSet { save() } }
-    var enableImgMenu: Bool { didSet { save() } }
-    var enableLivePhoto: Bool { didSet { save() } }
-    var slideDismiss: Bool { didSet { save() } }
-    var showPgcTimeline: Bool { didSet { save() } }
     var enableQuickFav: Bool { didSet { save() } }
     var enableAI: Bool { didSet { save() } }
 
@@ -369,7 +351,6 @@ final class SettingsStore {
         cardStyle = VideoCardStyle(rawValue: string("cardStyle")) ?? .double
         language = AppLanguage(rawValue: string("language")) ?? .simplified
         pureBlackTheme = bool("pureBlackTheme", false)
-        interfaceScale = double("interfaceScale", 1.0)
 
         showUploaderName = bool("showUploaderName", true)
         showFollowStatus = bool("showFollowStatus", true)
@@ -399,15 +380,9 @@ final class SettingsStore {
         defaultCodec = int("defaultCodec", 0)
         defaultSpeed = double("defaultSpeed", 1.0)
         longPressSpeed = double("longPressSpeed", 2.0)
-        enableHardwareDecode = bool("enableHardwareDecode", true)
         autoPlayNext = bool("autoPlayNext", true)
-        resumeOnReturn = bool("resumeOnReturn", false)
         autoSaveDownloadedProgress = bool("autoSaveDownloadedProgress", true)
-        swipeVolume = bool("swipeVolume", true)
-        swipeBrightness = bool("swipeBrightness", true)
-        collapsePlayerOnScroll = bool("collapsePlayerOnScroll", true)
         rememberPosition = bool("rememberPosition", true)
-        fullScreenGesture = bool("fullScreenGesture", true)
         subtitleEnabled = bool("subtitleEnabled", true)
         subtitleSize = double("subtitleSize", 16)
         defaultLaunchTab = string("defaultLaunchTab").isEmpty ? "home" : string("defaultLaunchTab")
@@ -423,7 +398,6 @@ final class SettingsStore {
         danmakuArea = DanmakuArea(rawValue: string("danmakuArea")) ?? .full
         danmakuColorHex = string("danmakuColorHex").isEmpty ? "#FFFFFF" : string("danmakuColorHex")
         danmakuMerge = bool("danmakuMerge", false)
-        danmakuShowVip = bool("danmakuShowVip", true)
         danmakuBold = bool("danmakuBold", true)
 
         replyDefaultSort = string("replyDefaultSort").isEmpty ? "hot" : string("replyDefaultSort")
@@ -434,7 +408,6 @@ final class SettingsStore {
         replyShowEmote = bool("replyShowEmote", true)
 
         dynamicCheckInterval = int("dynamicCheckInterval", 5)
-        showDynDispute = bool("showDynDispute", true)
         dynKeywordFilter = string("dynKeywordFilter")
         antiGoodsDyn = bool("antiGoodsDyn", false)
         showDynActionBar = bool("showDynActionBar", true)
@@ -471,22 +444,13 @@ final class SettingsStore {
         } else {
             enabledTabs = savedSet
         }
-        centerTabs = bool("centerTabs", true)
-        dockSize = string("dockSize").isEmpty ? "medium" : string("dockSize")
         glassNavBar = bool("glassNavBar", true)
         commentSheet = bool("commentSheet", false)
 
-        http2Enabled = bool("http2Enabled", true)
         retryCount = int("retryCount", 2)
         retryInterval = int("retryInterval", 1)
         proxyHost = string("proxyHost")
         maxCacheSizeMB = int("maxCacheSizeMB", 512)
-        autoUpdate = bool("autoUpdate", true)
-        silentDownImg = bool("silentDownImg", true)
-        enableImgMenu = bool("enableImgMenu", true)
-        enableLivePhoto = bool("enableLivePhoto", false)
-        slideDismiss = bool("slideDismiss", true)
-        showPgcTimeline = bool("showPgcTimeline", true)
         enableQuickFav = bool("enableQuickFav", false)
         enableAI = bool("enableAI", false)
     }
@@ -513,7 +477,6 @@ final class SettingsStore {
         defaults.set(cardStyle.rawValue, forKey: "cardStyle")
         defaults.set(language.rawValue, forKey: "language")
         defaults.set(pureBlackTheme, forKey: "pureBlackTheme")
-        defaults.set(interfaceScale, forKey: "interfaceScale")
 
         defaults.set(showUploaderName, forKey: "showUploaderName")
         defaults.set(showFollowStatus, forKey: "showFollowStatus")
@@ -535,15 +498,9 @@ final class SettingsStore {
         defaults.set(defaultCodec, forKey: "defaultCodec")
         defaults.set(defaultSpeed, forKey: "defaultSpeed")
         defaults.set(longPressSpeed, forKey: "longPressSpeed")
-        defaults.set(enableHardwareDecode, forKey: "enableHardwareDecode")
         defaults.set(autoPlayNext, forKey: "autoPlayNext")
-        defaults.set(resumeOnReturn, forKey: "resumeOnReturn")
         defaults.set(autoSaveDownloadedProgress, forKey: "autoSaveDownloadedProgress")
-        defaults.set(swipeVolume, forKey: "swipeVolume")
-        defaults.set(swipeBrightness, forKey: "swipeBrightness")
-        defaults.set(collapsePlayerOnScroll, forKey: "collapsePlayerOnScroll")
         defaults.set(rememberPosition, forKey: "rememberPosition")
-        defaults.set(fullScreenGesture, forKey: "fullScreenGesture")
         defaults.set(subtitleEnabled, forKey: "subtitleEnabled")
         defaults.set(subtitleSize, forKey: "subtitleSize")
         defaults.set(defaultLaunchTab, forKey: "defaultLaunchTab")
@@ -559,7 +516,6 @@ final class SettingsStore {
         defaults.set(danmakuArea.rawValue, forKey: "danmakuArea")
         defaults.set(danmakuColorHex, forKey: "danmakuColorHex")
         defaults.set(danmakuMerge, forKey: "danmakuMerge")
-        defaults.set(danmakuShowVip, forKey: "danmakuShowVip")
         defaults.set(danmakuBold, forKey: "danmakuBold")
 
         defaults.set(replyDefaultSort, forKey: "replyDefaultSort")
@@ -570,7 +526,6 @@ final class SettingsStore {
         defaults.set(replyShowEmote, forKey: "replyShowEmote")
 
         defaults.set(dynamicCheckInterval, forKey: "dynamicCheckInterval")
-        defaults.set(showDynDispute, forKey: "showDynDispute")
         defaults.set(dynKeywordFilter, forKey: "dynKeywordFilter")
         defaults.set(antiGoodsDyn, forKey: "antiGoodsDyn")
         defaults.set(showDynActionBar, forKey: "showDynActionBar")
@@ -598,22 +553,13 @@ final class SettingsStore {
         defaults.set(enableSponsorBlock, forKey: "enableSponsorBlock")
 
         defaults.set(Array(enabledTabs), forKey: "enabledTabs")
-        defaults.set(centerTabs, forKey: "centerTabs")
-        defaults.set(dockSize, forKey: "dockSize")
         defaults.set(glassNavBar, forKey: "glassNavBar")
         defaults.set(commentSheet, forKey: "commentSheet")
 
-        defaults.set(http2Enabled, forKey: "http2Enabled")
         defaults.set(retryCount, forKey: "retryCount")
         defaults.set(retryInterval, forKey: "retryInterval")
         defaults.set(proxyHost, forKey: "proxyHost")
         defaults.set(maxCacheSizeMB, forKey: "maxCacheSizeMB")
-        defaults.set(autoUpdate, forKey: "autoUpdate")
-        defaults.set(silentDownImg, forKey: "silentDownImg")
-        defaults.set(enableImgMenu, forKey: "enableImgMenu")
-        defaults.set(enableLivePhoto, forKey: "enableLivePhoto")
-        defaults.set(slideDismiss, forKey: "slideDismiss")
-        defaults.set(showPgcTimeline, forKey: "showPgcTimeline")
         defaults.set(enableQuickFav, forKey: "enableQuickFav")
         defaults.set(enableAI, forKey: "enableAI")
     }

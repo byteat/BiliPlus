@@ -7,6 +7,8 @@ final class AccountStore {
 
     var profile: AccountProfile = .guest
     var history: [HistoryEntry] = []
+    /// 已保存的账号列表（钥匙串中按账号分键）
+    var savedAccounts: [BiliCredential] = CredentialStore.accounts
     /// 未读角标：消息中心（回复/@/赞/系统 + 私信会话未读）与动态新内容标记
     var messageUnread = 0
     var hasNewDynamics = false
@@ -65,8 +67,37 @@ final class AccountStore {
             sid: values["sid"]
         )
         CredentialStore.save(credential)
+        savedAccounts = CredentialStore.accounts
         await refreshProfile()
         await refreshHistory()
+        await refreshUnreadCounts()
+        return true
+    }
+
+    /// 切换已保存的账号并刷新资料、历史、未读角标
+    @discardableResult
+    func switchAccount(mid: Int) async -> Bool {
+        guard CredentialStore.switchTo(mid: mid), let credential = CredentialStore.current else { return false }
+        savedAccounts = CredentialStore.accounts
+        if let data = UserDefaults.standard.data(forKey: profileKey),
+           let cached = try? JSONDecoder().decode(AccountProfile.self, from: data),
+           cached.mid == credential.mid {
+            profile = cached
+        } else {
+            profile = AccountProfile(
+                mid: credential.mid,
+                name: credential.name.isEmpty ? "B 站用户" : credential.name,
+                avatar: "", level: 0, coins: 0, followers: 0, following: 0
+            )
+        }
+        history.removeAll()
+        historyHasMore = false
+        historyMax = 0
+        historyViewAt = 0
+        SearchCache.clear()
+        await refreshProfile()
+        await refreshHistory()
+        await refreshUnreadCounts()
         return true
     }
 
@@ -165,18 +196,32 @@ final class AccountStore {
         await refreshHistory()
     }
 
-    /// 官网 1068 修复：退出登录或换账号后不再残留上一账号的收藏、动态、推荐
+    /// 退出当前账号：仅移除当前账号凭证；若还有已保存账号则自动切到下一个并刷新数据
     func signOut() {
         CredentialStore.clear()
-        profile = .guest
+        savedAccounts = CredentialStore.accounts
         history.removeAll()
         messageUnread = 0
         hasNewDynamics = false
         historyHasMore = false
         historyMax = 0
         historyViewAt = 0
-        UserDefaults.standard.removeObject(forKey: profileKey)
         SearchCache.clear()
+        if let next = CredentialStore.current {
+            profile = AccountProfile(
+                mid: next.mid,
+                name: next.name.isEmpty ? "B 站用户" : next.name,
+                avatar: "", level: 0, coins: 0, followers: 0, following: 0
+            )
+            Task {
+                await refreshProfile()
+                await refreshHistory()
+                await refreshUnreadCounts()
+            }
+        } else {
+            profile = .guest
+            UserDefaults.standard.removeObject(forKey: profileKey)
+        }
     }
 
     func record(_ video: Video, progress: Double) {

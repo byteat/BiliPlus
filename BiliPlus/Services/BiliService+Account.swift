@@ -210,7 +210,71 @@ private struct HistoryData: Decodable {
 
 // MARK: - 扫码登录
 
+private struct SMSLoginData: Decodable {
+    let url: String?
+    let code: Int?
+    let message: String?
+    let refreshToken: String?
+    private enum CodingKeys: String, CodingKey {
+        case url, code, message
+        case refreshToken = "refresh_token"
+    }
+}
+
 extension BiliService {
+    /// 发送短信登录验证码（真实接口 `/x/passport-login/web/sms/send`；B 站可能要求极验/图形验证，失败时原样返回服务端提示）
+    func sendSMSLoginCode(tel: String, cid: Int = 86) async -> ActionResult {
+        let phone = tel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard phone.count == 11, phone.allSatisfy({ $0.isNumber }) else {
+            return .failure("请输入 11 位手机号")
+        }
+        do {
+            let (data, _) = try await APIClient.shared.postGuestFormData(
+                "/x/passport-login/web/sms/send",
+                form: ["cid": "\(cid)", "tel": phone, "source": "main-fe-header"]
+            )
+            let envelope = try JSONDecoder().decode(APIEnvelope<ActionResponse>.self, from: data)
+            if envelope.code == 0 {
+                return .success("验证码已发送")
+            }
+            return .failure(envelope.message ?? "发送失败（\(envelope.code)）")
+        } catch {
+            return .failure("网络错误，请稍后重试")
+        }
+    }
+
+    /// 短信验证码登录（真实接口 `/x/passport-login/web/login/sms`），成功时从响应头/跳转 URL 提取登录 Cookie
+    func smsLogin(tel: String, code: String, cid: Int = 86) async -> QRLoginResult {
+        let phone = tel.trimmingCharacters(in: .whitespacesAndNewlines)
+        let smsCode = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard phone.count == 11, phone.allSatisfy({ $0.isNumber }) else {
+            return .failed("请输入 11 位手机号")
+        }
+        guard !smsCode.isEmpty else { return .failed("请输入短信验证码") }
+        do {
+            let (data, http) = try await APIClient.shared.postGuestFormData(
+                "/x/passport-login/web/login/sms",
+                form: [
+                    "cid": "\(cid)",
+                    "tel": phone,
+                    "code": smsCode,
+                    "source": "main-fe-header",
+                    "go_url": "https://www.bilibili.com",
+                ]
+            )
+            let envelope = try JSONDecoder().decode(APIEnvelope<SMSLoginData>.self, from: data)
+            guard envelope.code == 0 else {
+                return .failed(envelope.message ?? "登录失败（\(envelope.code)）")
+            }
+            let cookie = Self.extractLoginCookie(response: http, redirectURL: envelope.data?.url)
+            if !cookie.isEmpty { return .succeeded(cookie: cookie) }
+            let detail = envelope.data?.message ?? envelope.data?.url ?? "登录成功但未获取到凭证"
+            return .failed(detail)
+        } catch {
+            return .failed("网络错误，请稍后重试")
+        }
+    }
+
     func qrLoginGenerate() async -> QRLoginSession? {
         do {
             let envelope = try await APIClient.shared.envelope(

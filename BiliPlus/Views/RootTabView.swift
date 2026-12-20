@@ -48,6 +48,7 @@ struct RootTabView: View {
     @State private var pendingDownloadBVID: String?
     @State private var downloadPauseAfter: Double?
     @State private var pendingUserMID: Int?
+    @State private var showLoginCover = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var dockNamespace
     @ScaledMetric(relativeTo: .caption) private var dockHeight: CGFloat = 62
@@ -103,6 +104,7 @@ struct RootTabView: View {
         _pendingDownloadBVID = State(initialValue: downloadBVID)
         _downloadPauseAfter = State(initialValue: pauseAfter)
         _pendingUserMID = State(initialValue: userMID)
+        _showLoginCover = State(initialValue: args.contains("--screenshot-login-sms") || args.contains("--screenshot-login-qr"))
     }
 
     /// 只展示设置里开启的标签
@@ -192,6 +194,9 @@ struct RootTabView: View {
             if selection != .search, !visibleTabs.contains(selection) {
                 selection = visibleTabs[0]
             }
+        }
+        .fullScreenCover(isPresented: $showLoginCover) {
+            LoginView()
         }
         .preferredColorScheme(SettingsStore.shared.appearance.colorScheme)
         .tint(SettingsStore.shared.accent.color)

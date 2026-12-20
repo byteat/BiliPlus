@@ -387,6 +387,33 @@ final class APIClient {
         }
     }
 
+    /// 未登录也可调用的表单 POST（短信验证码发送 / 短信登录），返回原始数据与响应头以便读取 Set-Cookie。
+    func postGuestFormData(
+        _ path: String,
+        form: [String: String],
+        host: String = "https://passport.bilibili.com"
+    ) async throws -> (Data, HTTPURLResponse) {
+        guard let url = URL(string: host + path) else { throw APIError.badStatus(0) }
+        var components = URLComponents()
+        components.queryItems = form.map { URLQueryItem(name: $0.key, value: $0.value) }
+        let device = await ensureDeviceCookie()
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 20
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+        request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Origin")
+        request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
+        request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        if !device.isEmpty { request.setValue(device, forHTTPHeaderField: "Cookie") }
+        request.httpBody = Data((components.percentEncodedQuery ?? "").utf8)
+        let (data, response) = try await dataWithRetry(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw APIError.badStatus((response as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        return (data, http)
+    }
+
     /// 带登录 Cookie 的 JSON POST（如动态投票 `/x/vote/do_vote`）。
     func postJSON(
         _ path: String,
