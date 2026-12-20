@@ -215,7 +215,16 @@ struct MessagesView: View {
                     enriched.append(item)
                 }
             }
-            sessions = enriched
+            sessions = enriched.map { item in
+                IMSession(
+                    talkerID: item.talkerID,
+                    name: item.name,
+                    faceURL: item.faceURL,
+                    lastMessage: item.lastMessage,
+                    timestamp: item.timestamp,
+                    unread: AccountStore.shared.effectiveIMUnread(talkerID: item.talkerID, timestamp: item.timestamp, unread: item.unread)
+                )
+            }
             await AccountStore.shared.refreshUnreadCounts()
         case .reply:
             feedItems = await BiliService.shared.messageReplies()
@@ -412,8 +421,13 @@ struct ChatView: View {
         if let last = messages.last, last.seqno > 0 {
             let ok = await BiliService.shared.ackIMSession(talkerID: session.talkerID, seqno: last.seqno)
             if ok {
+                // ack 已被服务端接受：本地立即清零该会话未读并刷新角标，不依赖服务端 unread_count 的更新时延
+                AccountStore.shared.markIMSessionRead(talkerID: session.talkerID, upToTimestamp: session.timestamp)
+                AccountStore.shared.messageUnread = max(0, AccountStore.shared.messageUnread - max(session.unread, 0))
                 NotificationCenter.default.post(name: .biliPlusIMRead, object: nil)
             }
+        } else {
+            NSLog("%@", "[IM] ack skipped talker=\(session.talkerID) messages=\(messages.count) lastSeqno=\(messages.last?.seqno ?? 0)")
         }
     }
 }

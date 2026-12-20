@@ -28,23 +28,6 @@ private struct IMSessionsPayload: Decodable {
     }
 }
 
-private struct IMMessagesPayload: Decodable {
-    struct Item: Decodable {
-        let msgKey: String?
-        let senderUID: Int?
-        let timestamp: Int?
-        let content: String?
-        let msgSeqno: Int?
-        private enum CodingKeys: String, CodingKey {
-            case msgKey = "msg_key"
-            case senderUID = "sender_uid"
-            case timestamp, content
-            case msgSeqno = "msg_seqno"
-        }
-    }
-    let messages: [Item]?
-}
-
 private struct EmptyPayload: Decodable {}
 
 struct MessageUnreadSummary {
@@ -106,7 +89,7 @@ extension BiliService {
                 guard let talkerID = item.talkerID, talkerID > 0 else { return nil }
                 // last_msg.content 是 JSON 字符串（如 {"content":"你好"}），text 字段可能是纯文本，两者都兼容
                 let raw = item.lastMsg?.content ?? item.lastMsg?.text
-                let summary = Self.imText(from: raw)
+                let summary = Self.imDisplayText(from: raw, msgType: item.lastMsg?.msgType)
                 return IMSession(
                     talkerID: talkerID,
                     name: "用户 \(talkerID)",
@@ -135,31 +118,52 @@ extension BiliService {
                 "mobi_app": "web",
                 "web_location": "333.1296",
             ]
-            let envelope = try await APIClient.shared.envelope(
+            // 不用 Decodable 强类型：该接口的 msg_key / msg_seqno / sender_uid / timestamp 在不同账号下
+            // 可能是 JSON 数字也可能是字符串（int64 的 proto3 JSON 编码），强类型会 typeMismatch 导致整包解码失败。
+            // 这里取原始 Data 后用 JSONSerialization 宽松解析，失败时把原始 JSON 片段与字段类型打进日志。
+            let data = try await APIClient.shared.getData(
                 "/svr_sync/v1/svr_sync/fetch_session_msgs",
                 query: query,
                 host: "https://api.vc.bilibili.com",
-                signed: true,
-                as: IMMessagesPayload.self
+                signed: true
             )
-            let rawMessages = envelope.data?.messages ?? []
-            let rawKeys = rawMessages.first.map { Mirror(reflecting: $0).children.compactMap { $0.label }.joined(separator: ",") } ?? "none"
-            NSLog("%@", "[IM] fetch_session_msgs talker=\(talkerID) signed=true code=\(envelope.code) message=\(envelope.message ?? "") raw=\(rawMessages.count) keys=\(rawKeys)")
-            guard envelope.code == 0, let list = envelope.data?.messages else { return [] }
-            return list.compactMap { item in
-                guard let key = item.msgKey, !key.isEmpty else { return nil }
-                let text = Self.imText(from: item.content)
-                guard !text.isEmpty else { return nil }
-                return IMMessage(
+            guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                NSLog("%@", "[IM] fetch_session_msgs talker=\(talkerID) non-object json head=\(Self.jsonSnippet(data))")
+                return []
+            }
+            let code = Self.intValue(root["code"]) ?? -1
+            let message = (root["message"] as? String) ?? ""
+            let payload = root["data"] as? [String: Any]
+            let rawArray = payload?["messages"] as? [Any]
+            guard code == 0, let rawArray else {
+                NSLog("%@", "[IM] fetch_session_msgs talker=\(talkerID) signed=true code=\(code) message=\(message) dataType=\(Self.typeName(root["data"])) messagesType=\(Self.typeName(payload?["messages"])) raw=\(Self.jsonSnippet(data))")
+                return []
+            }
+            let dicts = rawArray.compactMap { $0 as? [String: Any] }
+            let firstKeys = dicts.first.map { $0.keys.sorted().joined(separator: ",") } ?? "none"
+            let firstTypes = dicts.first.map { dict in
+                ["msg_key", "msg_seqno", "sender_uid", "timestamp", "msg_type", "content"]
+                    .map { "\($0):\(Self.typeName(dict[$0]))" }
+                    .joined(separator: ",")
+            } ?? "none"
+            NSLog("%@", "[IM] fetch_session_msgs talker=\(talkerID) signed=true code=\(code) message=\(message) raw=\(rawArray.count) decoded=\(dicts.count) keys=\(firstKeys) types=\(firstTypes)")
+            var result: [IMMessage] = []
+            for item in dicts {
+                guard let key = Self.stringValue(item["msg_key"]) ?? Self.stringValue(item["msg_seqno"]), !key.isEmpty else { continue }
+                let msgType = Self.intValue(item["msg_type"])
+                let text = Self.imDisplayText(from: Self.stringValue(item["content"]), msgType: msgType)
+                guard !text.isEmpty else { continue }
+                result.append(IMMessage(
                     id: key,
-                    senderUID: item.senderUID ?? 0,
-                    timestamp: item.timestamp ?? 0,
+                    senderUID: Self.intValue(item["sender_uid"]) ?? 0,
+                    timestamp: Self.intValue(item["timestamp"]) ?? 0,
                     text: text,
-                    seqno: item.msgSeqno ?? 0
-                )
-            }.sorted { $0.timestamp < $1.timestamp }
+                    seqno: Self.intValue(item["msg_seqno"]) ?? 0
+                ))
+            }
+            return result.sorted { $0.timestamp < $1.timestamp }
         } catch {
-            NSLog("%@", "[IM] fetch_session_msgs talker=\(talkerID) error=\(error.localizedDescription)")
+            NSLog("%@", "[IM] fetch_session_msgs talker=\(talkerID) error=\(error.localizedDescription) detail=\(String(reflecting: error))")
             return []
         }
     }
@@ -219,40 +223,37 @@ extension BiliService {
             "csrf_token": credential.biliJCT,
             "csrf": credential.biliJCT,
         ]
-        // 优先用表单 POST + csrf（与网页端一致，避免 GET query 被服务端拒绝）
-        if let response = try? await APIClient.shared.postForm(
-            "/session_svr/v1/session_svr/update_ack",
-            form: [
-                "talker_id": "\(talkerID)",
-                "session_type": "1",
-                "ack_seqno": "\(seqno)",
-                "build": "0",
-                "mobi_app": "web",
-                "csrf_token": credential.biliJCT,
-            ],
-            host: "https://api.vc.bilibili.com"
-        ), response.code == 0 {
-            NSLog("%@", "[IM] update_ack POST talker=\(talkerID) seqno=\(seqno) code=0")
-            return true
-        } else {
-            NSLog("%@", "[IM] update_ack POST talker=\(talkerID) seqno=\(seqno) failed, falling back to GET")
+        // 与参考实现一致：GET + WBI 签名（w_rid/wts）+ csrf_token/csrf。每次尝试都把 code/message 打进日志。
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/session_svr/v1/session_svr/update_ack",
+                query: query,
+                host: "https://api.vc.bilibili.com",
+                signed: true,
+                as: EmptyPayload.self
+            )
+            NSLog("%@", "[IM] update_ack GET signed=true talker=\(talkerID) seqno=\(seqno) code=\(envelope.code) message=\(envelope.message ?? "")")
+            if envelope.code == 0 { return true }
+        } catch {
+            NSLog("%@", "[IM] update_ack GET signed=true talker=\(talkerID) seqno=\(seqno) error=\(error.localizedDescription)")
         }
-        if let envelope = try? await APIClient.shared.envelope(
-            "/session_svr/v1/session_svr/update_ack",
-            query: query,
-            host: "https://api.vc.bilibili.com",
-            signed: true,
-            as: EmptyPayload.self
-        ), envelope.code == 0 {
-            return true
-        }
-        if let envelope = try? await APIClient.shared.envelope(
-            "/session_svr/v1/session_svr/update_ack",
-            query: query,
-            host: "https://api.vc.bilibili.com",
-            as: EmptyPayload.self
-        ), envelope.code == 0 {
-            return true
+        do {
+            let response = try await APIClient.shared.postForm(
+                "/session_svr/v1/session_svr/update_ack",
+                form: [
+                    "talker_id": "\(talkerID)",
+                    "session_type": "1",
+                    "ack_seqno": "\(seqno)",
+                    "build": "0",
+                    "mobi_app": "web",
+                    "csrf_token": credential.biliJCT,
+                ],
+                host: "https://api.vc.bilibili.com"
+            )
+            NSLog("%@", "[IM] update_ack POST talker=\(talkerID) seqno=\(seqno) code=\(response.code) message=\(response.message ?? "")")
+            if response.code == 0 { return true }
+        } catch {
+            NSLog("%@", "[IM] update_ack POST talker=\(talkerID) seqno=\(seqno) error=\(error.localizedDescription)")
         }
         return false
     }
@@ -282,15 +283,90 @@ extension BiliService {
         )
     }
 
+    /// 宽松解析数字/字符串字段（B 站 int64 字段有时是 JSON 数字，有时是字符串）。
+    private static func intValue(_ any: Any?) -> Int? {
+        guard let any, !(any is NSNull) else { return nil }
+        if let number = any as? NSNumber { return number.intValue }
+        if let string = any as? String {
+            return Int(string.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return nil
+    }
+
+    private static func stringValue(_ any: Any?) -> String? {
+        guard let any, !(any is NSNull) else { return nil }
+        if let string = any as? String { return string }
+        if let number = any as? NSNumber { return number.stringValue }
+        return nil
+    }
+
+    private static func typeName(_ any: Any?) -> String {
+        guard let any else { return "nil" }
+        if any is NSNull { return "null" }
+        if any is String { return "String" }
+        if let number = any as? NSNumber {
+            return CFGetTypeID(number) == CFBooleanGetTypeID() ? "Bool" : "Number"
+        }
+        if any is [Any] { return "Array" }
+        if any is [String: Any] { return "Object" }
+        return String(describing: type(of: any))
+    }
+
+    private static func jsonSnippet(_ data: Data, limit: Int = 500) -> String {
+        let text = (String(data: data, encoding: .utf8) ?? "")
+            .replacingOccurrences(of: "\n", with: " ")
+            .replacingOccurrences(of: "\r", with: " ")
+        return text.count > limit ? String(text.prefix(limit)) + "…" : text
+    }
+
+    /// 私信消息正文：兼容纯文本、{"content":"…"}、{"title":…,"text":…}、分段文本数组等结构；解析不出时按消息类型给占位。
+    private static func imDisplayText(from raw: String?, msgType: Int?) -> String {
+        let parsed = imText(from: raw)
+        if !parsed.isEmpty { return parsed }
+        switch msgType ?? 0 {
+        case 2: return "[图片]"
+        case 6: return "[表情]"
+        case 7: return "[分享]"
+        case 10: return "[系统消息]"
+        case 18: return "[系统提示]"
+        default: return "[消息]"
+        }
+    }
+
     private static func imText(from raw: String?) -> String {
         guard let raw, !raw.isEmpty else { return "" }
-        if let data = raw.data(using: .utf8),
-           let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            if let content = object["content"] as? String { return content }
-            if let title = object["title"] as? String { return title }
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let data = trimmed.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) else {
+            return trimmed
+        }
+        if let string = object as? String { return string }
+        if let dict = object as? [String: Any] {
+            if let content = dict["content"] as? String, !content.isEmpty { return content }
+            if let segments = dict["content"] as? [[String: Any]] {
+                let parts = segments.compactMap { $0["text"] as? String ?? $0["content"] as? String }.filter { !$0.isEmpty }
+                if !parts.isEmpty { return parts.joined(separator: "\n") }
+            }
+            if let text = dict["text"] as? String, !text.isEmpty {
+                if let title = dict["title"] as? String, !title.isEmpty, title != text {
+                    return "\(title)\n\(text)"
+                }
+                return text
+            }
+            if let title = dict["title"] as? String, !title.isEmpty { return title }
+            if let msg = dict["msg"] as? String, !msg.isEmpty { return msg }
+            if let nested = dict["content"] as? [String: Any] {
+                if let text = nested["text"] as? String, !text.isEmpty { return text }
+                if let title = nested["title"] as? String, !title.isEmpty { return title }
+            }
             return ""
         }
-        return raw
+        if let segments = object as? [[String: Any]] {
+            let parts = segments.compactMap { $0["text"] as? String ?? $0["content"] as? String }.filter { !$0.isEmpty }
+            if !parts.isEmpty { return parts.joined(separator: "\n") }
+            return ""
+        }
+        return trimmed
     }
 }
 

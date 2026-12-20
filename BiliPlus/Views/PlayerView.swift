@@ -326,6 +326,7 @@ struct PlayerView: View {
                 aid: video.aid,
                 duration: video.duration
             )
+            NSLog("%@", "[Danmaku] loaded cid=\(currentCID) count=\(items.count) first=\(items.first?.time ?? -1) last=\(items.last?.time ?? -1)")
             if !Task.isCancelled {
                 danmakuItems = items
             }

@@ -38,8 +38,37 @@ private struct FlexInt: Decodable {
     }
 }
 
+/// 字符串字段宽松解码：B 站部分 id 字段可能以数字或字符串返回
+private struct FlexString: Decodable {
+    let value: String?
+    init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let string = try? container.decode(String.self) {
+            value = string
+        } else if let int = try? container.decode(Int.self) {
+            value = String(int)
+        } else {
+            value = nil
+        }
+    }
+}
+
+/// 动态评论目标：动态评论的 oid/type 来自 dynamic basic.comment_id_str / comment_type，而不是动态 id 本身
+struct DynamicCommentTarget {
+    let oid: Int
+    let type: Int
+}
+
 private struct DynamicFeedPayload: Decodable {
     struct Item: Decodable {
+        struct Basic: Decodable {
+            let commentIDStr: FlexString?
+            let commentType: FlexInt?
+            private enum CodingKeys: String, CodingKey {
+                case commentIDStr = "comment_id_str"
+                case commentType = "comment_type"
+            }
+        }
         struct Modules: Decodable {
             let author: Author?
             let dynamic: DynamicBody?
@@ -142,11 +171,12 @@ private struct DynamicFeedPayload: Decodable {
 
         let idStr: String?
         let type: String?
+        let basic: Basic?
         let modules: Modules?
         let orig: Orig?
 
         private enum CodingKeys: String, CodingKey {
-            case type, modules, orig
+            case type, basic, modules, orig
             case idStr = "id_str"
         }
     }
@@ -154,9 +184,11 @@ private struct DynamicFeedPayload: Decodable {
     let hasMore: LooseBool?
     let offset: String?
     let items: [Item]?
+    /// 动态详情接口返回 data.item（单条）；feed 接口返回 data.items
+    let item: Item?
 
     private enum CodingKeys: String, CodingKey {
-        case offset, items
+        case offset, items, item
         case hasMore = "has_more"
     }
 }
@@ -449,8 +481,39 @@ extension BiliService {
             liveTitle: liveTitle,
             liveCoverURL: liveCover,
             articleTitle: articleTitle,
-            articleCoverURL: articleCover
+            articleCoverURL: articleCover,
+            commentID: item.basic?.commentIDStr?.value ?? "",
+            commentType: item.basic?.commentType?.value ?? 0
         )
+    }
+
+    /// 动态详情接口补取 basic（feed 里缺 basic 时使用）：`/x/polymer/web-dynamic/v1/detail`
+    func dynamicCommentTarget(id: String) async -> DynamicCommentTarget? {
+        guard !id.isEmpty else { return nil }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/polymer/web-dynamic/v1/detail",
+                query: [
+                    "id": id,
+                    "timezone_offset": "-480",
+                    "features": Self.dynamicFeatures,
+                    "gaia_source": "Athena",
+                    "web_location": "333.1330",
+                ],
+                referer: "https://t.bilibili.com/",
+                origin: "https://t.bilibili.com",
+                as: DynamicFeedPayload.self
+            )
+            let basic = envelope.data?.item?.basic
+            let oidStr = basic?.commentIDStr?.value ?? ""
+            let type = basic?.commentType?.value ?? 0
+            NSLog("%@", "[Dynamic] detail id=\(id) code=\(envelope.code) message=\(envelope.message ?? "") comment_id_str=\(oidStr) comment_type=\(type)")
+            guard envelope.code == 0, let oid = Int(oidStr), oid > 0, type > 0 else { return nil }
+            return DynamicCommentTarget(oid: oid, type: type)
+        } catch {
+            NSLog("%@", "[Dynamic] detail id=\(id) error=\(error.localizedDescription)")
+            return nil
+        }
     }
 
     private static func parseDuration(_ text: String) -> Int {

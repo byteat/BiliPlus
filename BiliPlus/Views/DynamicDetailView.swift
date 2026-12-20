@@ -7,7 +7,8 @@ struct DynamicDetailView: View {
 
     @State private var liked = false
     @State private var likeBusy = false
-    @State private var dynamicID = 0
+    @State private var commentOID = 0
+    @State private var commentType = 0
     @State private var notice = ""
     @State private var showNotice = false
     @State private var showRepost = false
@@ -72,8 +73,8 @@ struct DynamicDetailView: View {
                     .padding(14)
                 }
 
-                if dynamicID > 0 {
-                    CommentsView(oid: dynamicID, type: 17)
+                if commentOID > 0 {
+                    CommentsView(oid: commentOID, type: commentType)
                 } else {
                     SettingsFooterText(text: "该动态不支持评论")
                 }
@@ -85,8 +86,18 @@ struct DynamicDetailView: View {
         .background(WallpaperBackground())
         .navigationTitle("动态详情")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            dynamicID = DynamicDetailHelper.numericID(from: item.id)
+        .task(id: item.id) {
+            // 动态评论 oid/type 取 basic.comment_id_str / comment_type；feed 未带 basic 时调用详情接口补取
+            if let oid = Int(item.commentID), oid > 0, item.commentType > 0 {
+                commentOID = oid
+                commentType = item.commentType
+                NSLog("%@", "[Dynamic] comments from feed id=\(item.id) oid=\(oid) type=\(item.commentType)")
+                return
+            }
+            if let target = await BiliService.shared.dynamicCommentTarget(id: item.id) {
+                commentOID = target.oid
+                commentType = target.type
+            }
         }
         .alert("提示", isPresented: $showNotice) {
             Button("好", role: .cancel) {}

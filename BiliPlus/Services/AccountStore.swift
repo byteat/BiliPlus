@@ -13,6 +13,9 @@ final class AccountStore {
     var messageUnread = 0
     var hasNewDynamics = false
     private let lastSeenDynamicKey = "biliplus.lastSeenDynamicTopID"
+    /// 本次运行内已确认标记已读的私信会话：talkerID -> 已读时该会话最后一条消息的时间戳。
+    /// ack 成功后服务端 unread_count 可能短暂滞后，本地据此立即把该会话未读清零；之后若有新消息（at_time 更大）仍照常显示未读。
+    private var locallyReadIM: [Int: Int] = [:]
 
     /// 历史记录游标分页状态（`/x/web-interface/history/cursor`）
     var historyHasMore = false
@@ -99,6 +102,7 @@ final class AccountStore {
         historyMax = 0
         historyViewAt = 0
         SearchCache.clear()
+        locallyReadIM.removeAll()
         await refreshProfile()
         await refreshHistory()
         await refreshUnreadCounts()
@@ -147,9 +151,21 @@ final class AccountStore {
         }
         let feed = await BiliService.shared.msgFeedUnread()
         let sessions = await BiliService.shared.imSessions()
-        let imUnread = sessions.reduce(0) { $0 + max($1.unread, 0) }
+        let imUnread = sessions.reduce(0) { $0 + effectiveIMUnread(talkerID: $1.talkerID, timestamp: $1.timestamp, unread: $1.unread) }
         let likeCount = SettingsStore.shared.hideLikeMessage ? 0 : feed.like
         messageUnread = max(0, feed.reply + feed.at + likeCount + feed.sysMsg) + imUnread
+    }
+
+    /// 记录某会话已读（ack 成功时调用）。
+    func markIMSessionRead(talkerID: Int, upToTimestamp timestamp: Int) {
+        guard talkerID > 0 else { return }
+        locallyReadIM[talkerID] = max(locallyReadIM[talkerID] ?? 0, timestamp)
+    }
+
+    /// 会话有效未读数：若本地已确认读到该会话最新一条（at_time 不晚于已读时间），直接返回 0。
+    func effectiveIMUnread(talkerID: Int, timestamp: Int, unread: Int) -> Int {
+        if let acked = locallyReadIM[talkerID], timestamp <= acked { return 0 }
+        return max(unread, 0)
     }
 
     /// 按「检查未读动态周期」轮询关注动态首页：首条动态 ID 变化时在底栏「动态」显示新内容圆点。

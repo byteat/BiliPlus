@@ -324,13 +324,16 @@ final class BiliService {
                 as: LegacyReplyPayload.self
             )
             guard envelope.code == 0, let data = envelope.data else {
+                NSLog("%@", "[Reply] legacy type=\(type) oid=\(oid) page=\(page) code=\(envelope.code) message=\(envelope.message ?? "")")
                 return CommentPage(comments: [], nextOffset: "", isEnd: true, total: 0)
             }
             let replies = data.replies ?? []
             let total = data.page?.count ?? replies.count
+            NSLog("%@", "[Reply] legacy type=\(type) oid=\(oid) page=\(page) code=0 replies=\(replies.count) total=\(total)")
             let next = replies.count >= 20 ? "\(page + 1)" : ""
             return CommentPage(comments: replies, nextOffset: next, isEnd: next.isEmpty, total: total)
         } catch {
+            NSLog("%@", "[Reply] legacy type=\(type) oid=\(oid) page=\(page) error=\(error.localizedDescription)")
             return CommentPage(comments: [], nextOffset: "", isEnd: true, total: 0)
         }
     }

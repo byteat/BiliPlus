@@ -235,6 +235,16 @@ extension BiliService {
     func favoriteVideo(aid: Int, favorite: Bool, folderID: Int? = nil) async -> ActionResult {
         guard aid > 0 else { return .failure("缺少视频 ID") }
         guard CredentialStore.current != nil else { return .failure("请先登录") }
+        if !favorite {
+            // 取消收藏走 unfav-all：服务端会把该视频从所有收藏夹移除。
+            // batch-deal 的 del_media_ids 只删指定收藏夹，对收藏在非默认夹的视频会出现「接口成功但仍在收藏夹」的假取消。
+            let result = await performAction(
+                "/x/v3/fav/resource/unfav-all",
+                form: ["rid": "\(aid)", "type": "2"]
+            )
+            NSLog("%@", "[Fav] unfav-all aid=\(aid) ok=\(result.ok) message=\(result.message)")
+            return result.ok ? .success("已取消收藏") : result
+        }
         var targetFolder = folderID
         if targetFolder == nil {
             if AccountStore.shared.profile.mid == 0 {
@@ -252,11 +262,12 @@ extension BiliService {
             "/x/v3/fav/resource/batch-deal",
             form: [
                 "resources": "\(aid):2",
-                "add_media_ids": favorite ? "\(targetFolder)" : "",
-                "del_media_ids": favorite ? "" : "\(targetFolder)",
+                "add_media_ids": "\(targetFolder)",
+                "del_media_ids": "",
             ]
         )
-        return result.ok ? .success(favorite ? "已加入收藏" : "已取消收藏") : result
+        NSLog("%@", "[Fav] batch-deal add aid=\(aid) folder=\(targetFolder) ok=\(result.ok) message=\(result.message)")
+        return result.ok ? .success("已加入收藏") : result
     }
 
     /// 上传一张动态图片（真实接口 `/x/dynamic/feed/draw/upload_bfs`）
@@ -363,16 +374,30 @@ extension BiliService {
     /// 动态点赞 / 取消点赞
     func thumbDynamic(dynamicID: String, like: Bool) async -> ActionResult {
         guard !dynamicID.isEmpty else { return .failure("缺少动态 ID") }
-        guard CredentialStore.current != nil else { return .failure("请先登录") }
-        let result = await performAction(
-            "/x/dynamic/feed/dyn/thumb",
-            form: [
-                "dyn_id_str": dynamicID,
-                "up": like ? "1" : "2",
-                "spmid": "333.1365.0.0",
-            ]
-        )
-        return result.ok ? .success(like ? "已点赞" : "已取消点赞") : result
+        guard let credential = CredentialStore.current else { return .failure("请先登录") }
+        // 与参考实现一致：csrf 放 URL query，表单体只带 dyn_id_str/up/spmid，Referer/Origin 为 t.bilibili.com
+        // （此前 Referer 固定 www.bilibili.com 且 csrf 只在表单体，服务端返回「参数错误」）
+        let up = like ? "1" : "2"
+        do {
+            let response = try await APIClient.shared.postForm(
+                "/x/dynamic/feed/dyn/thumb",
+                form: [
+                    "dyn_id_str": dynamicID,
+                    "up": up,
+                    "spmid": "333.1365.0.0",
+                ],
+                query: ["csrf": credential.biliJCT],
+                referer: "https://t.bilibili.com/",
+                origin: "https://t.bilibili.com"
+            )
+            NSLog("%@", "[Dynamic] thumb dyn_id_str=\(dynamicID) up=\(up) code=\(response.code) message=\(response.message ?? "")")
+            if response.code == 0 { return .success(like ? "已点赞" : "已取消点赞") }
+            return .failure(response.message ?? "操作失败（\(response.code)）")
+        } catch {
+            NSLog("%@", "[Dynamic] thumb dyn_id_str=\(dynamicID) up=\(up) error=\(error.localizedDescription)")
+            if case APIError.badStatus(401) = error { return .failure("请先登录") }
+            return .failure("网络错误，请稍后重试")
+        }
     }
 
     func followUser(mid: Int, follow: Bool) async -> ActionResult {

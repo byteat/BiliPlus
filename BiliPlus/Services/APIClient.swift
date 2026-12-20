@@ -348,7 +348,10 @@ final class APIClient {
         _ path: String,
         form: [String: String],
         requiresCSRF: Bool = true,
-        host: String = "https://api.bilibili.com"
+        host: String = "https://api.bilibili.com",
+        query: [String: String] = [:],
+        referer: String? = nil,
+        origin: String? = nil
     ) async throws -> ActionResponse {
         guard let credential = CredentialStore.current else {
             throw APIError.badStatus(401)
@@ -356,8 +359,13 @@ final class APIClient {
         var body = form
         if requiresCSRF { body["csrf"] = credential.biliJCT }
 
-        guard let url = URL(string: host + path) else {
+        guard var url = URL(string: host + path) else {
             throw APIError.badStatus(0)
+        }
+        // 部分接口（如动态点赞）要求 csrf 在 URL query 上，这里允许调用方附加查询参数
+        if !query.isEmpty, var urlComponents = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+            urlComponents.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+            if let withQuery = urlComponents.url { url = withQuery }
         }
         var components = URLComponents()
         components.queryItems = body.map { URLQueryItem(name: $0.key, value: $0.value) }
@@ -369,8 +377,8 @@ final class APIClient {
         request.httpMethod = "POST"
         request.timeoutInterval = 20
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
-        request.setValue("https://www.bilibili.com/", forHTTPHeaderField: "Referer")
-        request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Origin")
+        request.setValue(referer ?? "https://www.bilibili.com/", forHTTPHeaderField: "Referer")
+        request.setValue(origin ?? "https://www.bilibili.com", forHTTPHeaderField: "Origin")
         request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
         request.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
         request.setValue(cookie, forHTTPHeaderField: "Cookie")

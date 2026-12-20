@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Photos
 
 /// 收藏夹选择面板的呈现载体：mid 随 item 一起传入 `.sheet(item:)`，不依赖 sheet 闭包捕获 @State
 struct FavoritePickerTarget: Identifiable, Equatable {
@@ -628,8 +629,9 @@ struct VideoDetailView: View {
 
             Button {
                 PlayerStore.shared.showDanmaku.toggle()
+                NSLog("%@", "[Danmaku] more-menu toggle showDanmaku=\(PlayerStore.shared.showDanmaku) danmakuEnabled=\(SettingsStore.shared.danmakuEnabled)")
             } label: {
-                menuRow(symbol: "checkmark", title: "弹幕", detail: nil, chevron: false,
+                menuRow(symbol: PlayerStore.shared.showDanmaku ? "checkmark" : "bubble.left.and.bubble.right", title: "弹幕", detail: nil, chevron: false,
                         checkmark: PlayerStore.shared.showDanmaku, symbolColor: accent)
             }
             .buttonStyle(.plain)
@@ -765,9 +767,16 @@ struct VideoDetailView: View {
     }
 
     private func saveCover() {
-        guard !savingCover, let url = URL(string: displayed.coverURL) else {
+        guard !savingCover, let rawURL = URL(string: displayed.coverURL) else {
             toast = "封面地址无效"
             return
+        }
+        // B 站封面多为 http://i0.hdslb.com/…，ATS 会拦截明文请求（实测报「requires the use of a secure connection」）；同域 https 可直接访问
+        var url = rawURL
+        if var components = URLComponents(url: rawURL, resolvingAgainstBaseURL: false),
+           components.scheme?.lowercased() == "http" {
+            components.scheme = "https"
+            if let https = components.url { url = https }
         }
         savingCover = true
         Task {
@@ -778,12 +787,30 @@ struct VideoDetailView: View {
                     toast = "封面图片无效"
                     return
                 }
-                UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-                savingCover = false
-                toast = "封面已保存到相册"
+                // 用 PHPhotoLibrary 拿真实写入结果，避免权限被拒/写入失败时仍提示「已保存」
+                let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+                guard status == .authorized || status == .limited else {
+                    savingCover = false
+                    toast = "未获得相册权限，封面未保存"
+                    NSLog("%@", "[Cover] permission denied status=\(status.rawValue)")
+                    return
+                }
+                do {
+                    try await PHPhotoLibrary.shared().performChanges {
+                        PHAssetChangeRequest.creationRequestForAsset(from: image)
+                    }
+                    savingCover = false
+                    toast = "封面已保存到相册"
+                    NSLog("%@", "[Cover] saved ok bytes=\(data.count) url=\(url.absoluteString)")
+                } catch {
+                    savingCover = false
+                    toast = "保存封面失败：\(error.localizedDescription)"
+                    NSLog("%@", "[Cover] save failed error=\(error.localizedDescription)")
+                }
             } catch {
                 savingCover = false
                 toast = "保存封面失败：\(error.localizedDescription)"
+                NSLog("%@", "[Cover] download failed error=\(error.localizedDescription)")
             }
         }
     }

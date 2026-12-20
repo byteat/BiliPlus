@@ -149,6 +149,9 @@ struct DynamicItem: Identifiable, Hashable {
     var liveCoverURL: String? = nil
     var articleTitle: String? = nil
     var articleCoverURL: String? = nil
+    /// 动态评论目标（来自 dynamic basic.comment_id_str / comment_type；0 表示未提供）
+    var commentID: String = ""
+    var commentType: Int = 0
 }
 
 struct Category: Identifiable, Hashable {
