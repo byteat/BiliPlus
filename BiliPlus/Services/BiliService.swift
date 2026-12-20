@@ -210,47 +210,53 @@ final class BiliService {
         if type != 1 {
             return await legacyComments(oid: aid, type: type, sort: sort, page: Int(offset) ?? 1)
         }
-        let pagination = "{\"offset\":\"\(offset)\"}"
-        let query: [String: String] = [
+        let pagination = "{\"offset\":\"\(offset)\",\"is_truncated\":\"false\",\"local_users\":[]}"
+        var query: [String: String] = [
             "oid": "\(aid)",
             "type": "1",
             "mode": sort == .hot ? "3" : "2",
             "plat": "1",
             "web_location": "1315871",
             "pagination_str": pagination,
+            "next": offset.isEmpty ? "0" : offset,
         ]
 
-        do {
-            let envelope = try await APIClient.shared.envelope(
-                "/x/v2/reply/wbi/main",
-                query: query,
-                signed: true,
-                as: ReplyMainData.self
-            )
-            if envelope.code == 0, let data = envelope.data {
-                return Self.commentPage(from: data, offset: offset)
-            }
-        } catch {
-            // 签名接口失败时尝试旧的公开接口
+        // 线路 1：wbi/main 签名接口
+        if let data = await fetchReplyMain(query, signed: true) {
+            let page = Self.commentPage(from: data, offset: offset)
+            if !page.comments.isEmpty { return page }
         }
 
-        do {
-            let envelope = try await APIClient.shared.envelope(
-                "/x/v2/reply/main",
-                query: query,
-                as: ReplyMainData.self
-            )
-            if envelope.code == 0, let data = envelope.data {
-                return Self.commentPage(from: data, offset: offset)
-            }
-        } catch {
-            // fall through
+        // 线路 2：不签名 main 接口（部分场景签名接口返回 -403）
+        if let data = await fetchReplyMain(query, signed: false) {
+            let page = Self.commentPage(from: data, offset: offset)
+            if !page.comments.isEmpty { return page }
         }
 
+        // 线路 3：老分页接口 /x/v2/reply（pn/ps，无需特殊分页串）
+        let legacy = await legacyComments(oid: aid, type: 1, sort: sort, page: 1)
+        if !legacy.comments.isEmpty { return legacy }
+
+        // 全部失败才回退演示数据
         if offset.isEmpty {
             return CommentPage(comments: DemoData.comments, nextOffset: "", isEnd: true, total: DemoData.comments.count)
         }
         return CommentPage(comments: [], nextOffset: "", isEnd: true, total: 0)
+    }
+
+    private func fetchReplyMain(_ query: [String: String], signed: Bool) async -> ReplyMainData? {
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                signed ? "/x/v2/reply/wbi/main" : "/x/v2/reply/main",
+                query: query,
+                signed: signed,
+                as: ReplyMainData.self
+            )
+            guard envelope.code == 0 else { return nil }
+            return envelope.data
+        } catch {
+            return nil
+        }
     }
 
     private func legacyComments(oid: Int, type: Int, sort: CommentSort, page: Int) async -> CommentPage {

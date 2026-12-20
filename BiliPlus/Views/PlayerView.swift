@@ -47,6 +47,7 @@ struct PlayerView: View {
     @State private var reportDetail = ""
     @State private var showFullscreen = false
     @State private var subtitleLines: [SubtitleLine] = []
+    @State private var streamRetryCount = 0
 
     private var currentCID: Int {
         PlayerStore.shared.selectedPageID ?? video.cid
@@ -280,6 +281,21 @@ struct PlayerView: View {
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { notification in
             guard let ended = notification.object as? AVPlayerItem, ended === player.currentItem else { return }
             handlePlaybackEnded()
+        }
+        .onReceive(player.publisher(for: \.currentItem?.status)) { status in
+            guard status == .failed, let error = player.currentItem?.error else { return }
+            // CDN 401/403 或解码失败时自动切换线路重试
+            if streamRetryCount < 2 {
+                streamRetryCount += 1
+                showNotice("播放线路异常，正在重试（\\(streamRetryCount)/2）")
+                Task {
+                    try? await Task.sleep(for: .milliseconds(400))
+                    await loadStream(cid: currentCID)
+                }
+            } else {
+                streamError = true
+                showNotice("播放失败：\\(error.localizedDescription)")
+            }
         }
         .onChange(of: PlayerStore.shared.pipRequested) { _, requested in
             if requested {

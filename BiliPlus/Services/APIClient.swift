@@ -133,7 +133,9 @@ final class APIClient {
         for attempt in 0...retries {
             do {
                 let (data, response) = try await session.data(for: request)
-                if let http = response as? HTTPURLResponse, (500..<600).contains(http.statusCode), attempt < retries {
+                if let http = response as? HTTPURLResponse,
+                   (http.statusCode == 412 || (500..<600).contains(http.statusCode)),
+                   attempt < retries {
                     lastError = APIError.badStatus(http.statusCode)
                 } else {
                     return (data, response)
