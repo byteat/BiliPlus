@@ -365,7 +365,7 @@
 | P2 | 音视频设置·视频同步 | `lib/pages/setting/models/video_settings.dart:181` | 无（mpv 参数） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：mpv 参数，AVPlayer 不适用 |
 | P2 | 音视频设置·硬解模式 | `lib/pages/setting/models/video_settings.dart:187` | 无（mpv 参数） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：mpv 参数，AVPlayer 不适用 |
 | P2 | WebDAV 设置（setting/view.dart 分组） | `lib/pages/setting/view.dart:96-99；lib/pages/webdav/view.dart` | BiliPlus/Views/WebDAVSettingsView.swift:7-360；路线 `Route.webDAV`；起点 `64c7929` | 已实现（接通） | 实测 2026-12-21 iPhone 18 Pro 与 模拟器（登录态）：设置→WebDAV 备份→地址/用户/密码（SecureField）/目录→测试连接（HTTP 207）→备份（当时 93 项 3097 字节；新增 `detailCardGlassOpacity` 后为 94 项）→恢复（立即生效）→清除配置；凭据存钥匙串（com.biliplus.webdav），密码不回显不写日志；公网真实服务未实测 |
-| P2 | 关于（setting/view.dart 分组） | `lib/pages/setting/view.dart:100-103；lib/pages/about/view.dart` | BiliPlus/Views/SettingsPages.swift:941-985 AboutView | 已实现（接通） | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；设置→关于 BiliPlus→版本/项目说明 |
+| P2 | 关于（setting/view.dart 分组） | `lib/pages/setting/view.dart:100-103；lib/pages/about/view.dart` | BiliPlus/Views/SettingsPages.swift:941-985 AboutView | 已实现（接通） | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；设置→关于 BiliPlus→版本（读取实际构建 Bundle 版本）/项目说明 |
 
 ## 2026-12-21 P7 批次实测
 

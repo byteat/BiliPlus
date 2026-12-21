@@ -77,17 +77,27 @@ project.yml                        # XcodeGen 工程描述
 - 无广告、无跟踪器、无内购。
 - 设置中可清理缓存与搜索历史；WebDAV 备份仅包含设置项，不包含登录凭证、下载任务或播放记录。
 
-## GitHub Actions
+## Xcode 本地构建
 
-工作流定义在 `.github/workflows/ios-build.yml`：
+项目只使用 Xcode 构建，不依赖任何 CI / Actions。版本号来自 `project.yml` 的 `MARKETING_VERSION`（当前 `1.0`）与 `CURRENT_PROJECT_VERSION`（当前 `1`），App 内「设置 → 关于 BiliPlus」直接读取实际构建产物的 `CFBundleShortVersionString` / `CFBundleVersion`。
 
-| 触发 | 执行内容 | 产物 |
-| --- | --- | --- |
-| `push` / `pull_request`（main） | XcodeGen + 模拟器免签名编译（Release） | 无 artifact，不打包 IPA |
-| `workflow_dispatch`，`build_ipa=false`（默认） | 同上 | `BiliPlus-iOS-Simulator` |
-| `workflow_dispatch`，`build_ipa=true` | 模拟器编译 + 真机 arm64 免签名编译 + 打包 | `BiliPlus-iOS-Simulator`、`BiliPlus-unsigned-ipa` |
+```bash
+xcodegen generate
+open BiliPlus.xcodeproj
+```
 
-`BiliPlus-unsigned-ipa` 为 `Payload/BiliPlus.app` 结构的未签名 IPA，可用 AltStore / Sideloadly 等工具自签安装。普通 push / PR 不打包、不上传 IPA；只有手动 Run workflow 并勾选 `build_ipa` 时才产出 IPA。
+- 模拟器：Xcode 选择 `BiliPlus` scheme 与 iOS 26 模拟器直接 Run。
+- 真机：Target → Signing & Capabilities 选择自己的 Team 并修改 Bundle ID。
+- 未签名 arm64 IPA（AltStore / Sideloadly 自签用）：
+
+```bash
+xcodebuild -project BiliPlus.xcodeproj -scheme BiliPlus -configuration Release \
+  -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath .build/IPADerivedData \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+mkdir -p .build/ipa-staging/Payload
+cp -R .build/IPADerivedData/Build/Products/Release-iphoneos/BiliPlus.app .build/ipa-staging/Payload/
+(cd .build/ipa-staging && zip -r -q ../artifacts/BiliPlus-unsigned.ipa Payload)
+```
 
 ## 已知限制
 

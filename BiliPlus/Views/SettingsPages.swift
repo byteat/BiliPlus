@@ -1082,7 +1082,7 @@ struct AboutView: View {
                 .shadow(color: SettingsStore.shared.accent.color.opacity(0.3), radius: 12, y: 6)
                 Text("BiliPlus")
                     .font(.title2.bold())
-                Text("版本 1.2 (Build 6)")
+                Text("版本 \(AppVersion.short) (Build \(AppVersion.build))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Text("纯原生 SwiftUI 编写的第三方哔哩哔哩客户端")

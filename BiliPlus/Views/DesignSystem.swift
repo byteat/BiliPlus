@@ -43,3 +43,14 @@ extension View {
         modifier(AppSurfaceBorder(cornerRadius: cornerRadius))
     }
 }
+
+/// 版本号唯一来源：实际构建产物 Info.plist（由 project.yml 的 MARKETING_VERSION / CURRENT_PROJECT_VERSION 写入）。
+enum AppVersion {
+    static var short: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+    }
+    static var build: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "1"
+    }
+    static var display: String { "\(short) (\(build))" }
+}

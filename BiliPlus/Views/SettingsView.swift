@@ -209,7 +209,7 @@ struct SettingsView: View {
                 SettingsGroup {
                     SettingsLinkRow(
                         title: L10n.t("关于 BiliPlus", "About BiliPlus"),
-                        value: "1.2",
+                        value: AppVersion.short,
                         symbol: "info.circle.fill",
                         tint: SettingsStore.shared.accent.color
                     ) { AboutView() }
