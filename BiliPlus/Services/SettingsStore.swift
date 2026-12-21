@@ -251,6 +251,12 @@ final class SettingsStore {
     var recommendMinDurationSec: Int { didSet { save() } }
     var recommendMaxDurationSec: Int { didSet { save() } }
     var recommendMinViews: Int { didSet { save() } }
+    /// 分区关键词屏蔽（按视频分区名 tname 匹配）
+    var recommendPartitionKeywords: String { didSet { save() } }
+    /// 已关注 UP 主豁免全部推荐过滤（需登录）
+    var recommendExemptFollowed: Bool { didSet { save() } }
+    /// 下拉刷新时保留上一批推荐、把新内容插到顶部并显示「上次看到这里」
+    var recommendKeepRefresh: Bool { didSet { save() } }
 
     // 播放器与播放行为
     var playerMode: PlayerMode { didSet { save() } }
@@ -280,6 +286,10 @@ final class SettingsStore {
     var danmakuColorHex: String { didSet { save() } }
     var danmakuMerge: Bool { didSet { save() } }
     var danmakuBold: Bool { didSet { save() } }
+    /// 弹幕关键词屏蔽（逗号/空格/换行分隔）
+    var danmakuBlockKeywords: String { didSet { save() } }
+    /// 弹幕正则屏蔽（每行一个正则，非法正则忽略）
+    var danmakuBlockRegex: String { didSet { save() } }
 
     // 评论
     var replyDefaultSort: String { didSet { save() } }
@@ -384,6 +394,9 @@ final class SettingsStore {
         recommendMinDurationSec = int("recommendMinDurationSec", 0)
         recommendMaxDurationSec = int("recommendMaxDurationSec", 0)
         recommendMinViews = int("recommendMinViews", 0)
+        recommendPartitionKeywords = string("recommendPartitionKeywords")
+        recommendExemptFollowed = bool("recommendExemptFollowed", false)
+        recommendKeepRefresh = bool("recommendKeepRefresh", true)
 
         playerMode = PlayerMode(rawValue: string("playerMode")) ?? .mini
         autoPlayOnEnter = bool("autoPlayOnEnter", true)
@@ -411,6 +424,8 @@ final class SettingsStore {
         danmakuColorHex = string("danmakuColorHex").isEmpty ? "#FFFFFF" : string("danmakuColorHex")
         danmakuMerge = bool("danmakuMerge", false)
         danmakuBold = bool("danmakuBold", true)
+        danmakuBlockKeywords = string("danmakuBlockKeywords")
+        danmakuBlockRegex = string("danmakuBlockRegex")
 
         replyDefaultSort = string("replyDefaultSort").isEmpty ? "hot" : string("replyDefaultSort")
         replyShowLocation = bool("replyShowLocation", true)
@@ -510,6 +525,9 @@ final class SettingsStore {
         defaults.set(recommendMinDurationSec, forKey: "recommendMinDurationSec")
         defaults.set(recommendMaxDurationSec, forKey: "recommendMaxDurationSec")
         defaults.set(recommendMinViews, forKey: "recommendMinViews")
+        defaults.set(recommendPartitionKeywords, forKey: "recommendPartitionKeywords")
+        defaults.set(recommendExemptFollowed, forKey: "recommendExemptFollowed")
+        defaults.set(recommendKeepRefresh, forKey: "recommendKeepRefresh")
 
         defaults.set(playerMode.rawValue, forKey: "playerMode")
         defaults.set(autoPlayOnEnter, forKey: "autoPlayOnEnter")
@@ -537,6 +555,8 @@ final class SettingsStore {
         defaults.set(danmakuColorHex, forKey: "danmakuColorHex")
         defaults.set(danmakuMerge, forKey: "danmakuMerge")
         defaults.set(danmakuBold, forKey: "danmakuBold")
+        defaults.set(danmakuBlockKeywords, forKey: "danmakuBlockKeywords")
+        defaults.set(danmakuBlockRegex, forKey: "danmakuBlockRegex")
 
         defaults.set(replyDefaultSort, forKey: "replyDefaultSort")
         defaults.set(replyShowLocation, forKey: "replyShowLocation")
@@ -592,11 +612,12 @@ final class SettingsStore {
         "showUploaderName", "showFollowStatus", "showVideoStat", "showDanmakuCount", "showViewCount",
         "homeDefaultTab", "homeFeedOrder", "homeFeedDisabled", "recommendSource", "showLiveOnHome", "refreshOnLaunch",
         "recommendTitleKeywords", "recommendMinDurationSec", "recommendMaxDurationSec", "recommendMinViews",
+        "recommendPartitionKeywords", "recommendExemptFollowed", "recommendKeepRefresh",
         "playerMode", "autoPlayOnEnter", "defaultQuality", "defaultAudioQuality", "defaultCodec", "defaultSpeed", "longPressSpeed",
         "autoPlayNext", "autoSaveDownloadedProgress", "rememberPosition", "subtitleEnabled", "subtitleSize", "defaultLaunchTab",
         "userProfileDefaultTab", "darkPlayer",
         "danmakuEnabled", "danmakuTapEnabled", "danmakuFontSize", "danmakuOpacity", "danmakuSpeed", "danmakuLineHeight",
-        "danmakuArea", "danmakuColorHex", "danmakuMerge", "danmakuBold",
+        "danmakuArea", "danmakuColorHex", "danmakuMerge", "danmakuBold", "danmakuBlockKeywords", "danmakuBlockRegex",
         "replyDefaultSort", "replyShowLocation", "replyShowIP", "replyFoldLines", "replyKeywordFilter", "replyAtHideThreshold",
         "replyShowImages", "replyShowEmote",
         "dynamicCheckInterval", "dynKeywordFilter", "antiGoodsDyn", "showDynActionBar", "showDynInteraction", "dynFilterTag",
@@ -699,6 +720,9 @@ final class SettingsStore {
         recommendMinDurationSec = int("recommendMinDurationSec", 0)
         recommendMaxDurationSec = int("recommendMaxDurationSec", 0)
         recommendMinViews = int("recommendMinViews", 0)
+        recommendPartitionKeywords = string("recommendPartitionKeywords")
+        recommendExemptFollowed = bool("recommendExemptFollowed", false)
+        recommendKeepRefresh = bool("recommendKeepRefresh", true)
 
         playerMode = PlayerMode(rawValue: string("playerMode")) ?? .mini
         autoPlayOnEnter = bool("autoPlayOnEnter", true)
@@ -726,6 +750,8 @@ final class SettingsStore {
         danmakuColorHex = string("danmakuColorHex").isEmpty ? "#FFFFFF" : string("danmakuColorHex")
         danmakuMerge = bool("danmakuMerge", false)
         danmakuBold = bool("danmakuBold", true)
+        danmakuBlockKeywords = string("danmakuBlockKeywords")
+        danmakuBlockRegex = string("danmakuBlockRegex")
 
         replyDefaultSort = string("replyDefaultSort").isEmpty ? "hot" : string("replyDefaultSort")
         replyShowLocation = bool("replyShowLocation", true)

@@ -72,7 +72,7 @@ struct SettingsView: View {
                     RowDivider()
                     SettingsLinkRow(
                         title: L10n.t("画质与视频源", "Quality & Video Source"),
-                        subtitle: "自定义 CDN、音质、免登录 1080P",
+                        subtitle: "默认画质、音质、解码格式、自定义 CDN",
                         symbol: "slider.horizontal.3",
                         tint: .purple
                     ) { VideoSourceSettingsView() }

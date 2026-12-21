@@ -43,8 +43,24 @@ struct HomeSettingsView: View {
                 PlainStepperRow(title: "最长时长（秒，0 关闭）", value: settingsBinding(\.recommendMaxDurationSec), range: 0...7200)
                 RowDivider()
                 PlainStepperRow(title: "最低播放量（0 关闭）", value: settingsBinding(\.recommendMinViews), range: 0...1000000)
+                RowDivider()
+                HStack {
+                    Text("分区关键词屏蔽").font(.body)
+                    Spacer()
+                    TextField("逗号分隔，如 王者荣耀,原神", text: settingsBinding(\.recommendPartitionKeywords))
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                        .frame(maxWidth: 180)
+                        .accessibilityIdentifier("recommend-partition-keywords")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                RowDivider()
+                PlainToggleRow(title: "已关注 UP 豁免过滤", subtitle: "已关注 UP 主的视频不受以上标题/分区/时长/播放量过滤（需登录）", isOn: settingsBinding(\.recommendExemptFollowed))
+                RowDivider()
+                PlainToggleRow(title: "保留首页推荐刷新", subtitle: "下拉刷新时保留上次内容，新内容在前并显示「上次看到这里」", isOn: settingsBinding(\.recommendKeepRefresh))
             }
-            SettingsFooterText(text: "过滤仅作用于推荐流结果；已关注 UP 豁免、分区关键词屏蔽、保留上次刷新结果待后续批次。")
+            SettingsFooterText(text: "过滤只作用于首页推荐；分区关键词按接口返回的分区名（tname）匹配。已关注 UP 豁免开启后，加载推荐时会拉取关注列表（最多 4 页 200 个），未登录时不生效。")
 
             SectionHeader(title: L10n.t("首页标签页", "Home Tabs"))
             HomeFeedEditor()
@@ -457,6 +473,34 @@ struct DanmakuSettingsView: View {
                 RowDivider()
                 PlainToggleRow(title: L10n.t("弹幕加粗", "Bold Danmaku"), isOn: settingsBinding(\.danmakuBold))
             }
+
+            SectionHeader(title: "弹幕屏蔽")
+            SettingsGroup {
+                HStack {
+                    Text("关键词屏蔽").font(.body)
+                    Spacer()
+                    TextField("逗号分隔", text: settingsBinding(\.danmakuBlockKeywords))
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                        .frame(maxWidth: 170)
+                        .accessibilityIdentifier("danmaku-block-keywords")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+                RowDivider()
+                HStack {
+                    Text("正则屏蔽").font(.body)
+                    Spacer()
+                    TextField("每行一个正则", text: settingsBinding(\.danmakuBlockRegex))
+                        .multilineTextAlignment(.trailing)
+                        .autocorrectionDisabled()
+                        .frame(maxWidth: 170)
+                        .accessibilityIdentifier("danmaku-block-regex")
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
+            }
+            SettingsFooterText(text: "命中关键词或正则的弹幕渲染时被过滤，改动即时生效；来源为 protobuf 分段接口未解析发送者 uid，暂不支持按用户屏蔽。")
         }
     }
 
@@ -705,7 +749,7 @@ struct VideoSourceSettingsView: View {
                     selection: settingsBinding(\.defaultCodec)
                 )
             }
-            SettingsFooterText(text: "播放时可在播放器右上角临时切换清晰度；未登录时高画质可能受限，可在播放器开启「免登录 1080P」尝试。")
+            SettingsFooterText(text: "播放时可在播放器右上角临时切换清晰度；未登录时高画质可能受限（请求固定携带 try_look=1，由服务端决定可用的清晰度）。")
         }
     }
 }
@@ -829,7 +873,7 @@ struct NetworkSettingsView: View {
             SettingsGroup {
                 PlainStepperRow(title: L10n.t("最大缓存大小", "Max Cache Size"), subtitle: L10n.t("单位：MB", "Unit: MB"), value: settingsBinding(\.maxCacheSizeMB), range: 128...4096)
             }
-            SettingsFooterText(text: "缓存大小与代理设置会持久化保存；当前版本使用系统 URLSession 默认网络策略。")
+            SettingsFooterText(text: "缓存上限与代理保存在本机：最大缓存大小写入 URLCache 磁盘容量、代理写入 URLSession 配置，二者在 App 启动创建网络客户端时生效，修改后需重启 App；连接重试次数与间隔每次请求实时读取。")
         }
     }
 }

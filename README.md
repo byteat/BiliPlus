@@ -12,7 +12,7 @@
 - 评论：热/新排序、楼中楼、**超过 8 行自动折叠**、写评论
 - 我的：登录（短信/扫码界面）、历史记录按今天/昨天/更早分组并显示进度、稍后再看、收藏、下载
 - 设置：主题色、玻璃样式（标准/清澈/染色/无）、浅色与深色分别设壁纸、卡片样式、语言、隐身模式、播放行为、空降助手片段类型、自定义 CDN、搜索历史等，**改设置即时预览**
-- WebDAV 备份：设置 › WebDAV 备份，真实 WebDAV 客户端（MKCOL/PROPFIND/PUT/GET + Basic 认证）把 88 项设置导出为 `biliplus.settings.v1` JSON 上传，或下载备份立即恢复；密码仅存钥匙串，日志不打印
+- WebDAV 备份：设置 › WebDAV 备份，真实 WebDAV 客户端（MKCOL/PROPFIND/PUT/GET + Basic 认证）把 93 项设置导出为 `biliplus.settings.v1` JSON 上传，或下载备份立即恢复；密码仅存钥匙串，日志不打印
 - 悬浮 Mini 播放器 / 经典播放器（控制栏显示视频标题）、长按倍速、双指画面比例、滑动调音量
 - 已下载视频边播边存进度；再次打开或从画中画恢复时接着上次进度播放，不从开头重播
 - 网络不可用时自动回退到本地演示数据，界面始终可交互
@@ -109,4 +109,7 @@ xcodebuild -project BiliPlus.xcodeproj -scheme BiliPlus -configuration Debug \
 - **PGC 番剧/影视播放**：`/pgc/view/web/season` 与 `/pgc/player/web/v2/playurl` 响应内容在顶层 `result`；匿名播放地址为 PCDN（`edge.mountaintoys.cn:4483` 或 302 到 `yirujs.com`），本 App 将 `upos-sz-mirrorhw*` 地址替换为常规 `upos-sz-mirror08c/cos/ali.bilivideo.com` 镜像（实测 AVFoundation 远端 `loadTracks` 在 mirror08c 最快，音视频各需约 6–12 秒）并给 AVURLAsset 加 out-of-band MIME `video/mp4`/`audio/mp4`。播放器对 PGC 优先走「合流 MP4」线路：同一 ep 以 `fnval=1&qn=64` 再请求一次 playurl，取单段 `durl`（progressive mp4），把 PCDN 的 `/upgcxcode/…mp4` 地址换到常规 upos 镜像（实测 08c/cos/ali 均 206 返回 video/mp4）后直接 `AVPlayerItem(url:)` 播放，绕过 AVURLAsset.loadTracks 的远端解析；实测 iPhone 18 Pro 匿名《鬼灭之刃》第 1 集 0.4 秒拿到镜像地址并出帧，《Charlotte》第 1→2→3 集连续切换均出帧（合流 mp4 为 360P）。合流不可用（多段 durl、请求失败）时回落 DASH：AVC(codecid 7) 优先、同编码 qn 降序，逐条尝试前 2 条候选轨（首条硬超时 40 秒、第二条 8 秒，超时会真正取消被放弃的合成任务），全部失败回落单视频轨起播；PGC 总看门狗 120 秒，每次换源/应用 item 后重置为 45–60 秒，远端 mp4 时长读取最多等 1.5 秒不阻塞起播。DASH 路径匿名最高 480P。非大会员点大会员集（如《鬼灭之刃》第 2 集 ep=267852，响应 `is_preview=1`、`error_code=-10403`）时，播放器与 `pgcPlayStream` 都在取流之前先判定 preview/errorCode：合流线路返回 nil，DASH 线路 v2/v1 均直接返回 `.needVip`，不再尝试试看 PCDN 地址、也不静默播放试看片段（试看 durl 的形态会随响应漂移，有时可经镜像改写使用）；界面显示「该集需要大会员，当前账号无法播放」，日志 `[PGCPlay] v2 ep=267852 code=0 result=needVip (rejected before makeStream)` 与 `[Player] pgc unavailable … reason=…`。登录态实测见校核/管理员在 AdminQR 的复测记录。
 - **下载断点续传跨重启**：同一次运行内暂停/继续使用 URLSession `resumeData` 续传；进行中/暂停/失败任务会持久化（重开 App 队列仍在，恢复为「已暂停」并可点继续），但跨进程复用 resumeData 的续传未在真机实测；暂停后直接重试会从 0 重新下载。
 - **离线播放**：下载完成后播放器优先读取本地 mp4（实测重开 App 从本地文件播放并续播 13.5s）；模拟器未单独切换飞行模式/断网验证。
-- **WebDAV 备份/恢复**：地址/用户/目录存本机，密码存钥匙串（`com.biliplus.webdav`），不写日志。备份文件 `biliplus_settings_ios.json` 含 88 项设置（`biliplus.settings.v1`），不含登录凭证、下载任务、播放记录与搜索历史以外的本机数据。2026-12-21 在 iPhone 18 Pro 对模拟器内自建的本机 WebDAV mock 服务实测 MKCOL/PROPFIND/PUT/GET 与恢复生效；**公网真实 WebDAV 服务（坚果云等）未实测**，仅支持 Basic 认证（不支持 Digest/OAuth），备份格式与 PiliPlus 的设置文件不互通。
+- **推荐流过滤**：标题关键词、分区关键词（按接口 `tname`）、最短/最长时长、最低播放量由 `HomeView.filteredRecommendations` 在客户端过滤，接口单页返回条数会随之减少；「已关注 UP 豁免」需登录并拉取关注列表（最多 4 页 200 个），匿名仅验证开关与不崩溃，豁免效果待登录态复测；点赞率、上次看到位置提示、详情页相关视频过滤未实现。
+- **弹幕屏蔽**：仅支持内容关键词与正则（每行一个），在 `DanmakuOverlay` 排班前过滤；发送者 uid 未从 protobuf 分段接口解析，按用户屏蔽、高能进度条未实现。
+- **P2 长尾未实现清单**：DLNA 投屏（仅系统 AirPlay）、音乐/热歌榜、课程（cheese）/漫画（comic）、粉丝勋章/粉丝列表/关注列表/黑名单/硬币/经验记录、评论搜索/发图/官方表情、直播增强（分区、开播提醒、弹幕屏蔽、SuperChat/贡献榜/舰长、清晰度切换）、设置内搜索、UP 空间更多 tab、番剧点评等，详见 `docs/PILIPLUS_PARITY.md`。
+- **WebDAV 备份/恢复**：地址/用户/目录存本机，密码存钥匙串（`com.biliplus.webdav`），不写日志。备份文件 `biliplus_settings_ios.json` 含 93 项设置（`biliplus.settings.v1`），不含登录凭证、下载任务、播放记录与搜索历史以外的本机数据。2026-12-21 在 iPhone 18 Pro 对模拟器内自建的本机 WebDAV mock 服务实测 MKCOL/PROPFIND/PUT/GET 与恢复生效；**公网真实 WebDAV 服务（坚果云等）未实测**，仅支持 Basic 认证（不支持 Digest/OAuth），备份格式与 PiliPlus 的设置文件不互通。

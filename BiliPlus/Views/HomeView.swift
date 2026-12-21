@@ -36,6 +36,10 @@ struct HomeView: View {
     @State private var isLoadingMoreLive = false
     @State private var loadedFeeds: Set<HomeFeed> = []
     @State private var recommendPage = 1
+    /// 已关注 UP 主 mid 集合（仅登录且开启「已关注 UP 豁免」时加载）
+    @State private var followedMids: Set<Int> = []
+    /// 保留刷新时：前 lastRefreshBoundary 条是本次新内容，其后是上次的内容
+    @State private var lastRefreshBoundary = 0
     @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -231,12 +235,43 @@ struct HomeView: View {
         .padding(.vertical, 80)
     }
 
+    @ViewBuilder
     private func videoGrid(_ items: [Video]) -> some View {
-        LazyVGrid(columns: gridColumns, spacing: 16) {
-            ForEach(items) { video in
-                VideoCard(video: video)
+        if feed == .recommend, lastRefreshBoundary > 0, lastRefreshBoundary < items.count {
+            let fresh = Array(items.prefix(lastRefreshBoundary))
+            let old = Array(items.dropFirst(lastRefreshBoundary))
+            VStack(alignment: .leading, spacing: 12) {
+                LazyVGrid(columns: gridColumns, spacing: 16) {
+                    ForEach(fresh) { video in VideoCard(video: video) }
+                }
+                refreshBoundaryTip
+                LazyVGrid(columns: gridColumns, spacing: 16) {
+                    ForEach(old) { video in VideoCard(video: video) }
+                }
+            }
+        } else {
+            LazyVGrid(columns: gridColumns, spacing: 16) {
+                ForEach(items) { video in
+                    VideoCard(video: video)
+                }
             }
         }
+    }
+
+    /// 「保留首页推荐刷新」开启时，在本次新内容与上次内容之间显示分隔提示
+    private var refreshBoundaryTip: some View {
+        HStack(spacing: 8) {
+            Rectangle().fill(Color(uiColor: .separator)).frame(height: 1)
+            Label("上次看到这里", systemImage: "bookmark.fill")
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.secondary)
+                .fixedSize()
+            Rectangle().fill(Color(uiColor: .separator)).frame(height: 1)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("recommend-refresh-boundary")
+        .accessibilityLabel("上次看到这里，以下是上次的内容")
     }
 
     @ViewBuilder
@@ -335,23 +370,67 @@ struct HomeView: View {
 
     // MARK: - 数据
 
-    /// 推荐流过滤（参考上游 recommend_settings）：标题关键词屏蔽、时长下限/上限、播放量下限
+    /// 推荐流过滤（参考上游 recommend_settings）：
+    /// - 标题关键词屏蔽、分区关键词屏蔽（按接口返回的 tname）、视频时长、播放量下限；
+    /// - 「已关注 UP 豁免」开启且已登录：关注列表里的 UP 主视频跳过以上全部过滤。
     private func filteredRecommendations(_ list: [Video]) -> [Video] {
         let keywords = SettingsStore.shared.recommendTitleKeywords
-            .split(whereSeparator: { $0 == "," || $0 == "，" || $0 == " " })
+            .split(whereSeparator: { $0 == "," || $0 == "，" || $0 == " " || $0 == "\n" })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let partitionKeywords = SettingsStore.shared.recommendPartitionKeywords
+            .split(whereSeparator: { $0 == "," || $0 == "，" || $0 == " " || $0 == "\n" })
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let minDuration = SettingsStore.shared.recommendMinDurationSec
         let maxDuration = SettingsStore.shared.recommendMaxDurationSec
         let minViews = SettingsStore.shared.recommendMinViews
-        guard !keywords.isEmpty || minDuration > 0 || maxDuration > 0 || minViews > 0 else { return list }
-        return list.filter { video in
-            if keywords.contains(where: { video.title.localizedCaseInsensitiveContains($0) }) { return false }
-            if minDuration > 0, video.duration < minDuration { return false }
-            if maxDuration > 0, video.duration > maxDuration { return false }
-            if minViews > 0, video.stats.view < minViews { return false }
+        let exemptEnabled = SettingsStore.shared.recommendExemptFollowed
+        let exemptMids = exemptEnabled ? followedMids : []
+        guard !keywords.isEmpty || !partitionKeywords.isEmpty || minDuration > 0 || maxDuration > 0 || minViews > 0 else { return list }
+        var droppedTitle = 0, droppedPartition = 0, droppedDuration = 0, droppedViews = 0, exempted = 0
+        let filtered = list.filter { video in
+            if exemptEnabled, exemptMids.contains(video.uploader.id) {
+                exempted += 1
+                return true
+            }
+            if keywords.contains(where: { video.title.localizedCaseInsensitiveContains($0) }) {
+                droppedTitle += 1
+                return false
+            }
+            if partitionKeywords.contains(where: { video.tname.localizedCaseInsensitiveContains($0) }) {
+                droppedPartition += 1
+                return false
+            }
+            if minDuration > 0, video.duration < minDuration {
+                droppedDuration += 1
+                return false
+            }
+            if maxDuration > 0, video.duration > maxDuration {
+                droppedDuration += 1
+                return false
+            }
+            if minViews > 0, video.stats.view < minViews {
+                droppedViews += 1
+                return false
+            }
             return true
         }
+        NSLog("%@", "[Recommend] filter in=\(list.count) kept=\(filtered.count) droppedTitle=\(droppedTitle) droppedPartition=\(droppedPartition) droppedDuration=\(droppedDuration) droppedViews=\(droppedViews) exemptEnabled=\(exemptEnabled) followedMids=\(exemptMids.count) exempted=\(exempted)")
+        return filtered
+    }
+
+    /// 开启「已关注 UP 豁免」且已登录时，拉取关注列表（最多 4 页 / 200 个）用于豁免判断
+    @MainActor
+    private func refreshFollowedMidsIfNeeded() async {
+        guard SettingsStore.shared.recommendExemptFollowed, AccountStore.shared.isSignedIn else {
+            if !followedMids.isEmpty { followedMids = [] }
+            return
+        }
+        let mid = AccountStore.shared.profile.mid
+        guard mid > 0 else { return }
+        let fetched = await BiliService.shared.followingMids(mid: mid)
+        followedMids = fetched
     }
 
     @MainActor
@@ -360,6 +439,7 @@ struct HomeView: View {
         defer { isLoading = false }
         switch feed {
         case .recommend:
+            await refreshFollowedMidsIfNeeded()
             if advance { recommendPage += 1 }
             let page = recommendPage
             let rawVideos = await BiliService.shared.recommended(page: page)
@@ -367,7 +447,18 @@ struct HomeView: View {
             // 与当前列表去重，保证刷新出现新内容
             let existing = Set(videos.map(\.id))
             let fresh = newVideos.filter { !existing.contains($0.id) }
-            videos = fresh.isEmpty ? newVideos : fresh
+            if advance, SettingsStore.shared.recommendKeepRefresh, !videos.isEmpty {
+                // 保留首页推荐刷新：新内容插入顶部，原列表顺延到后面，并在交界处显示「上次看到这里」
+                if !fresh.isEmpty {
+                    videos = fresh + videos
+                    lastRefreshBoundary = fresh.count
+                }
+                NSLog("%@", "[Recommend] refresh keepLast=true fresh=\(fresh.count) total=\(videos.count) boundary=\(lastRefreshBoundary)")
+            } else {
+                videos = fresh.isEmpty ? newVideos : fresh
+                lastRefreshBoundary = 0
+                NSLog("%@", "[Recommend] refresh keepLast=false fresh=\(fresh.count) replaced=\(videos.count)")
+            }
         case .popular:
             if advance { recommendPage += 1 }
             videos = await BiliService.shared.popular(page: recommendPage)

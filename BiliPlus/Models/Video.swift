@@ -125,6 +125,9 @@ struct Video: Identifiable, Hashable, Decodable {
     let uploader: Uploader
     let stats: VideoStats
     let pages: [VideoPage]
+    /// 分区名（热门/推荐接口的 tname，如「单机游戏」「手机游戏」），用于推荐流的分区关键词过滤；搜索等接口可能为空
+    let tname: String
+    let tid: Int
 
     var id: String { bvid.isEmpty ? "aid-\(aid)" : bvid }
 
@@ -151,6 +154,7 @@ struct Video: Identifiable, Hashable, Decodable {
         case coverURL = "pic"
         case description = "desc"
         case duration, pubdate, owner, stat, pages
+        case tname, tid
     }
 
     init(
@@ -164,7 +168,9 @@ struct Video: Identifiable, Hashable, Decodable {
         publishedAt: Date? = nil,
         uploader: Uploader = Uploader(),
         stats: VideoStats = VideoStats(),
-        pages: [VideoPage] = []
+        pages: [VideoPage] = [],
+        tname: String = "",
+        tid: Int = 0
     ) {
         self.bvid = bvid
         self.aid = aid
@@ -177,6 +183,8 @@ struct Video: Identifiable, Hashable, Decodable {
         self.uploader = uploader
         self.stats = stats
         self.pages = pages
+        self.tname = tname
+        self.tid = tid
     }
 
     init(from decoder: Decoder) throws {
@@ -196,6 +204,8 @@ struct Video: Identifiable, Hashable, Decodable {
         uploader = try c.decodeIfPresent(Uploader.self, forKey: .owner) ?? Uploader()
         stats = try c.decodeIfPresent(VideoStats.self, forKey: .stat) ?? VideoStats()
         pages = try c.decodeIfPresent([VideoPage].self, forKey: .pages) ?? []
+        tname = (try c.decodeIfPresent(String.self, forKey: .tname)) ?? ""
+        tid = (try? c.decodeIfPresent(Int.self, forKey: .tid)) ?? 0
     }
 }
 

@@ -649,3 +649,49 @@ extension BiliService {
         return result.ok ? .success("已清空历史记录") : result
     }
 }
+
+// MARK: - 关注列表（推荐流「已关注 UP 豁免」用）
+
+private struct FollowingMidsPayload: Decodable {
+    struct Item: Decodable { let mid: Int? }
+    let list: [Item]?
+    let total: Int?
+}
+
+extension BiliService {
+    /// 当前登录账号关注的 UP 主 mid 集合（`/x/relation/followings?type=0&pn=&ps=50&order=desc`），最多翻 maxPages 页。
+    /// 仅用于推荐流「已关注 UP 豁免推荐过滤」；匿名未登录或接口失败返回空集合（豁免不生效，其它过滤照常）。
+    func followingMids(mid: Int, maxPages: Int = 4) async -> Set<Int> {
+        guard mid > 0 else { return [] }
+        var result = Set<Int>()
+        var page = 1
+        while page <= maxPages {
+            do {
+                let envelope = try await APIClient.shared.envelope(
+                    "/x/relation/followings",
+                    query: [
+                        "vmid": "\(mid)",
+                        "pn": "\(page)",
+                        "ps": "50",
+                        "order": "desc",
+                        "order_type": "",
+                    ],
+                    as: FollowingMidsPayload.self
+                )
+                guard envelope.code == 0, let list = envelope.data?.list, !list.isEmpty else {
+                    NSLog("%@", "[Recommend] followings mid=\(mid) page=\(page) code=\(envelope.code) failed=true")
+                    break
+                }
+                let before = result.count
+                for item in list { if let m = item.mid, m > 0 { result.insert(m) } }
+                NSLog("%@", "[Recommend] followings mid=\(mid) page=\(page) code=0 items=\(list.count) total=\(envelope.data?.total ?? -1) collected=\(result.count)")
+                if result.count == before || list.count < 50 { break }
+                page += 1
+            } catch {
+                NSLog("%@", "[Recommend] followings mid=\(mid) page=\(page) error=\(error.localizedDescription)")
+                break
+            }
+        }
+        return result
+    }
+}

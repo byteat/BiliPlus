@@ -36,6 +36,7 @@ struct DanmakuOverlay: View {
             let speed: Double
             let lanes: Int
             let merge: Bool
+            let blockKey: String
         }
 
         private var key: Key?
@@ -50,6 +51,7 @@ struct DanmakuOverlay: View {
             speed: Double,
             lanes: Int,
             merge: Bool,
+            blockKey: String,
             topInset: CGFloat,
             scrollingTop: CGFloat,
             bottomCenterY: CGFloat
@@ -65,7 +67,8 @@ struct DanmakuOverlay: View {
                 lineHeight: lineHeight,
                 speed: speed,
                 lanes: lanes,
-                merge: merge
+                merge: merge,
+                blockKey: blockKey
             )
             if newKey == key { return entries }
 
@@ -164,14 +167,20 @@ struct DanmakuOverlay: View {
         let fontSize = SettingsStore.shared.danmakuFontSize
         let speed = 76.0 * max(0.1, SettingsStore.shared.danmakuSpeed)
         let metrics = layout(in: size)
+        // 弹幕屏蔽规则（设置 → 弹幕设置）：关键词 + 正则；规则或输入变化时缓存键随之变化，立即重新排班
+        let blockKeywords = SettingsStore.shared.danmakuBlockKeywords
+        let blockRegex = SettingsStore.shared.danmakuBlockRegex
+        let blockKey = blockKeywords + "\u{1F}" + blockRegex
+        let visible = DanmakuBlockFilter.apply(items, keywords: blockKeywords, regexPattern: blockRegex)
         return cache.entries(
-            items: items,
+            items: visible,
             size: size,
             fontSize: fontSize,
             lineHeight: Double(metrics.lineHeight),
             speed: speed,
             lanes: metrics.scrollingLanes,
             merge: SettingsStore.shared.danmakuMerge,
+            blockKey: blockKey,
             topInset: metrics.topInset,
             scrollingTop: metrics.scrollingTop,
             bottomCenterY: metrics.bottomCenterY
@@ -337,5 +346,36 @@ struct DanmakuOverlay: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// 弹幕屏蔽规则：关键词（逗号/空格/换行分隔，大小写不敏感）与正则（每行一个，非法正则忽略）。
+/// 注：当前弹幕来自 protobuf 分段接口，未解析发送者 uid，因此「用户黑名单」不在本实现范围内。
+enum DanmakuBlockFilter {
+    static func keywords(from raw: String) -> [String] {
+        raw.split(whereSeparator: { $0 == "," || $0 == "，" || $0 == " " || $0 == "\n" || $0 == "、" })
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    static func regexes(from raw: String) -> [NSRegularExpression] {
+        raw.split(separator: "\n")
+            .map { String($0) }
+            .filter { !$0.isEmpty }
+            .compactMap { pattern in (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])) }
+    }
+
+    static func apply(_ items: [DanmakuItem], keywords rawKeywords: String, regexPattern rawRegex: String) -> [DanmakuItem] {
+        let keywords = keywords(from: rawKeywords)
+        let regexes = regexes(from: rawRegex)
+        guard !keywords.isEmpty || !regexes.isEmpty else { return items }
+        return items.filter { item in
+            if keywords.contains(where: { item.content.localizedCaseInsensitiveContains($0) }) { return false }
+            for regex in regexes {
+                let range = NSRange(location: 0, length: (item.content as NSString).length)
+                if regex.firstMatch(in: item.content, options: [], range: range) != nil { return false }
+            }
+            return true
+        }
     }
 }
