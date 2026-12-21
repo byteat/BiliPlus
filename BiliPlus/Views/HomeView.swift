@@ -38,6 +38,8 @@ struct HomeView: View {
     @State private var recommendPage = 1
     /// 已关注 UP 主 mid 集合（仅登录且开启「已关注 UP 豁免」时加载）
     @State private var followedMids: Set<Int> = []
+    /// followedMids 对应的账号 mid：账号变化时清空重新拉取
+    @State private var followedMidsAccountMid = 0
     /// 保留刷新时：前 lastRefreshBoundary 条是本次新内容，其后是上次的内容
     @State private var lastRefreshBoundary = 0
     @Namespace private var tabNamespace
@@ -420,17 +422,45 @@ struct HomeView: View {
         return filtered
     }
 
-    /// 开启「已关注 UP 豁免」且已登录时，拉取关注列表（最多 4 页 / 200 个）用于豁免判断
+    /// 开启「已关注 UP 豁免」且已登录时，拉取关注列表（最多 4 页 / 200 个）用于豁免判断。
+    /// 要点：
+    /// - 已拉到且非空时直接复用，不在刷新/分页时重复拉取（开关关闭或账号变化才清空）；
+    /// - 首次拉取放在 `Task.detached` 中执行：SwiftUI 下拉刷新会取消上一轮 `.task(id:)`，若直接在视图任务里请求，
+    ///   URLSession 会抛 CancellationError 并让 `followedMids` 被写成空集合，导致刷新批次豁免失效；
+    /// - 拉取结果为空/失败时保留已有集合，不覆盖为空。
     @MainActor
     private func refreshFollowedMidsIfNeeded() async {
         guard SettingsStore.shared.recommendExemptFollowed, AccountStore.shared.isSignedIn else {
-            if !followedMids.isEmpty { followedMids = [] }
+            if !followedMids.isEmpty || followedMidsAccountMid != 0 {
+                followedMids = []
+                followedMidsAccountMid = 0
+                NSLog("%@", "[Recommend] followings cleared (exempt disabled or signed out)")
+            }
             return
         }
         let mid = AccountStore.shared.profile.mid
         guard mid > 0 else { return }
-        let fetched = await BiliService.shared.followingMids(mid: mid)
-        followedMids = fetched
+        if followedMidsAccountMid != mid {
+            followedMids = []
+            followedMidsAccountMid = mid
+        }
+        if !followedMids.isEmpty {
+            NSLog("%@", "[Recommend] followings cached mid=\(mid) count=\(followedMids.count)")
+            return
+        }
+        let task = Task.detached(priority: .utility) {
+            await BiliService.shared.followingMids(mid: mid)
+        }
+        let fetched = await task.value
+        guard SettingsStore.shared.recommendExemptFollowed, AccountStore.shared.isSignedIn,
+              AccountStore.shared.profile.mid == mid else { return }
+        if fetched.isEmpty {
+            NSLog("%@", "[Recommend] followings fetch empty mid=\(mid) keeping existing=\(followedMids.count)")
+        } else {
+            followedMids = fetched
+            followedMidsAccountMid = mid
+            NSLog("%@", "[Recommend] followings ready mid=\(mid) count=\(followedMids.count)")
+        }
     }
 
     @MainActor
