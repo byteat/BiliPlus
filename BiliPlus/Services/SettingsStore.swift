@@ -267,6 +267,12 @@ final class SettingsStore {
     var defaultSpeed: Double { didSet { save() } }
     var longPressSpeed: Double { didSet { save() } }
     var autoPlayNext: Bool { didSet { save() } }
+    /// 播放器手势：双击快进/快退、左右滑调音量、上下滑调亮度
+    var doubleTapSeekEnabled: Bool { didSet { save() } }
+    /// 显示高能进度条（看点片段高亮）
+    var showViewPoints: Bool { didSet { save() } }
+    var swipeVolumeEnabled: Bool { didSet { save() } }
+    var swipeBrightnessEnabled: Bool { didSet { save() } }
     var autoSaveDownloadedProgress: Bool { didSet { save() } }
     var rememberPosition: Bool { didSet { save() } }
     var subtitleEnabled: Bool { didSet { save() } }
@@ -408,6 +414,10 @@ final class SettingsStore {
         defaultSpeed = double("defaultSpeed", 1.0)
         longPressSpeed = double("longPressSpeed", 2.0)
         autoPlayNext = bool("autoPlayNext", true)
+        doubleTapSeekEnabled = bool("doubleTapSeekEnabled", true)
+        showViewPoints = bool("showViewPoints", true)
+        swipeVolumeEnabled = bool("swipeVolumeEnabled", true)
+        swipeBrightnessEnabled = bool("swipeBrightnessEnabled", true)
         autoSaveDownloadedProgress = bool("autoSaveDownloadedProgress", true)
         rememberPosition = bool("rememberPosition", true)
         subtitleEnabled = bool("subtitleEnabled", true)
@@ -540,6 +550,10 @@ final class SettingsStore {
         defaults.set(defaultSpeed, forKey: "defaultSpeed")
         defaults.set(longPressSpeed, forKey: "longPressSpeed")
         defaults.set(autoPlayNext, forKey: "autoPlayNext")
+        defaults.set(doubleTapSeekEnabled, forKey: "doubleTapSeekEnabled")
+        defaults.set(showViewPoints, forKey: "showViewPoints")
+        defaults.set(swipeVolumeEnabled, forKey: "swipeVolumeEnabled")
+        defaults.set(swipeBrightnessEnabled, forKey: "swipeBrightnessEnabled")
         defaults.set(autoSaveDownloadedProgress, forKey: "autoSaveDownloadedProgress")
         defaults.set(rememberPosition, forKey: "rememberPosition")
         defaults.set(subtitleEnabled, forKey: "subtitleEnabled")
@@ -618,7 +632,7 @@ final class SettingsStore {
         "recommendTitleKeywords", "recommendMinDurationSec", "recommendMaxDurationSec", "recommendMinViews",
         "recommendPartitionKeywords", "recommendExemptFollowed", "recommendKeepRefresh",
         "playerMode", "autoPlayOnEnter", "defaultQuality", "defaultAudioQuality", "defaultCodec", "defaultSpeed", "longPressSpeed",
-        "autoPlayNext", "autoSaveDownloadedProgress", "rememberPosition", "subtitleEnabled", "subtitleSize", "defaultLaunchTab",
+        "autoPlayNext", "doubleTapSeekEnabled", "showViewPoints", "swipeVolumeEnabled", "swipeBrightnessEnabled", "autoSaveDownloadedProgress", "rememberPosition", "subtitleEnabled", "subtitleSize", "defaultLaunchTab",
         "userProfileDefaultTab", "darkPlayer",
         "danmakuEnabled", "danmakuTapEnabled", "danmakuFontSize", "danmakuOpacity", "danmakuSpeed", "danmakuLineHeight",
         "danmakuArea", "danmakuColorHex", "danmakuMerge", "danmakuBold", "danmakuBlockKeywords", "danmakuBlockRegex",
@@ -635,7 +649,7 @@ final class SettingsStore {
 
     /// 导出设置备份（JSON，格式 biliplus.settings.v1）。只含设置键，不含登录凭证/下载任务/播放记录。
     func exportSettingsBackup() -> Data? {
-        // 先把内存中的全部设置写入 UserDefaults（新安装时部分键只有内存默认值），保证 88 项都能导出
+        // 先把内存中的全部设置写入 UserDefaults（新安装时部分键只有内存默认值），保证全部设置项都能导出
         save()
         var dict: [String: Any] = [:]
         for key in Self.backupKeys {
@@ -736,6 +750,10 @@ final class SettingsStore {
         defaultSpeed = double("defaultSpeed", 1.0)
         longPressSpeed = double("longPressSpeed", 2.0)
         autoPlayNext = bool("autoPlayNext", true)
+        doubleTapSeekEnabled = bool("doubleTapSeekEnabled", true)
+        showViewPoints = bool("showViewPoints", true)
+        swipeVolumeEnabled = bool("swipeVolumeEnabled", true)
+        swipeBrightnessEnabled = bool("swipeBrightnessEnabled", true)
         autoSaveDownloadedProgress = bool("autoSaveDownloadedProgress", true)
         rememberPosition = bool("rememberPosition", true)
         subtitleEnabled = bool("subtitleEnabled", true)

@@ -32,6 +32,11 @@ struct PlayerView: View {
     @State private var actionNotice: String?
     @State private var danmakuItems: [DanmakuItem] = []
     @State private var sponsorSegments: [SponsorSegment] = []
+    /// 高能进度条：看点片段（type==2），无数据时为空
+    @State private var viewPoints: [ViewPoint] = []
+    @State private var showViewPointList = false
+    /// 上下滑调亮度前的原始亮度，离开播放器时恢复
+    @State private var brightnessBeforeGesture: CGFloat?
     @State private var lastSkipKey = ""
     @State private var showDanmakuComposer = false
     @State private var showReport = false
@@ -105,11 +110,20 @@ struct PlayerView: View {
                 }
             }
 
-            // 2.5 仅视频背景区域接收「点按显隐控件」：放在控件层之下，
-            // 拖动音量/进度 Slider 或点按按钮不会被父级 onTapGesture 误判为点背景而把控件隐藏。
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture { toggleControls() }
+            // 2.5 仅视频背景区域接收手势：单击显隐控件、双击快进/快退、左右滑调音量、上下滑调亮度。
+            // 放在控件层之下，拖动 Slider 或点按钮不会被父级手势误判。
+            // SwiftUI DragGesture 在详情页纵向 ScrollView 内抢不到垂直滑动，改用 UIKit 手势捕获器
+            PlayerGestureCatcher { translation in
+                handlePlayerDrag(translation)
+            }
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                // 双击优先于单击：ExclusiveGesture 等双击判定失败后才触发单击显隐控件
+                SpatialTapGesture(count: 2)
+                    .onEnded { value in handleDoubleTap(at: value.location.x) }
+                    .exclusively(before: SpatialTapGesture(count: 1)
+                        .onEnded { _ in toggleControls() })
+            )
 
             // 3. 加载 / 失败状态
             if isLoadingStream {
@@ -228,12 +242,17 @@ struct PlayerView: View {
                 }
             }
         }
+        .sheet(isPresented: $showViewPointList) {
+            viewPointListSheet
+        }
         .preferredColorScheme(SettingsStore.shared.darkPlayer ? .dark : nil)
         .onAppear {
             setupPlayer()
             if ProcessInfo.processInfo.arguments.contains("--screenshot-danmaku-off") {
                 PlayerStore.shared.showDanmaku = false
             }
+            // 探针：注入 mock 看点验证进度条高亮渲染与看点列表跳转（仅测试参数）
+            _ = applyInjectedViewPointsIfNeeded()
             syncMenuBridge()
             hideControlsLater()
             if ProcessInfo.processInfo.arguments.contains("--probe-player-interactions") {
@@ -267,6 +286,9 @@ struct PlayerView: View {
         .onChange(of: PlayerStore.shared.composerRequestToken) { _, _ in
             showDanmakuComposer = true
         }
+        .onChange(of: PlayerStore.shared.viewPointListRequestToken) { _, _ in
+            showViewPointList = true
+        }
         .onChange(of: PlayerStore.shared.isPlaying) { _, playing in
             if playing { hideControlsLater() } else { hideControlsTask?.cancel() }
         }
@@ -281,11 +303,11 @@ struct PlayerView: View {
                 streamError = false
                 playbackStarted = true
                 player.rate = PlayerStore.shared.isPlaying ? Float(PlayerStore.shared.speed) : 0
-                return
-            }
-            await loadStream(cid: currentCID)
-            if !streamError, player.currentItem != nil {
-                PlayerStore.shared.loadedStreamKey = streamTaskKey
+            } else {
+                await loadStream(cid: currentCID)
+                if !streamError, player.currentItem != nil {
+                    PlayerStore.shared.loadedStreamKey = streamTaskKey
+                }
             }
             // 仅用于截图验证的启动参数：播放若干秒后暂停，便于证明弹幕随 AVPlayer 暂停而停止
             if let delay = pauseAfterSeconds {
@@ -300,6 +322,10 @@ struct PlayerView: View {
                     PlayerStore.shared.syncRate()
                 }
             }
+        }
+        // 高能进度条：独立于取流任务加载看点，起播慢/重试时也能及时拿到数据；切分 P 时 currentCID 变化重新加载
+        .task(id: currentCID) {
+            await loadViewPoints()
         }
         .task(id: currentCID) {
             let cid = currentCID
@@ -339,6 +365,8 @@ struct PlayerView: View {
             hideControlsTask?.cancel()
             PlayerStore.shared.playerSelectQuality = nil
             PlayerStore.shared.playerSelectAudioQuality = nil
+            PlayerStore.shared.playerViewPoints = []
+            restoreBrightnessIfNeeded()
             PlayerStore.shared.saveProgress()
             let duration = max(PlayerStore.shared.duration, 1)
             AccountStore.shared.record(
@@ -554,37 +582,105 @@ struct PlayerView: View {
         .accessibilityLabel(label)
     }
 
+    /// 看点列表：显示时间范围与标题，点击跳转到 from 秒并继续播放
+    @ViewBuilder
+    private var viewPointListSheet: some View {
+        NavigationStack {
+            List {
+                if viewPoints.isEmpty {
+                    ContentUnavailableView("暂无看点", systemImage: "sparkles", description: Text("该视频没有可用的看点数据"))
+                } else {
+                    ForEach(viewPoints) { vp in
+                        Button {
+                            let target = min(max(vp.from, 0), max(PlayerStore.shared.duration, 0))
+                            _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+                            PlayerStore.shared.position = target
+                            showViewPointList = false
+                            showNotice("已跳转到 \(timeText(Int(vp.from))) · \(vp.content)")
+                            NSLog("%@", "[ViewPoint] seek content=\(vp.content) from=\(vp.from)")
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "sparkles")
+                                    .foregroundStyle(SettingsStore.shared.accent.color)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(vp.content)
+                                        .font(.subheadline.weight(.medium))
+                                        .foregroundStyle(.primary)
+                                    Text("\(timeText(Int(vp.from))) – \(timeText(Int(vp.to)))")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                            }
+                            .frame(minHeight: 44)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(vp.content)，\(timeText(Int(vp.from))) 到 \(timeText(Int(vp.to)))")
+                    }
+                }
+            }
+            .navigationTitle("看点列表")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showViewPointList = false }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
     private var progressBar: some View {
         HStack(spacing: 5) {
             Text(timeText(Int(displayedPosition)))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white)
                 .frame(minWidth: 34, alignment: .leading)
-            Slider(
-                value: Binding(
-                    get: { displayedPosition },
-                    set: { newValue in
-                        scrubValue = newValue
-                        if !isScrubbing { isScrubbing = true }
+            ZStack(alignment: .leading) {
+                Slider(
+                    value: Binding(
+                        get: { displayedPosition },
+                        set: { newValue in
+                            scrubValue = newValue
+                            if !isScrubbing { isScrubbing = true }
+                        }
+                    ),
+                    in: 0...max(PlayerStore.shared.duration, 1),
+                    onEditingChanged: { editing in
+                        if editing {
+                            scrubValue = PlayerStore.shared.position
+                            isScrubbing = true
+                            hideControlsTask?.cancel()
+                        } else {
+                            let target = scrubValue
+                            isScrubbing = false
+                            _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+                            PlayerStore.shared.position = target
+                            revealControls()
+                        }
                     }
-                ),
-                in: 0...max(PlayerStore.shared.duration, 1),
-                onEditingChanged: { editing in
-                    if editing {
-                        scrubValue = PlayerStore.shared.position
-                        isScrubbing = true
-                        hideControlsTask?.cancel()
-                    } else {
-                        let target = scrubValue
-                        isScrubbing = false
-                        _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
-                        PlayerStore.shared.position = target
-                        revealControls()
+                )
+                .tint(.white)
+                .accessibilityLabel("播放进度")
+                // 高能进度条：按 from/to 比例叠加高亮，不拦截拖动
+                if SettingsStore.shared.showViewPoints, !viewPoints.isEmpty {
+                    GeometryReader { geo in
+                        let total = max(PlayerStore.shared.duration, 1)
+                        ForEach(viewPoints) { vp in
+                            let x = geo.size.width * CGFloat(vp.from / total)
+                            let w = max(2, geo.size.width * CGFloat((vp.to - vp.from) / total))
+                            Capsule()
+                                .fill(SettingsStore.shared.accent.color.opacity(0.9))
+                                .frame(width: w, height: 4)
+                                .position(x: x + w / 2, y: geo.size.height / 2 + 8)
+                                .accessibilityHidden(true)
+                        }
                     }
+                    .allowsHitTesting(false)
+                    .accessibilityIdentifier("viewpoint-highlights")
                 }
-            )
-            .tint(.white)
-            .accessibilityLabel("播放进度")
+            }
             Text("-" + timeText(Int(max(PlayerStore.shared.duration - displayedPosition, 0))))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white)
@@ -755,6 +851,9 @@ struct PlayerView: View {
                             let result = await BiliService.shared.dislikeVideo(aid: video.aid, disliked: true)
                             showNotice(result.message)
                         }
+                    }
+                    if SettingsStore.shared.showViewPoints, !viewPoints.isEmpty {
+                        Button("看点列表（\(viewPoints.count)）") { showViewPointList = true }
                     }
                     Picker("播放速度", selection: Binding(
                         get: { PlayerStore.shared.speed },
@@ -1089,6 +1188,99 @@ struct PlayerView: View {
         streamError = true
     }
 
+    /// 双击画面：右半 +10s / 左半 −10s（设置可关）
+    private func handleDoubleTap(at x: CGFloat) {
+        guard SettingsStore.shared.doubleTapSeekEnabled else { return }
+        let isRightHalf = x > UIScreen.main.bounds.width / 2
+        NSLog("%@", "[Player] double-tap x=\(Int(x)) half=\(isRightHalf ? "right" : "left") seek=\(isRightHalf ? "+10" : "-10")")
+        seek(by: isRightHalf ? 10 : -10)
+        revealControls()
+    }
+
+    /// 高能进度条数据：测试注入优先；否则走真实接口（按 cid 缓存，失败静默空）
+    private func loadViewPoints() async {
+        guard SettingsStore.shared.showViewPoints else {
+            viewPoints = []
+            PlayerStore.shared.playerViewPoints = []
+            return
+        }
+        if applyInjectedViewPointsIfNeeded() { return }
+        let cid = currentCID
+        let points = await BiliService.shared.viewPoints(
+            bvid: video.bvid,
+            cid: cid,
+            aid: video.aid
+        )
+        guard !Task.isCancelled, cid == currentCID else { return }
+        viewPoints = points
+        PlayerStore.shared.playerViewPoints = points
+    }
+
+    /// 解析 `--inject-viewpoints "from,to,标题;..."`（仅测试参数），写入缓存并同步到更多面板
+    @discardableResult
+    private func applyInjectedViewPointsIfNeeded() -> Bool {
+        guard let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "--inject-viewpoints"),
+              idx + 1 < ProcessInfo.processInfo.arguments.count else { return false }
+        let raw = ProcessInfo.processInfo.arguments[idx + 1]
+        var points: [ViewPoint] = []
+        for spec in raw.split(separator: ";") {
+            let parts = spec.split(separator: ",")
+            if parts.count >= 3, let from = Double(parts[0]), let to = Double(parts[1]) {
+                points.append(ViewPoint(
+                    id: Int(from * 1000),
+                    from: from,
+                    to: to,
+                    content: String(parts[2]),
+                    imageURL: nil,
+                    type: 2
+                ))
+            }
+        }
+        guard !points.isEmpty else { return false }
+        BiliService.injectViewPointsForTesting(points, cid: currentCID)
+        viewPoints = points
+        PlayerStore.shared.playerViewPoints = points
+        NSLog("%@", "[ViewPoint] injected count=\(points.count) cid=\(currentCID)")
+        return true
+    }
+
+    private func restoreBrightnessIfNeeded() {
+        if let original = brightnessBeforeGesture {
+            UIScreen.main.brightness = original
+            brightnessBeforeGesture = nil
+            NSLog("%@", "[Player] brightness restored to \(Int(original * 100))%")
+        }
+    }
+
+    private func handlePlayerDrag(_ translation: CGSize) {
+        let dx = translation.width
+        let dy = translation.height
+        if abs(dx) > abs(dy), SettingsStore.shared.swipeVolumeEnabled {
+            // 右滑加音量 / 左滑减音量，按滑动距离映射（300pt 对应 0→1）
+            let delta = Double(dx / 300)
+            let old = PlayerStore.shared.volume
+            let newVolume = min(1, max(0, old + delta))
+            PlayerStore.shared.volume = newVolume
+            player.volume = Float(newVolume)
+            NSLog("%@", "[Player] swipe-volume dx=\(Int(dx)) \(Int(old * 100))%->\(Int(newVolume * 100))%")
+            showNotice("音量 \(Int(newVolume * 100))%")
+        } else if abs(dy) > abs(dx), SettingsStore.shared.swipeBrightnessEnabled {
+            // 下滑降亮度 / 上滑升亮度；首次手势前记录原始亮度，离开播放器时恢复
+            if brightnessBeforeGesture == nil { brightnessBeforeGesture = UIScreen.main.brightness }
+            let delta = CGFloat(-dy / 400)
+            let old = UIScreen.main.brightness
+            let newBrightness = min(1, max(0.05, old + delta))
+            UIScreen.main.brightness = newBrightness
+            NSLog("%@", "[Player] swipe-brightness dy=\(Int(dy)) \(Int(old * 100))%->\(Int(newBrightness * 100))%")
+            showNotice("亮度 \(Int(newBrightness * 100))%")
+        } else if abs(dx) > abs(dy), !SettingsStore.shared.swipeVolumeEnabled {
+            NSLog("%@", "[Player] swipe-volume disabled")
+        } else if abs(dy) > abs(dx), !SettingsStore.shared.swipeBrightnessEnabled {
+            NSLog("%@", "[Player] swipe-brightness disabled")
+        }
+        revealControls()
+    }
+
     private func seek(by delta: Double) {
         let current = player.currentTime().seconds.isFinite ? player.currentTime().seconds : PlayerStore.shared.position
         let target = min(max(current + delta, 0), max(PlayerStore.shared.duration, 0))
@@ -1292,5 +1484,62 @@ private final class RaceOnceBox<T>: @unchecked Sendable {
         finished = true
         continuation.resume(returning: value)
         return true
+    }
+}
+
+
+/// 播放器背景手势捕获（UIKit）：UIPanGestureRecognizer 让外层 UIScrollView 的 pan 等待它失败，
+/// 从而在详情页滚动容器内也能用上下滑调亮度、左右滑调音量；轻点/双击仍由 SwiftUI 手势处理。
+struct PlayerGestureCatcher: UIViewRepresentable {
+    let onDragEnd: (CGSize) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onDragEnd: onDragEnd) }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        let pan = UIPanGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handlePan(_:)))
+        pan.minimumNumberOfTouches = 1
+        pan.maximumNumberOfTouches = 1
+        pan.delegate = context.coordinator
+        pan.cancelsTouchesInView = false
+        view.addGestureRecognizer(pan)
+        context.coordinator.pan = pan
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.onDragEnd = onDragEnd
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onDragEnd: (CGSize) -> Void
+        weak var pan: UIPanGestureRecognizer?
+
+        init(onDragEnd: @escaping (CGSize) -> Void) { self.onDragEnd = onDragEnd }
+
+        @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
+            guard let view = gesture.view else { return }
+            switch gesture.state {
+            case .ended:
+                let t = gesture.translation(in: view)
+                if abs(t.x) >= 30 || abs(t.y) >= 30 { onDragEnd(CGSize(width: t.x, height: t.y)) }
+            default:
+                break
+            }
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            // 触摸开始后的位移由 UIPanGestureRecognizer 自身判定；这里不再加额外阈值，
+            // 否则识别瞬间 translation 很小会被拒绝，手势随即失效。
+            true
+        }
+
+        /// 外层 UIScrollView 的 pan 必须等待播放器 pan 失败：在播放器区域内纵向滑动只调亮度，不滚动详情页。
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            otherGestureRecognizer is UIPanGestureRecognizer && otherGestureRecognizer !== gestureRecognizer
+        }
     }
 }

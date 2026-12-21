@@ -70,29 +70,48 @@ struct FullscreenPlayerView: View {
                         Text(timeText(Int(position)))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.white)
-                        Slider(
-                            value: Binding(
-                                get: { position },
-                                set: { newValue in
-                                    scrubValue = newValue
-                                    if !isScrubbing { isScrubbing = true }
+                        ZStack(alignment: .leading) {
+                            Slider(
+                                value: Binding(
+                                    get: { position },
+                                    set: { newValue in
+                                        scrubValue = newValue
+                                        if !isScrubbing { isScrubbing = true }
+                                    }
+                                ),
+                                in: 0...max(PlayerStore.shared.duration, 1),
+                                onEditingChanged: { editing in
+                                    if editing {
+                                        scrubValue = PlayerStore.shared.position
+                                        isScrubbing = true
+                                    } else {
+                                        let target = scrubValue
+                                        isScrubbing = false
+                                        _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+                                        PlayerStore.shared.position = target
+                                    }
                                 }
-                            ),
-                            in: 0...max(PlayerStore.shared.duration, 1),
-                            onEditingChanged: { editing in
-                                if editing {
-                                    scrubValue = PlayerStore.shared.position
-                                    isScrubbing = true
-                                } else {
-                                    let target = scrubValue
-                                    isScrubbing = false
-                                    _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
-                                    PlayerStore.shared.position = target
+                            )
+                            .tint(.white)
+                            .accessibilityLabel("播放进度")
+                            // 高能进度条（全屏）：与内联一致按 from/to 比例叠加高亮，不拦截拖动
+                            if SettingsStore.shared.showViewPoints, !PlayerStore.shared.playerViewPoints.isEmpty {
+                                GeometryReader { geo in
+                                    let total = max(PlayerStore.shared.duration, 1)
+                                    ForEach(PlayerStore.shared.playerViewPoints) { vp in
+                                        let x = geo.size.width * CGFloat(vp.from / total)
+                                        let w = max(2, geo.size.width * CGFloat((vp.to - vp.from) / total))
+                                        Capsule()
+                                            .fill(SettingsStore.shared.accent.color.opacity(0.9))
+                                            .frame(width: w, height: 4)
+                                            .position(x: x + w / 2, y: geo.size.height / 2 + 8)
+                                            .accessibilityHidden(true)
+                                    }
                                 }
+                                .allowsHitTesting(false)
+                                .accessibilityIdentifier("viewpoint-highlights-fullscreen")
                             }
-                        )
-                        .tint(.white)
-                        .accessibilityLabel("播放进度")
+                        }
                         Text(timeText(Int(max(PlayerStore.shared.duration - position, 0))))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.white)

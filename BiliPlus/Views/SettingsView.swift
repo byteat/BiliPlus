@@ -241,12 +241,12 @@ struct SettingsView: View {
         } else {
             SettingsGroup {
                 ForEach(results) { entry in
-                    NavigationLink(value: Route.settingsEntry(entry.id)) {
-                        SettingsSearchRow(entry: entry, action: {})
-                            .allowsHitTesting(false)
+                    NavigationLink {
+                        SettingsEntryDestination(id: entry.id)
+                    } label: {
+                        SettingsSearchRow(entry: entry)
                     }
                     .buttonStyle(.plain)
-                    .onTapGesture { searchText = "" }
                     if entry.id != results.last?.id { RowDivider() }
                 }
             }

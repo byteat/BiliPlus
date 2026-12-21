@@ -331,6 +331,7 @@ struct VideoDetailView: View {
             .buttonStyle(PressableButtonStyle())
             .appGlass(.circle)
             .accessibilityLabel("更多")
+            .accessibilityIdentifier("detail-more-button")
         }
     }
 
@@ -656,6 +657,17 @@ struct VideoDetailView: View {
                 }
             ) { key in
                 PlayerStore.shared.playerSelectAudioQuality?(key as? String ?? "highest")
+            }
+
+            if SettingsStore.shared.showViewPoints, !PlayerStore.shared.playerViewPoints.isEmpty {
+                Button {
+                    closeMoreMenu()
+                    PlayerStore.shared.viewPointListRequestToken += 1
+                } label: {
+                    menuRow(symbol: "sparkles", title: "高能看点", detail: "\(PlayerStore.shared.playerViewPoints.count) 个", chevron: true)
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("more-row-viewpoints")
             }
 
             menuDivider

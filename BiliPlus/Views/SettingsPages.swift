@@ -15,7 +15,7 @@ struct HomeSettingsView: View {
                 RowDivider()
                 PlainPickerRow(
                     title: L10n.t("推荐来源", "Recommend Source"),
-                    subtitle: "App 推荐使用热门/综合排序",
+                    subtitle: "App 推荐走 app.bilibili.com 推荐流，Web 推荐走网页端推荐接口",
                     options: [("App 推荐", "app"), ("Web 推荐", "web")],
                     selection: settingsBinding(\.recommendSource)
                 )
@@ -339,6 +339,17 @@ struct PlaybackSettingsView: View {
                 PlainToggleRow(title: L10n.t("进入页面自动播放", "Autoplay on Enter"), isOn: settingsBinding(\.autoPlayOnEnter))
                 RowDivider()
                 PlainToggleRow(title: L10n.t("自动连播下一个", "Autoplay Next"), isOn: settingsBinding(\.autoPlayNext))
+                RowDivider()
+                PlainToggleRow(title: "显示高能进度条", subtitle: "在进度条上标记视频看点，可打开看点列表跳转", isOn: settingsBinding(\.showViewPoints))
+            }
+
+            SectionHeader(title: "播放器手势")
+            SettingsGroup {
+                PlainToggleRow(title: "双击快进/快退", subtitle: "双击画面右半快进 10 秒、左半快退 10 秒", isOn: settingsBinding(\.doubleTapSeekEnabled))
+                RowDivider()
+                PlainToggleRow(title: "左右滑动调音量", subtitle: "右滑增大音量、左滑减小音量", isOn: settingsBinding(\.swipeVolumeEnabled))
+                RowDivider()
+                PlainToggleRow(title: "上下滑动调亮度", subtitle: "上滑提高亮度、下滑降低亮度", isOn: settingsBinding(\.swipeBrightnessEnabled))
             }
 
             SectionHeader(title: L10n.t("画质与解码", "Quality & Codec"))

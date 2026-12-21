@@ -36,34 +36,10 @@ final class BiliService {
         }
     }
 
-    /// 推荐流：真实 wbi 推荐接口，按刷新次数推进 fresh_idx，返回不同内容。
-    /// 失败时回退热门接口翻页（pn 随刷新递增），不再只打乱同一批数据。
+    /// 推荐流：按设置里的推荐来源调用 App 或 Web 推荐接口（详见 BiliService+Recommend.swift）。
+    /// 失败时不再用热门接口冒充，由首页展示错误并提供重试。
     func recommended(page: Int = 1) async -> [Video] {
-        if SettingsStore.shared.recommendSource == "web" {
-            do {
-                let envelope = try await APIClient.shared.envelope(
-                    "/x/web-interface/wbi/index/top/feed/rcmd",
-                    query: [
-                        "ps": "20",
-                        "fresh_type": "4",
-                        "feed_version": "V8",
-                        "fresh_idx": "\(max(0, (page - 1) * 20))",
-                        "fresh_idx_1h": "\(max(0, (page - 1) * 20))",
-                        "fetch_row": "1",
-                        "homepage_ver": "1",
-                    ],
-                    signed: true,
-                    as: RecommendList.self
-                )
-                if envelope.code == 0, let items = envelope.data?.item, !items.isEmpty {
-                    return items
-                }
-            } catch {
-                // 回退到热门翻页
-            }
-        }
-        // 热门接口按 pn 翻页，每次刷新都是新的一批
-        return await popular(page: page)
+        await recommendedOutcome(page: page).videos
     }
 
     /// 可区分「真实无结果」与「接口失败」的搜索结果

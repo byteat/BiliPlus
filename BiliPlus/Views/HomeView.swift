@@ -36,6 +36,8 @@ struct HomeView: View {
     @State private var isLoadingMoreLive = false
     @State private var loadedFeeds: Set<HomeFeed> = []
     @State private var recommendPage = 1
+    /// 推荐接口失败时的错误文案（不为空时首页显示错误与重试，不用热门冒充）
+    @State private var recommendError = ""
     /// 已关注 UP 主 mid 集合（仅登录且开启「已关注 UP 豁免」时加载）
     @State private var followedMids: Set<Int> = []
     /// followedMids 对应的账号 mid：账号变化时清空重新拉取
@@ -114,6 +116,9 @@ struct HomeView: View {
         }
         .refreshable {
             await load(advance: true)
+        }
+        .onChange(of: SettingsStore.shared.recommendSource) { _, newValue in
+            Task { await reloadForRecommendSource(newValue) }
         }
         .sensoryFeedback(.selection, trigger: feed) { _, _ in
             SettingsStore.shared.vibrationFeedback
@@ -225,6 +230,17 @@ struct HomeView: View {
         case .recommend, .popular:
             if isLoading && videos.isEmpty {
                 loadingView
+            } else if videos.isEmpty, feed == .recommend, !recommendError.isEmpty {
+                VStack(spacing: 12) {
+                    EmptyStateView(
+                        symbol: "wifi.exclamationmark",
+                        title: "推荐加载失败",
+                        message: recommendError
+                    )
+                    Button("重试") { Task { await load() } }
+                        .buttonStyle(.borderedProminent)
+                        .accessibilityIdentifier("recommend-retry")
+                }
             } else if videos.isEmpty {
                 EmptyStateView(
                     symbol: "play.rectangle",
@@ -449,7 +465,14 @@ struct HomeView: View {
             await refreshFollowedMidsIfNeeded()
             if advance { recommendPage += 1 }
             let page = recommendPage
-            let rawVideos = await BiliService.shared.recommended(page: page)
+            let outcome = await BiliService.shared.recommendedOutcome(page: page)
+            recommendError = outcome.failed ? (outcome.message ?? "推荐接口请求失败") : ""
+            if outcome.failed {
+                // 失败时保留已有列表（如有）；列表为空则由 feedContent 显示错误与重试
+                NSLog("%@", "[Recommend] load failed source=\(outcome.source) message=\(outcome.message ?? "")")
+                return
+            }
+            let rawVideos = outcome.videos
             let newVideos = filteredRecommendations(rawVideos)
             // 与当前列表去重，保证刷新出现新内容
             let existing = Set(videos.map(\.id))
@@ -460,11 +483,11 @@ struct HomeView: View {
                     videos = fresh + videos
                     lastRefreshBoundary = fresh.count
                 }
-                NSLog("%@", "[Recommend] refresh keepLast=true fresh=\(fresh.count) total=\(videos.count) boundary=\(lastRefreshBoundary)")
+                NSLog("%@", "[Recommend] refresh source=\(outcome.source) keepLast=true fresh=\(fresh.count) total=\(videos.count) boundary=\(lastRefreshBoundary)")
             } else {
                 videos = fresh.isEmpty ? newVideos : fresh
                 lastRefreshBoundary = 0
-                NSLog("%@", "[Recommend] refresh keepLast=false fresh=\(fresh.count) replaced=\(videos.count)")
+                NSLog("%@", "[Recommend] refresh source=\(outcome.source) keepLast=false fresh=\(fresh.count) replaced=\(videos.count)")
             }
         case .popular:
             if advance { recommendPage += 1 }
@@ -482,6 +505,21 @@ struct HomeView: View {
             isLoadingLive = false
         case .ranking, .bangumi, .movie:
             break
+        }
+    }
+
+    /// 设置里切换推荐来源后：清空旧列表、重置分页与刷新边界，立即从新来源重新加载；持久化由 SettingsStore 负责。
+    @MainActor
+    private func reloadForRecommendSource(_ source: String) async {
+        NSLog("%@", "[Recommend] source changed to=\(source) feed=\(feed.rawValue)")
+        recommendPage = 1
+        lastRefreshBoundary = 0
+        recommendError = ""
+        videos = []
+        loadedFeeds.remove(.recommend)
+        if feed == .recommend {
+            await load()
+            loadedFeeds.insert(.recommend)
         }
     }
 

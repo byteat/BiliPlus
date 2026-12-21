@@ -57,37 +57,63 @@ enum SettingsSearch {
     }
 }
 
-/// 搜索结果行：复用系统标准材质，AX 可区分
-struct SettingsSearchRow: View {
-    let entry: SettingsSearch.Entry
-    let action: () -> Void
+/// 设置入口 id → 目标子页（设置内搜索结果与路由共用）
+struct SettingsEntryDestination: View {
+    let id: String
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: entry.symbol)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(SettingsStore.shared.accent.color)
-                    .frame(width: 26)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(entry.title)
-                        .font(.body)
-                        .foregroundStyle(.primary)
-                    Text("\(entry.section) · \(entry.subtitle)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(.horizontal, 14)
-            .frame(minHeight: 50)
-            .contentShape(Rectangle())
+        switch id {
+        case "home": HomeSettingsView()
+        case "card": VideoCardSettingsView()
+        case "theme": ThemeSettingsView()
+        case "layout": LayoutSettingsView()
+        case "language": LanguageSettingsView()
+        case "playback": PlaybackSettingsView()
+        case "danmaku": DanmakuSettingsView()
+        case "source": VideoSourceSettingsView()
+        case "sponsor": SponsorBlockView()
+        case "reply": ReplySettingsView()
+        case "dynamic": DynamicSettingsView()
+        case "search": SearchSettingsView()
+        case "download": DownloadSettingsView()
+        case "downloads": DownloadsView()
+        case "storage": StorageSettingsView()
+        case "privacy": PrivacySettingsView()
+        case "network": NetworkSettingsView()
+        case "advanced": AdvancedSettingsView()
+        case "webdav": WebDAVSettingsView()
+        case "about": AboutView()
+        default: SettingsView()
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(entry.title)
+    }
+}
+
+/// 搜索结果行：纯展示内容，由外层 NavigationLink 接管点击（内部不能再放 Button/手势）
+struct SettingsSearchRow: View {
+    let entry: SettingsSearch.Entry
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: entry.symbol)
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(SettingsStore.shared.accent.color)
+                .frame(width: 26)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.title)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                Text("\(entry.section) · \(entry.subtitle)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.tertiary)
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 50)
+        .contentShape(Rectangle())
     }
 }

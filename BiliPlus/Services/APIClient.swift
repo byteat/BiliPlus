@@ -185,6 +185,11 @@ final class APIClient {
 
     private var deviceCookie: String?
 
+    /// 设备 buvid3（App 推荐接口的 `buvid` 请求头使用），由 ensureDeviceCookie 写入。
+    static var deviceBuvid: String {
+        UserDefaults.standard.string(forKey: buvid3Key) ?? ""
+    }
+
     /// 匿名访问与播放器请求共用的设备 Cookie（buvid3/buvid4/b_nut）。
     static var deviceCookieHeader: String {
         let defaults = UserDefaults.standard
@@ -218,7 +223,8 @@ final class APIClient {
         bootstrapDevice: Bool,
         referer: String? = nil,
         origin: String? = nil,
-        userAgent: String? = nil
+        userAgent: String? = nil,
+        extraHeaders: [String: String] = [:]
     ) async throws -> URLRequest {
         var finalQuery = query
         if signed {
@@ -250,6 +256,9 @@ final class APIClient {
         request.setValue("application/json, text/plain, */*", forHTTPHeaderField: "Accept")
         request.setValue("zh-CN,zh;q=0.9,en;q=0.8", forHTTPHeaderField: "Accept-Language")
         request.setValue(origin ?? "https://www.bilibili.com", forHTTPHeaderField: "Origin")
+        for (key, value) in extraHeaders {
+            request.setValue(value, forHTTPHeaderField: key)
+        }
         if bootstrapDevice {
             let device = await ensureDeviceCookie()
             var combined = device
@@ -272,6 +281,7 @@ final class APIClient {
         referer: String? = nil,
         origin: String? = nil,
         userAgent: String? = nil,
+        extraHeaders: [String: String] = [:],
         as type: T.Type
     ) async throws -> APIEnvelope<T> {
         let (envelope, _) = try await envelopeWithResponse(
@@ -283,6 +293,7 @@ final class APIClient {
             referer: referer,
             origin: origin,
             userAgent: userAgent,
+            extraHeaders: extraHeaders,
             as: type
         )
         return envelope
@@ -297,6 +308,7 @@ final class APIClient {
         referer: String? = nil,
         origin: String? = nil,
         userAgent: String? = nil,
+        extraHeaders: [String: String] = [:],
         as type: T.Type
     ) async throws -> (APIEnvelope<T>, HTTPURLResponse) {
         let request = try await makeRequest(
@@ -307,7 +319,8 @@ final class APIClient {
             bootstrapDevice: bootstrapDevice,
             referer: referer,
             origin: origin,
-            userAgent: userAgent
+            userAgent: userAgent,
+            extraHeaders: extraHeaders
         )
         let (data, response) = try await dataWithRetry(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
