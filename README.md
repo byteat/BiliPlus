@@ -2,7 +2,7 @@
 
 纯原生 **SwiftUI** 编写的第三方哔哩哔哩客户端，界面采用 iOS 26 Liquid Glass 风格，无 Flutter / WebView 壳，无第三方依赖。
 
-本项目为独立实现，功能与信息架构参考了开源项目 **PiliPlus**（GPL-3.0），部分交互与视觉参考了 **MiniBili** 官网公开的功能清单、更新日志与截图。与 PiliPlus、MiniBili 的作者及哔哩哔哩官方均无关，未使用其源码、商标或图标。开发与测试借助 DeepSeek Harness 完成。
+本项目为独立实现，功能与信息架构参考了开源项目 **PiliPlus**（GPL-3.0），部分交互与视觉参考了 **MiniBili** 官网公开的功能清单、更新日志与截图。与 PiliPlus、MiniBili 的作者及哔哩哔哩官方均无关，未使用其源码、商标或图标。
 
 ## 功能
 
