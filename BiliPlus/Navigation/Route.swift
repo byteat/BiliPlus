@@ -4,6 +4,7 @@ enum Route: Hashable {
     case video(Video)
     case search
     case settings
+    case settingsEntry(String)
     case webDAV
     case downloads
     case live(LiveRoomItem)

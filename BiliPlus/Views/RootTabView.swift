@@ -442,6 +442,34 @@ struct RootTabView: View {
         .padding(.bottom, 8)
     }
 
+    /// 设置内搜索跳转：把 entry id 映射到对应子页
+    @ViewBuilder
+    private func settingsEntryView(_ id: String) -> some View {
+        switch id {
+        case "home": HomeSettingsView()
+        case "card": VideoCardSettingsView()
+        case "theme": ThemeSettingsView()
+        case "layout": LayoutSettingsView()
+        case "language": LanguageSettingsView()
+        case "playback": PlaybackSettingsView()
+        case "danmaku": DanmakuSettingsView()
+        case "source": VideoSourceSettingsView()
+        case "sponsor": SponsorBlockView()
+        case "reply": ReplySettingsView()
+        case "dynamic": DynamicSettingsView()
+        case "search": SearchSettingsView()
+        case "download": DownloadSettingsView()
+        case "downloads": DownloadsView()
+        case "storage": StorageSettingsView()
+        case "privacy": PrivacySettingsView()
+        case "network": NetworkSettingsView()
+        case "advanced": AdvancedSettingsView()
+        case "webdav": WebDAVSettingsView()
+        case "about": AboutView()
+        default: SettingsView()
+        }
+    }
+
     @ViewBuilder
     private func destination(for route: Route) -> some View {
         switch route {
@@ -451,6 +479,8 @@ struct RootTabView: View {
             SearchView()
         case .settings:
             SettingsView()
+        case .settingsEntry(let id):
+            settingsEntryView(id)
         case .webDAV:
             WebDAVSettingsView()
         case .downloads:

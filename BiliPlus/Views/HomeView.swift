@@ -396,50 +396,7 @@ struct HomeView: View {
     /// - 标题关键词屏蔽、分区关键词屏蔽（按接口返回的 tname）、视频时长、播放量下限；
     /// - 「已关注 UP 豁免」开启且已登录：关注列表里的 UP 主视频跳过以上全部过滤。
     private func filteredRecommendations(_ list: [Video]) -> [Video] {
-        let keywords = SettingsStore.shared.recommendTitleKeywords
-            .split(whereSeparator: { $0 == "," || $0 == "，" || $0 == " " || $0 == "\n" })
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        let partitionKeywords = SettingsStore.shared.recommendPartitionKeywords
-            .split(whereSeparator: { $0 == "," || $0 == "，" || $0 == " " || $0 == "\n" })
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        let minDuration = SettingsStore.shared.recommendMinDurationSec
-        let maxDuration = SettingsStore.shared.recommendMaxDurationSec
-        let minViews = SettingsStore.shared.recommendMinViews
-        let exemptEnabled = SettingsStore.shared.recommendExemptFollowed
-        let exemptMids = exemptEnabled ? followedMids : []
-        guard !keywords.isEmpty || !partitionKeywords.isEmpty || minDuration > 0 || maxDuration > 0 || minViews > 0 else { return list }
-        var droppedTitle = 0, droppedPartition = 0, droppedDuration = 0, droppedViews = 0, exempted = 0
-        let filtered = list.filter { video in
-            if exemptEnabled, exemptMids.contains(video.uploader.id) {
-                exempted += 1
-                return true
-            }
-            if keywords.contains(where: { video.title.localizedCaseInsensitiveContains($0) }) {
-                droppedTitle += 1
-                return false
-            }
-            if partitionKeywords.contains(where: { video.tname.localizedCaseInsensitiveContains($0) }) {
-                droppedPartition += 1
-                return false
-            }
-            if minDuration > 0, video.duration < minDuration {
-                droppedDuration += 1
-                return false
-            }
-            if maxDuration > 0, video.duration > maxDuration {
-                droppedDuration += 1
-                return false
-            }
-            if minViews > 0, video.stats.view < minViews {
-                droppedViews += 1
-                return false
-            }
-            return true
-        }
-        NSLog("%@", "[Recommend] filter in=\(list.count) kept=\(filtered.count) droppedTitle=\(droppedTitle) droppedPartition=\(droppedPartition) droppedDuration=\(droppedDuration) droppedViews=\(droppedViews) exemptEnabled=\(exemptEnabled) followedMids=\(exemptMids.count) exempted=\(exempted)")
-        return filtered
+        RecommendFilter.apply(list, exemptMids: followedMids)
     }
 
     /// 开启「已关注 UP 豁免」且已登录时，拉取关注列表（最多 4 页 / 200 个）用于豁免判断。

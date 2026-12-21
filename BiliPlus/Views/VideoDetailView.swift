@@ -232,7 +232,21 @@ struct VideoDetailView: View {
             }
             if aid > 0 {
                 let list = await BiliService.shared.relatedVideos(aid: aid)
-                related = list.filter { $0.bvid != displayed.bvid && $0.id != displayed.id }.prefix(8).map { $0 }
+                var base = list.filter { $0.bvid != displayed.bvid && $0.id != displayed.id }
+                // 应用推荐过滤规则到相关推荐（标题/分区关键词、时长、播放量、已关注 UP 豁免）
+                var exemptMids: Set<Int> = []
+                if SettingsStore.shared.recommendExemptFollowed, AccountStore.shared.isSignedIn {
+                    exemptMids = await BiliService.shared.followingMids(mid: AccountStore.shared.profile.mid)
+                }
+                let filtered = await MainActor.run { RecommendFilter.apply(base, exemptMids: exemptMids, logTag: "Related") }
+                // 过滤后为空则保留原列表（前 8 条），避免相关推荐区消失
+                if filtered.isEmpty {
+                    base = Array(base.prefix(8))
+                    related = base
+                    NSLog("%@", "[Related] filter produced empty; kept original count=\(base.count)")
+                } else {
+                    related = Array(filtered.prefix(8))
+                }
             }
             if SettingsStore.shared.enableAI {
                 let cid = displayed.cid > 0 ? displayed.cid : (displayed.pages.first?.cid ?? 0)

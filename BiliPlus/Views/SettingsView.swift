@@ -4,12 +4,42 @@ import UIKit
 /// 设置主页：按 PiliPlus / iOS 设置分组，所有设置项统一入口。
 struct SettingsView: View {
     @State private var showLogin = false
+    @State private var searchText = ""
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 accountCard
 
+                // 设置内搜索：中文/英文标题与说明匹配，实时过滤
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                    TextField("搜索设置", text: $searchText)
+                        .textFieldStyle(.plain)
+                        .autocorrectionDisabled()
+                        .accessibilityLabel("搜索设置")
+                        .accessibilityIdentifier("settings-search-field")
+                    if !searchText.isEmpty {
+                        Button {
+                            searchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundStyle(.secondary)
+                                .frame(width: 32, height: 32)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("清除搜索")
+                    }
+                }
+                .padding(.horizontal, 12)
+                .frame(minHeight: 44)
+                .appGlass(.capsule)
+
+                if !searchText.isEmpty {
+                    settingsSearchResults
+                } else {
                 SectionHeader(title: L10n.t("通用", "General"))
                 SettingsGroup {
                     SettingsLinkRow(
@@ -181,6 +211,7 @@ struct SettingsView: View {
                         tint: SettingsStore.shared.accent.color
                     ) { AboutView() }
                 }
+                } // end else (no search)
             }
             .padding(.horizontal, 14)
             .padding(.top, 8)
@@ -191,6 +222,38 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .fullScreenCover(isPresented: $showLogin) {
             LoginView()
+        }
+    }
+
+    /// 设置内搜索结果：按关键词过滤 19 个设置入口，点击跳转对应子页
+    @ViewBuilder
+    private var settingsSearchResults: some View {
+        let results = SettingsSearch.results(for: searchText)
+        if results.isEmpty {
+            EmptyStateView(
+                symbol: "magnifyingglass",
+                title: "没有找到设置",
+                message: "换个关键词试试，例如「弹幕」「画质」「WebDAV」"
+            )
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 60)
+            .accessibilityIdentifier("settings-search-empty")
+        } else {
+            SettingsGroup {
+                ForEach(results) { entry in
+                    NavigationLink(value: Route.settingsEntry(entry.id)) {
+                        SettingsSearchRow(entry: entry, action: {})
+                            .allowsHitTesting(false)
+                    }
+                    .buttonStyle(.plain)
+                    .onTapGesture { searchText = "" }
+                    if entry.id != results.last?.id { RowDivider() }
+                }
+            }
+            Text("找到 \(results.count) 项设置")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("settings-search-count")
         }
     }
 

@@ -153,7 +153,7 @@
 | P2 | 每周必看（`popular_series`） | `lib/pages/popular_series/` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：热门→每周必看入口与列表 |
 | P1 | 图片保存/识别二维码面板（`save_panel`） | `lib/pages/save_panel/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：长按图片→保存/识别二维码 |
 | P0 | 设置主页与分组（`setting`） | `lib/pages/setting/view.dart:56-104; lib/pages/setting/models/*.dart` | BiliPlus/Views/SettingsView.swift:5-237；BiliPlus/Views/SettingsPages.swift:1-1076 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：我的→设置→逐组进入；对照表 B 逐项核对 |
-| P2 | 设置内搜索（`settings_search`） | `lib/pages/settings_search/` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：设置页→搜索设置项 |
+| P2 | 设置内搜索（`settings_search`） | `lib/pages/settings_search/` | BiliPlus/Views/SettingsSearch.swift:1-95；BiliPlus/Views/SettingsView.swift（搜索框与结果）；BiliPlus/Navigation/Route.swift `settingsEntry` | 已实现 | 实测 2026-12-21 iPhone 18 Pro：中文「弹幕」与英文「WebDAV」各命中 1 项设置、点击结果跳转对应子页；19 个入口均可检索；无结果空态已实现 |
 | P1 | 站内分享给好友（`share`） | `lib/pages/share/view.dart` | BiliPlus/Views/ShareSheet.swift；BiliPlus/Views/VideoDetailView.swift:447-449 仅系统分享 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：视频详情→分享→系统面板；核对站内好友分享缺失 |
 | P2 | 空间设置（`space_setting`） | `lib/pages/space_setting/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：UP 主空间→空间设置 |
 | P1 | 空降助手（SponsorBlock）（`sponsor_block`） | `lib/pages/sponsor_block/` | BiliPlus/Views/SettingsPages.swift:588-639；BiliPlus/Services/BiliService+SponsorBlock.swift:13-49；BiliPlus/Views/PlayerView.swift:450-466 | 已实现 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：设置→空降助手→开关/片段类型/服务器；播放命中片段自动跳过 |
