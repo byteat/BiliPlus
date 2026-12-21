@@ -596,7 +596,7 @@ struct PlayerView: View {
                     ForEach(viewPoints) { vp in
                         Button {
                             let target = min(max(vp.from, 0), max(PlayerStore.shared.duration, 0))
-                            _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+                            player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
                             PlayerStore.shared.position = target
                             showViewPointList = false
                             showNotice("已跳转到 \(timeText(Int(vp.from))) · \(vp.content)")
@@ -650,7 +650,7 @@ struct PlayerView: View {
                 },
                 onCommit: { target in
                     isScrubbing = false
-                    _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+                    player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
                     PlayerStore.shared.position = target
                     revealControls()
                 }
@@ -1272,7 +1272,7 @@ struct PlayerView: View {
     private func seek(by delta: Double) {
         let current = player.currentTime().seconds.isFinite ? player.currentTime().seconds : PlayerStore.shared.position
         let target = min(max(current + delta, 0), max(PlayerStore.shared.duration, 0))
-        _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
         PlayerStore.shared.position = target
         showNotice(delta >= 0 ? "快进 \(Int(delta.rounded())) 秒" : "快退 \(Int((-delta).rounded())) 秒")
     }

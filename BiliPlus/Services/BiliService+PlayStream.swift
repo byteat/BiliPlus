@@ -405,7 +405,7 @@ extension BiliService {
         guard !videos.isEmpty || muxed != nil else { return nil }
 
         // CDN：自定义 > 手动选择 > 自动测速最快线路 > B 站默认线路
-        let preferredHost = CDNService.preferredHost()
+        let preferredHost = CDNService.preferredHost(settings: .shared)
         let rehost: (URL) -> URL = { url in
             guard let hostOnly = preferredHost, !hostOnly.isEmpty,
                   var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }

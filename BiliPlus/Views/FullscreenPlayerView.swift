@@ -102,7 +102,7 @@ struct FullscreenPlayerView: View {
                                 },
                                 onCommit: { target in
                                     isScrubbing = false
-                                    _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+                                    player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
                                     PlayerStore.shared.position = target
                                 }
                             )
@@ -343,7 +343,7 @@ struct FullscreenPlayerView: View {
     private func seek(by delta: Double) {
         let current = player.currentTime().seconds.isFinite ? player.currentTime().seconds : PlayerStore.shared.position
         let target = min(max(current + delta, 0), max(PlayerStore.shared.duration, 0))
-        _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
         PlayerStore.shared.position = target
         flash(delta >= 0 ? "快进 \(Int(delta)) 秒" : "快退 \(Int(-delta)) 秒")
     }

@@ -228,6 +228,10 @@ final class SettingsStore {
     var glassStyle: GlassStyle { didSet { save() } }
     var lightWallpaper: WallpaperStyle { didSet { save() } }
     var darkWallpaper: WallpaperStyle { didSet { save() } }
+    /// 用户自定义壁纸在 App 文稿目录中的文件名（空 = 未设置）
+    var customWallpaperPath: String { didSet { save() } }
+    /// 自定义壁纸模糊强度 0...1（映射到 0...32pt 高斯模糊）
+    var wallpaperBlur: Double { didSet { save() } }
     var cardStyle: VideoCardStyle { didSet { save() } }
     var language: AppLanguage { didSet { save() } }
     var pureBlackTheme: Bool { didSet { save() } }
@@ -382,6 +386,8 @@ final class SettingsStore {
         glassStyle = GlassStyle(rawValue: string("glassStyle")) ?? .regular
         lightWallpaper = WallpaperStyle(rawValue: string("lightWallpaper")) ?? .soft
         darkWallpaper = WallpaperStyle(rawValue: string("darkWallpaper")) ?? .soft
+        customWallpaperPath = string("customWallpaperPath")
+        wallpaperBlur = double("wallpaperBlur", 0.35)
         cardStyle = VideoCardStyle(rawValue: string("cardStyle")) ?? .double
         language = AppLanguage(rawValue: string("language")) ?? .simplified
         pureBlackTheme = bool("pureBlackTheme", false)
@@ -530,6 +536,8 @@ final class SettingsStore {
         defaults.set(glassStyle.rawValue, forKey: "glassStyle")
         defaults.set(lightWallpaper.rawValue, forKey: "lightWallpaper")
         defaults.set(darkWallpaper.rawValue, forKey: "darkWallpaper")
+        defaults.set(customWallpaperPath, forKey: "customWallpaperPath")
+        defaults.set(wallpaperBlur, forKey: "wallpaperBlur")
         defaults.set(cardStyle.rawValue, forKey: "cardStyle")
         defaults.set(language.rawValue, forKey: "language")
         defaults.set(pureBlackTheme, forKey: "pureBlackTheme")
@@ -642,7 +650,7 @@ final class SettingsStore {
 
     /// 备份包含的设置键（与 save() 写入的键一一对应；不包含凭证、下载任务、播放记录）
     static let backupKeys: [String] = [
-        "appearance", "accent", "glassStyle", "lightWallpaper", "darkWallpaper", "cardStyle", "language", "pureBlackTheme",
+        "appearance", "accent", "glassStyle", "lightWallpaper", "darkWallpaper", "customWallpaperPath", "wallpaperBlur", "cardStyle", "language", "pureBlackTheme",
         "showUploaderName", "showFollowStatus", "showVideoStat", "showDanmakuCount", "showViewCount",
         "homeDefaultTab", "homeFeedOrder", "homeFeedDisabled", "recommendSource", "showLiveOnHome", "refreshOnLaunch",
         "recommendTitleKeywords", "recommendMinDurationSec", "recommendMaxDurationSec", "recommendMinViews",
@@ -702,6 +710,51 @@ final class SettingsStore {
 
     @ObservationIgnored private var isReloading = false
 
+    // MARK: - 自定义壁纸
+
+    /// 保存用户选择的壁纸：最长边压到 2400px，JPEG 写入 App 文稿目录，避免 UserDefaults 膨胀。
+    @MainActor
+    func saveCustomWallpaper(_ image: UIImage) {
+        let maxSide: CGFloat = 2400
+        let scale = min(1, maxSide / max(image.size.width, image.size.height))
+        let target = CGSize(width: max(image.size.width * scale, 1), height: max(image.size.height * scale, 1))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: target, format: format)
+        let resized = renderer.image { _ in
+            image.draw(in: CGRect(origin: .zero, size: target))
+        }
+        guard let data = resized.jpegData(compressionQuality: 0.9) else { return }
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("custom-wallpaper.jpg")
+        do {
+            try data.write(to: url, options: .atomic)
+            customWallpaperPath = url.lastPathComponent
+            NSLog("%@", "[Wallpaper] saved bytes=\(data.count) size=\(Int(target.width))x\(Int(target.height))")
+        } catch {
+            NSLog("%@", "[Wallpaper] save failed: \(error.localizedDescription)")
+        }
+    }
+
+    @MainActor
+    func removeCustomWallpaper() {
+        if !customWallpaperPath.isEmpty {
+            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                .appendingPathComponent(customWallpaperPath)
+            try? FileManager.default.removeItem(at: url)
+        }
+        customWallpaperPath = ""
+    }
+
+    /// 自定义壁纸完整路径；未设置或文件不存在返回 nil。
+    var customWallpaperURL: URL? {
+        guard !customWallpaperPath.isEmpty else { return nil }
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(customWallpaperPath)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
     /// 从 UserDefaults 重新载入全部设置（恢复备份后调用，使内存中的 @Observable 属性立即生效）。
     func reloadFromStore() {
         isReloading = true
@@ -726,6 +779,8 @@ final class SettingsStore {
         glassStyle = GlassStyle(rawValue: string("glassStyle")) ?? .regular
         lightWallpaper = WallpaperStyle(rawValue: string("lightWallpaper")) ?? .soft
         darkWallpaper = WallpaperStyle(rawValue: string("darkWallpaper")) ?? .soft
+        customWallpaperPath = string("customWallpaperPath")
+        wallpaperBlur = double("wallpaperBlur", 0.35)
         cardStyle = VideoCardStyle(rawValue: string("cardStyle")) ?? .double
         language = AppLanguage(rawValue: string("language")) ?? .simplified
         pureBlackTheme = bool("pureBlackTheme", false)

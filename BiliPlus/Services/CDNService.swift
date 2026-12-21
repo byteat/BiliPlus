@@ -61,7 +61,7 @@ enum CDNService {
 
     /// 当前播放应优先使用的 CDN：自定义 > 手动 > 自动测速 > nil（B 站默认）
     @MainActor
-    static func preferredHost(settings: SettingsStore = .shared) -> String? {
+    static func preferredHost(settings: SettingsStore) -> String? {
         let custom = settings.customCDN.trimmingCharacters(in: .whitespacesAndNewlines)
             .replacingOccurrences(of: "https://", with: "")
             .replacingOccurrences(of: "http://", with: "")

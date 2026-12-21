@@ -221,20 +221,12 @@ struct CoverImage: View {
     }
 
     private var placeholder: some View {
-        let seed = abs(url.unicodeScalars.reduce(0) { $0 + Int($1.value) })
-        let palettes: [[Color]] = [
-            [.blue.opacity(0.75), .indigo.opacity(0.55)],
-            [.purple.opacity(0.7), .pink.opacity(0.45)],
-            [.teal.opacity(0.7), .blue.opacity(0.5)],
-            [.orange.opacity(0.65), .pink.opacity(0.45)],
-        ]
-        let colors = palettes[seed % palettes.count]
-        return ZStack {
-            LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
-            Image(systemName: "play.rectangle.fill")
-                .font(.title2)
-                .foregroundStyle(.white.opacity(0.85))
-                .shadow(color: .black.opacity(0.2), radius: 3, y: 1)
+        // 文章规范：无图时用中性系统填充，不铺彩色渐变或装饰性光晕
+        ZStack {
+            Color(uiColor: .secondarySystemFill)
+            Image(systemName: "play.rectangle")
+                .font(.title3)
+                .foregroundStyle(.secondary)
         }
     }
 }

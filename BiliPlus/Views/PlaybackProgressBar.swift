@@ -30,6 +30,9 @@ struct PlaybackProgressBar: View {
                     .fill(fillColor)
                     .frame(width: max(width * progress, 0), height: height)
             }
+            // 文章规范：滑块按住时放大成透镜；这里整条进度轨道在拖动时纵向放大，松手弹回
+            .scaleEffect(y: dragging ? 1.75 : 1.0, anchor: .center)
+            .animation(MotionToken.press, value: dragging)
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
             .gesture(

@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import PhotosUI
 
 // MARK: - 首页与推荐
 
@@ -121,6 +122,7 @@ struct VideoCardSettingsView: View {
 
 struct ThemeSettingsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var selectedWallpaper: PhotosPickerItem?
 
     var body: some View {
         SettingsPageScaffold(title: L10n.t("主题与外观", "Theme & Appearance")) {
@@ -179,6 +181,60 @@ struct ThemeSettingsView: View {
             }
             SettingsFooterText(text: "液态玻璃用于底部标签栏、播放器控件、弹窗与浮动按钮；内容卡片保持系统分组背景以保证可读性。")
 
+            SectionHeader(title: "自定义壁纸")
+            SettingsGroup {
+                PhotosPicker(selection: $selectedWallpaper, matching: .images, photoLibrary: .shared()) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "photo.on.rectangle.angled")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(SettingsStore.shared.accent.color)
+                            .frame(width: 24)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(SettingsStore.shared.customWallpaperPath.isEmpty ? "选择自定义壁纸" : "更换自定义壁纸")
+                                .font(.body)
+                                .foregroundStyle(.primary)
+                            Text(SettingsStore.shared.customWallpaperPath.isEmpty ? "从相册选择一张图片作为全局背景" : "当前已使用自定义壁纸")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 52)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("custom-wallpaper-picker")
+                if !SettingsStore.shared.customWallpaperPath.isEmpty {
+                    RowDivider()
+                    Button(role: .destructive) {
+                        withAnimation(MotionToken.ui) { SettingsStore.shared.removeCustomWallpaper() }
+                    } label: {
+                        HStack {
+                            Text("移除自定义壁纸").font(.body)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 48)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("custom-wallpaper-remove")
+                }
+                RowDivider()
+                PlainSliderRow(
+                    title: "背景模糊强度",
+                    value: settingsBinding(\.wallpaperBlur),
+                    range: 0...1,
+                    step: 0.05,
+                    identifier: "wallpaper-blur-setting"
+                ) { "\(Int($0 * 100))%" }
+            }
+            SettingsFooterText(text: "默认背景为纯白与系统浅灰 #EFEFF4；选择自定义壁纸后按强度实时模糊（0% 为原图，100% 为 32pt 高斯模糊），并叠加中性蒙层保证前景文字可读。")
+
             SectionHeader(title: "详情页玻璃")
             SettingsGroup {
                 PlainSliderRow(
@@ -191,21 +247,17 @@ struct ThemeSettingsView: View {
             }
             SettingsFooterText(text: "仅作用于视频详情页的玻璃卡片：数值越高，封面背景透出越多。")
 
-            SectionHeader(title: L10n.t("浅色壁纸", "Light Wallpaper"))
-            SettingsGroup {
-                PlainPickerRow(
-                    title: L10n.t("浅色模式背景", "Light Background"),
-                    options: WallpaperStyle.allCases.map { ($0.label, $0) },
-                    selection: settingsBinding(\.lightWallpaper)
-                )
-            }
-            SectionHeader(title: L10n.t("深色壁纸", "Dark Wallpaper"))
-            SettingsGroup {
-                PlainPickerRow(
-                    title: L10n.t("深色模式背景", "Dark Background"),
-                    options: WallpaperStyle.allCases.map { ($0.label, $0) },
-                    selection: settingsBinding(\.darkWallpaper)
-                )
+        }
+        .onChange(of: selectedWallpaper) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self),
+                   let image = UIImage(data: data) {
+                    await MainActor.run {
+                        withAnimation(MotionToken.ui) { SettingsStore.shared.saveCustomWallpaper(image) }
+                    }
+                }
+                selectedWallpaper = nil
             }
         }
     }

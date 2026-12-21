@@ -55,6 +55,5 @@ final class OrientationManager {
                 }
             }
         }
-        UIViewController.attemptRotationToDeviceOrientation()
     }
 }

@@ -23,6 +23,7 @@ struct CommentsView: View {
     }
 
     @State private var sort: CommentSort = .hot
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var comments: [Comment] = []
     @State private var localComments: [Comment] = []
     @State private var expandedText: Set<Int64> = []
@@ -273,7 +274,6 @@ struct CommentsView: View {
 
     // MARK: 评论卡片
 
-    @ViewBuilder
     private func commentCard(_ comment: Comment) -> some View {
         let isLong = comment.content.count > 120 || comment.content.filter { $0 == "\n" }.count >= 2
         let isExpanded = expandedText.contains(comment.id)
@@ -435,20 +435,18 @@ struct CommentsView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.ultraThinMaterial, in: cardShape)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color.white.opacity(colorScheme == .dark ? 0.08 : 0.30),
-                    accent.opacity(colorScheme == .dark ? 0.08 : 0.10),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            in: cardShape
-        )
-        .overlay(cardShape.stroke(Color.white.opacity(colorScheme == .dark ? 0.20 : 0.5), lineWidth: 1))
-        .shadow(color: .black.opacity(0.05), radius: 10, x: 0, y: 3)
+        // 真液态玻璃卡片：去掉彩色渐变光晕与重阴影，只保留材质与 0.5pt 描边
+        .background {
+            if reduceTransparency {
+                cardShape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+            } else {
+                ZStack {
+                    cardShape.fill(Color(uiColor: .systemBackground).opacity(colorScheme == .dark ? 0.10 : 0.46))
+                    cardShape.glassEffect(Glass.regular, in: cardShape)
+                }
+            }
+        }
+        .overlay(cardShape.stroke(Color(uiColor: .separator).opacity(0.55), lineWidth: 0.5))
     }
 
     private func commentPill(icon: String, text: String, active: Bool) -> some View {

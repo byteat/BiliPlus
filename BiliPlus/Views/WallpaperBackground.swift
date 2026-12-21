@@ -1,80 +1,52 @@
 import SwiftUI
+import UIKit
 
-/// 干净的 PiliPlus 风格背景：默认系统分组背景 + 极淡品牌色氛围；可选柔和壁纸。
+/// 默认浅色为纯白 / iOS 系统浅灰 #EFEFF4，深色为系统黑；
+/// 设置自定义壁纸后显示照片，并按「背景模糊强度」实时高斯模糊 + 中性蒙层保证前景文字与玻璃可读。
 struct WallpaperBackground: View {
     @Environment(\.colorScheme) private var colorScheme
-
-    private var style: WallpaperStyle {
-        colorScheme == .dark
-            ? SettingsStore.shared.darkWallpaper
-            : SettingsStore.shared.lightWallpaper
-    }
+    @State private var customImage: UIImage?
+    @State private var loadedPath = ""
 
     var body: some View {
-        ZStack {
-            if SettingsStore.shared.pureBlackTheme && colorScheme == .dark {
-                Color.black
-            } else {
-                Color(uiColor: .systemGroupedBackground)
-            }
-
-            switch style {
-            case .none:
-                if !(SettingsStore.shared.pureBlackTheme && colorScheme == .dark) {
-                    RadialGradient(
-                        colors: [
-                            SettingsStore.shared.accent.swatchColor.opacity(colorScheme == .dark ? 0.10 : 0.07),
-                            Color.clear,
-                        ],
-                        center: .top,
-                        startRadius: 0,
-                        endRadius: 420
-                    )
+        GeometryReader { geo in
+            ZStack {
+                if colorScheme == .dark {
+                    Color.black
+                } else {
+                    Color(red: 239.0 / 255.0, green: 239.0 / 255.0, blue: 244.0 / 255.0)
                 }
-            case .soft:
-                LinearGradient(
-                    colors: colorScheme == .dark
-                        ? [Color(red: 0.20, green: 0.13, blue: 0.10), Color(red: 0.07, green: 0.16, blue: 0.22)]
-                        : [Color(red: 1.0, green: 0.86, blue: 0.74), Color(red: 0.76, green: 0.91, blue: 0.96)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            case .sky:
-                LinearGradient(
-                    colors: colorScheme == .dark
-                        ? [Color(red: 0.06, green: 0.10, blue: 0.14), Color(red: 0.08, green: 0.12, blue: 0.16)]
-                        : [Color(red: 0.91, green: 0.96, blue: 0.99), Color(red: 0.95, green: 0.98, blue: 0.97)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            case .ocean:
-                LinearGradient(
-                    colors: colorScheme == .dark
-                        ? [Color(red: 0.05, green: 0.09, blue: 0.13), Color(red: 0.07, green: 0.13, blue: 0.16)]
-                        : [Color(red: 0.90, green: 0.96, blue: 0.98), Color(red: 0.92, green: 0.97, blue: 0.96)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            case .blossom:
-                LinearGradient(
-                    colors: colorScheme == .dark
-                        ? [Color(red: 0.11, green: 0.08, blue: 0.10), Color(red: 0.13, green: 0.09, blue: 0.11)]
-                        : [Color(red: 0.99, green: 0.95, blue: 0.96), Color(red: 0.98, green: 0.96, blue: 0.94)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            case .night:
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.04, green: 0.05, blue: 0.09),
-                        Color(red: 0.08, green: 0.08, blue: 0.14),
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                if let customImage {
+                    let radius = CGFloat(max(0, min(1, SettingsStore.shared.wallpaperBlur))) * 32
+                    Image(uiImage: customImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .scaleEffect(radius > 0 ? 1.08 : 1.0)
+                        .blur(radius: radius, opaque: true)
+                        .clipped()
+                        .overlay(
+                            Color.white.opacity(colorScheme == .dark ? 0.16 : 0.30)
+                        )
+                        .transition(.opacity)
+                }
             }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .clipped()
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
+        .task(id: SettingsStore.shared.customWallpaperPath) {
+            let path = SettingsStore.shared.customWallpaperPath
+            guard !path.isEmpty, let url = SettingsStore.shared.customWallpaperURL else {
+                customImage = nil
+                loadedPath = ""
+                return
+            }
+            if loadedPath != path || customImage == nil {
+                customImage = await Task.detached(priority: .utility) { UIImage(contentsOfFile: url.path) }.value
+                loadedPath = path
+            }
+        }
     }
 }

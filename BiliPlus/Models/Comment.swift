@@ -69,9 +69,9 @@ struct Comment: Identifiable, Hashable, Decodable {
         author = (try? member?.decodeIfPresent(String.self, forKey: .name)) ?? "匿名用户"
         avatar = (try? member?.decodeIfPresent(String.self, forKey: .avatar)) ?? ""
         if let midInt = try? member?.decodeIfPresent(Int.self, forKey: .mid) {
-            authorMid = midInt ?? 0
+            authorMid = midInt
         } else if let midString = try? member?.decodeIfPresent(String.self, forKey: .mid) {
-            authorMid = Int(midString ?? "") ?? 0
+            authorMid = Int(midString) ?? 0
         } else {
             authorMid = 0
         }
@@ -99,7 +99,7 @@ struct Comment: Identifiable, Hashable, Decodable {
         imageURLs = images
         var emoteMap: [String: String] = [:]
         if let rawEmotes = try? body?.decodeIfPresent([String: Emote].self, forKey: .emote) {
-            for (key, value) in rawEmotes ?? [:] {
+            for (key, value) in rawEmotes {
                 let raw = (value.gifUrl?.isEmpty == false ? value.gifUrl : nil) ?? value.url ?? ""
                 if !raw.isEmpty {
                     emoteMap[key] = raw.hasPrefix("//") ? "https:" + raw : raw.replacingOccurrences(of: "http://", with: "https://")

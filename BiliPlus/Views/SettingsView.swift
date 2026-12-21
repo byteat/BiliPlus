@@ -21,8 +21,9 @@ struct SettingsView: View {
                         .accessibilityLabel("搜索设置")
                         .accessibilityIdentifier("settings-search-field")
                     if !searchText.isEmpty {
+                        // 文章规范：搜索框有字时「捏」出清除按钮（缩放 + 透明度，弹簧 256/19.2）
                         Button {
-                            searchText = ""
+                            withAnimation(MotionToken.press) { searchText = "" }
                         } label: {
                             Image(systemName: "xmark.circle.fill")
                                 .foregroundStyle(.secondary)
@@ -30,12 +31,14 @@ struct SettingsView: View {
                                 .contentShape(Circle())
                         }
                         .buttonStyle(.plain)
+                        .transition(.scale(scale: 0.55, anchor: .trailing).combined(with: .opacity))
                         .accessibilityLabel("清除搜索")
                     }
                 }
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
                 .appGlass(.capsule)
+                .animation(MotionToken.press, value: searchText.isEmpty)
 
                 if !searchText.isEmpty {
                     settingsSearchResults
