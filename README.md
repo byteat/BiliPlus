@@ -12,7 +12,7 @@
 - 评论：热/新排序、楼中楼、**超过 8 行自动折叠**、写评论
 - 我的：登录（短信/扫码界面）、历史记录按今天/昨天/更早分组并显示进度、稍后再看、收藏、下载
 - 设置：主题色、玻璃样式（标准/清澈/染色/无）、浅色与深色分别设壁纸、卡片样式、语言、隐身模式、播放行为、空降助手片段类型、自定义 CDN、搜索历史等，**改设置即时预览**
-- WebDAV 备份：设置 › WebDAV 备份，真实 WebDAV 客户端（MKCOL/PROPFIND/PUT/GET + Basic 认证）把 93 项设置导出为 `biliplus.settings.v1` JSON 上传，或下载备份立即恢复；密码仅存钥匙串，日志不打印
+- WebDAV 备份：设置 › WebDAV 备份，真实 WebDAV 客户端（MKCOL/PROPFIND/PUT/GET + Basic 认证）把 94 项设置（阶段 6 起含 `detailCardGlassOpacity`）导出为 `biliplus.settings.v1` JSON 上传，或下载备份立即恢复；密码仅存钥匙串，日志不打印
 - 悬浮 Mini 播放器 / 经典播放器（控制栏显示视频标题）、长按倍速、双指画面比例、滑动调音量
 - 已下载视频边播边存进度；再次打开或从画中画恢复时接着上次进度播放，不从开头重播
 - 网络不可用时自动回退到本地演示数据，界面始终可交互
@@ -114,4 +114,4 @@ xcodebuild -project BiliPlus.xcodeproj -scheme BiliPlus -configuration Debug \
 - **DLNA 投屏**：未实现，仅有系统 AirPlay 路由按钮；没有 SSDP 发现或 UPnP AVTransport 推送，也未做 DLNA mock 设备实测。
 - **P2 长尾未实现清单**：DLNA 投屏（仅系统 AirPlay）、音乐/热歌榜、课程（cheese）/漫画（comic）、粉丝勋章/粉丝列表/关注列表/黑名单/硬币/经验记录、评论搜索/发图/官方表情、直播增强（分区、开播提醒、弹幕屏蔽、SuperChat/贡献榜/舰长、清晰度切换）、设置内搜索、UP 空间更多 tab、番剧点评等，详见 `docs/PILIPLUS_PARITY.md`。
 - **阶段 6 UI 打磨**：播放器按钮视觉缩小（命中区仍 ≥44pt）、播放器横向铺到屏幕左右边缘、倍速收进「…」更多菜单、进度条行更紧凑；详情页卡片真玻璃材质、背后封面图透出且透明度可调（详情页滑块 0–100%，Reduce Transparency 降级为不透明）；简介标签改流式换行、不再横向滚动溢出；App 图标更新为 1024×1024 简洁小电视+播放符号。
-- **WebDAV 备份/恢复**：地址/用户/目录存本机，密码存钥匙串（`com.biliplus.webdav`），不写日志。备份文件 `biliplus_settings_ios.json` 含 93 项设置（`biliplus.settings.v1`），不含登录凭证、下载任务、播放记录与搜索历史以外的本机数据。2026-12-21 在 iPhone 18 Pro 对模拟器内自建的本机 WebDAV mock 服务实测 MKCOL/PROPFIND/PUT/GET 与恢复生效；**公网真实 WebDAV 服务（坚果云等）未实测**，仅支持 Basic 认证（不支持 Digest/OAuth），备份格式与 PiliPlus 的设置文件不互通。
+- **WebDAV 备份/恢复**：地址/用户/目录存本机，密码存钥匙串（`com.biliplus.webdav`），不写日志。备份文件 `biliplus_settings_ios.json` 含 94 项设置（阶段 6 起新增 `detailCardGlassOpacity`）（`biliplus.settings.v1`），不含登录凭证、下载任务、播放记录与搜索历史以外的本机数据。2026-12-21 在 iPhone 18 Pro 对模拟器内自建的本机 WebDAV mock 服务实测 MKCOL/PROPFIND/PUT/GET 与恢复生效；**公网真实 WebDAV 服务（坚果云等）未实测**，仅支持 Basic 认证（不支持 Digest/OAuth），备份格式与 PiliPlus 的设置文件不互通。
