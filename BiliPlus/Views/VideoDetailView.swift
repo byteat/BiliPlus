@@ -323,7 +323,10 @@ struct VideoDetailView: View {
     private var playerSection: some View {
         PlayerView(video: displayed)
             .aspectRatio(16 / 9, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            // 阶段 6：播放器横向铺满到屏幕左右边缘，抵消详情页 VStack 的 14pt 左右内边距
+            .padding(.horizontal, -14)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("player-edge-to-edge")
     }
 
     /// 收起视频区域：只保留一条紧凑控制条，音频继续播放
@@ -561,6 +564,11 @@ struct VideoDetailView: View {
         }
     }
 
+    private func speedLabel(_ value: Double) -> String {
+        let text = value == value.rounded() ? String(format: "%.1f", value) : String(format: "%g", value)
+        return text + "x"
+    }
+
     private var moreMenu: some View {
         let accent = SettingsStore.shared.accent.color
         return VStack(alignment: .leading, spacing: 0) {
@@ -607,6 +615,26 @@ struct VideoDetailView: View {
                 menuRow(symbol: "rectangle.on.rectangle.angled", title: "清晰度", detail: nil, chevron: true)
             }
             .buttonStyle(.plain)
+
+            // 阶段 6：倍速按钮从进度条收进「…」更多面板
+            Menu {
+                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { value in
+                    Button {
+                        PlayerStore.shared.setSpeed(value)
+                        toast = "播放速度 \(speedLabel(value))"
+                    } label: {
+                        if abs(PlayerStore.shared.speed - value) < 0.01 {
+                            Label(speedLabel(value), systemImage: "checkmark")
+                        } else {
+                            Text(speedLabel(value))
+                        }
+                    }
+                }
+            } label: {
+                menuRow(symbol: "speedometer", title: "播放速度", detail: speedLabel(PlayerStore.shared.speed), chevron: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("播放倍速")
 
             Menu {
                 ForEach([("highest", "自动（最高）"), ("192", "高 192K"), ("132", "中 132K"), ("64", "低 64K")], id: \.0) { option in
@@ -967,6 +995,8 @@ struct VideoDetailView: View {
 
     private var detailSection: some View {
         VStack(alignment: .leading, spacing: 14) {
+            // 阶段 6：卡片透明度调节控件（可逆可测），改变玻璃卡片背后封面的透出程度
+            glassOpacityControl
             titleCard
             if displayed.pages.count > 1 {
                 collectionCard
@@ -981,12 +1011,46 @@ struct VideoDetailView: View {
                 relatedSection
             }
         }
+        .background(alignment: .top) {
+            // 背景图：视频封面铺在详情内容背后，透过玻璃卡片可见
+            CoverImage(url: displayed.coverURL, cornerRadius: 0)
+                .blur(radius: 24)
+                .opacity(0.55)
+                .overlay(Color(uiColor: .systemBackground).opacity(0.18))
+                .frame(height: 420)
+                .clipped()
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// 玻璃卡片透明度调节：0 = 更实（封面透出少），1 = 更透（封面透出多）
+    private var glassOpacityControl: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("卡片玻璃透明度", systemImage: "square.on.circle")
+                    .font(.caption.weight(.semibold))
+                Spacer()
+                Text("\(Int(SettingsStore.shared.detailCardGlassOpacity * 100))%")
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            Slider(value: Binding(
+                get: { SettingsStore.shared.detailCardGlassOpacity },
+                set: { SettingsStore.shared.detailCardGlassOpacity = $0 }
+            ), in: 0...1, step: 0.05)
+            .tint(SettingsStore.shared.accent.color)
+            .accessibilityLabel("卡片玻璃透明度")
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityIdentifier("detail-glass-opacity")
     }
 
     /// 标题卡：标题、统计行、UP 行 + 已关注按钮（参考 ref_6235）
     private var titleCard: some View {
         let accent = SettingsStore.shared.accent.color
-        return GlassCard(cornerRadius: 24) {
+        return DetailGlassCard(cornerRadius: 24) {
             VStack(alignment: .leading, spacing: 14) {
                 Text(displayed.title)
                     .font(.title3.bold())
@@ -1046,7 +1110,7 @@ struct VideoDetailView: View {
     /// 合集卡：多 P 视频展示「合集 (N)」，展开后可选分 P
     private var collectionCard: some View {
         let accent = SettingsStore.shared.accent.color
-        return GlassCard(cornerRadius: 22) {
+        return DetailGlassCard(cornerRadius: 22) {
             VStack(alignment: .leading, spacing: 0) {
                 Button {
                     withAnimation(reduceMotion ? nil : MotionToken.ui) { showPages.toggle() }
@@ -1105,7 +1169,7 @@ struct VideoDetailView: View {
     }
 
     private func aiSection(_ ai: AIConclusion) -> some View {
-        GlassCard(cornerRadius: 16) {
+        DetailGlassCard(cornerRadius: 16) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     Image(systemName: "sparkles")
@@ -1298,7 +1362,7 @@ struct VideoDetailView: View {
     private var descriptionCard: some View {
         let accent = SettingsStore.shared.accent.color
         let hasDescription = !displayed.description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return GlassCard(cornerRadius: 24) {
+        return DetailGlassCard(cornerRadius: 24) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text("简介")
@@ -1331,19 +1395,23 @@ struct VideoDetailView: View {
                 }
 
                 if !tags.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(tags, id: \.self) { tag in
-                                Text("# \(tag)")
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(accent)
-                                    .padding(.horizontal, 12)
-                                    .frame(minHeight: 32)
-                                    .overlay(Capsule().stroke(accent.opacity(0.45), lineWidth: 1))
-                            }
+                    // 流式换行：标签在卡片内容宽度内逐行排列，不再横向滚动/溢出
+                    FlowLayout(spacing: 8, rowSpacing: 8) {
+                        ForEach(tags, id: \.self) { tag in
+                            Text("# \(tag)")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(accent)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.horizontal, 12)
+                                .frame(minHeight: 32, maxHeight: 32)
+                                .frame(maxWidth: 260, alignment: .leading)
+                                .overlay(Capsule().stroke(accent.opacity(0.45), lineWidth: 1))
                         }
                     }
-                    .scrollClipDisabled()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityIdentifier("detail-tags-flow")
                 }
             }
             .padding(16)

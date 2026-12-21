@@ -464,7 +464,7 @@ struct PlayerView: View {
                                     ),
                                     in: 0...1
                                 )
-                                .frame(width: 88)
+                                .frame(width: 76)
                                 .tint(.white)
                                 .accessibilityLabel("音量")
                             }
@@ -473,12 +473,13 @@ struct PlayerView: View {
                                 revealControls()
                             } label: {
                                 Image(systemName: volumeSymbol)
-                                    .font(.system(size: 14, weight: .semibold))
+                                    .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(.white)
-                                    .frame(width: 44, height: 44)
+                                    .frame(width: 30, height: 30)
                                     .contentShape(Circle())
                             }
                             .buttonStyle(.plain)
+                            .hitArea44()
                             .accessibilityLabel("音量")
                         }
                         .padding(.horizontal, 2)
@@ -490,15 +491,15 @@ struct PlayerView: View {
 
                     Spacer(minLength: 0)
 
-                    HStack(spacing: 24) {
-                        circleControl("gobackward.10", label: "后退 10 秒", size: 46) {
+                    HStack(spacing: 18) {
+                        circleControl("gobackward.10", label: "后退 10 秒", size: 38) {
                             seek(by: -10)
                             revealControls()
                         }
                         circleControl(
                             PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill",
                             label: PlayerStore.shared.isPlaying ? "暂停" : "播放",
-                            size: 64
+                            size: 52
                         ) {
                             PlayerStore.shared.toggle()
                             revealControls()
@@ -506,7 +507,7 @@ struct PlayerView: View {
                         .onLongPressGesture(minimumDuration: 0.25, maximumDistance: 30, pressing: { pressing in
                             PlayerStore.shared.applyLongPressSpeed(pressing)
                         }, perform: {})
-                        circleControl("goforward.10", label: "前进 10 秒", size: 46) {
+                        circleControl("goforward.10", label: "前进 10 秒", size: 38) {
                             seek(by: 10)
                             revealControls()
                         }
@@ -527,19 +528,20 @@ struct PlayerView: View {
     private func mediaControlButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
+                .frame(width: 30, height: 30)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .hitArea44()
         .accessibilityLabel(label)
     }
 
     private func circleControl(_ symbol: String, label: String, size: CGFloat, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: size * 0.36, weight: .bold))
+                .font(.system(size: size * 0.34, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
                 .background(Color.black.opacity(0.38), in: Circle())
@@ -547,11 +549,13 @@ struct PlayerView: View {
         }
         .buttonStyle(PressableButtonStyle())
         .appGlass(.circle, onMedia: true)
+        // 视觉缩小（iOS 26 打磨），命中区仍不低于 44pt
+        .hitArea44()
         .accessibilityLabel(label)
     }
 
     private var progressBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 5) {
             Text(timeText(Int(displayedPosition)))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white)
@@ -585,43 +589,23 @@ struct PlayerView: View {
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white)
                 .frame(minWidth: 40, alignment: .trailing)
-            // 播放倍速：新自绘控件里恢复 1.5x 等倍速切换入口（长按暂停圆钮仍为长按倍速）
-            Menu {
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { value in
-                    Button {
-                        PlayerStore.shared.setSpeed(value)
-                        revealControls()
-                    } label: {
-                        if abs(PlayerStore.shared.speed - value) < 0.01 {
-                            Label(speedLabel(value), systemImage: "checkmark")
-                        } else {
-                            Text(speedLabel(value))
-                        }
-                    }
-                }
-            } label: {
-                Text(speedLabel(PlayerStore.shared.speed))
-                    .font(.caption2.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .frame(minWidth: 42, minHeight: 44)
-                    .contentShape(Rectangle())
-            }
-            .accessibilityLabel("播放倍速")
-            .accessibilityValue(speedLabel(PlayerStore.shared.speed))
+            // 倍速按钮已收纳到「…」更多菜单（topTools 的 Menu 与 VideoDetailView 更多面板均含「播放速度」）
             Button {
                 PlayerStore.shared.moreMenuPresented = true
             } label: {
                 Image(systemName: "ellipsis")
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.system(size: 12, weight: .bold))
                     .foregroundStyle(.white)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 30, height: 30)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
+            .hitArea44()
             .accessibilityLabel("更多")
         }
-        .padding(.horizontal, 8)
-        .frame(height: 46)
+        // 进度条行更紧凑：间距 8→5、胶囊高度 46→38、底部留白 8→4
+        .padding(.horizontal, 6)
+        .frame(height: 38)
         .appGlass(.capsule, onMedia: true)
     }
 
@@ -693,7 +677,7 @@ struct PlayerView: View {
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 8)
-                        .frame(height: 30)
+                        .frame(height: 28)
                         .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
@@ -718,9 +702,9 @@ struct PlayerView: View {
                 // 发弹幕
                 Button { showDanmakuComposer = true } label: {
                     Image(systemName: "bubble.left.and.bubble.right")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 26, height: 26)
                         .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
@@ -746,9 +730,9 @@ struct PlayerView: View {
                     showNotice("已开始下载")
                 } label: {
                     Image(systemName: "arrow.down.to.line")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 26, height: 26)
                         .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
@@ -783,9 +767,9 @@ struct PlayerView: View {
                     Button("举报", role: .destructive) { showReport = true }
                 } label: {
                     Image(systemName: "ellipsis")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
-                        .frame(width: 30, height: 30)
+                        .frame(width: 26, height: 26)
                         .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()

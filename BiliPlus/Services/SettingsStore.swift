@@ -336,6 +336,8 @@ final class SettingsStore {
     // 个性与导航
     var enabledTabs: Set<String> { didSet { save() } }
     var glassNavBar: Bool { didSet { save() } }
+    /// 详情页卡片玻璃透明度（0.2–1.0，越高越不透明）。用户阶段 6 要求：卡片玻璃、背景图透出、可调。
+    var detailCardGlassOpacity: Double { didSet { save() } }
     var commentSheet: Bool { didSet { save() } }
 
     // 其他
@@ -474,6 +476,7 @@ final class SettingsStore {
             enabledTabs = savedSet
         }
         glassNavBar = bool("glassNavBar", true)
+        detailCardGlassOpacity = double("detailCardGlassOpacity", 0.55)
         commentSheet = bool("commentSheet", false)
 
         retryCount = int("retryCount", 2)
@@ -596,6 +599,7 @@ final class SettingsStore {
 
         defaults.set(Array(enabledTabs), forKey: "enabledTabs")
         defaults.set(glassNavBar, forKey: "glassNavBar")
+        defaults.set(detailCardGlassOpacity, forKey: "detailCardGlassOpacity")
         defaults.set(commentSheet, forKey: "commentSheet")
 
         defaults.set(retryCount, forKey: "retryCount")
@@ -625,7 +629,7 @@ final class SettingsStore {
         "enableSearchWord", "openInBrowser", "vibrationFeedback", "hideLikeMessage",
         "downloadQuality", "downloadAudioQuality", "downloadPathLabel",
         "skipSegments", "customCDN", "skipServer", "enableSponsorBlock",
-        "enabledTabs", "glassNavBar", "commentSheet",
+        "enabledTabs", "glassNavBar", "detailCardGlassOpacity", "commentSheet",
         "retryCount", "retryInterval", "proxyHost", "maxCacheSizeMB", "enableQuickFav", "enableAI"
     ]
 
@@ -800,6 +804,7 @@ final class SettingsStore {
             enabledTabs = savedSet
         }
         glassNavBar = bool("glassNavBar", true)
+        detailCardGlassOpacity = double("detailCardGlassOpacity", 0.55)
         commentSheet = bool("commentSheet", false)
 
         retryCount = int("retryCount", 2)
