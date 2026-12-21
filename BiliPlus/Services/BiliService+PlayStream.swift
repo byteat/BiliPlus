@@ -561,16 +561,17 @@ extension BiliService {
                 let dashAudios = videoInfo.dash?.audio?.count ?? 0
                 let durlCount = videoInfo.durl?.count ?? 0
                 let fieldSummary = "isPreview=\(videoInfo.isPreview ?? -1) errorCode=\(errCode) hasPaid=\(String(describing: videoInfo.hasPaid)) quality=\(videoInfo.quality ?? -1) accept=\(videoInfo.acceptQuality ?? []) dashV=\(dashVideos) dashA=\(dashAudios) durl=\(durlCount) message=\(videoInfo.message ?? "")"
+                // 先判会员试看/受限，再决定是否取流：试看片段（is_preview=1 / error_code=-10403）的 durl 形态会随响应漂移，
+                // 有时是 PCDN、有时能被镜像改写为可用地址；不论能否取到地址都不得当作完整可播流返回，统一给明确的大会员提示。
+                if preview || errCode == -10403 {
+                    NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) code=0 result=needVip (rejected before makeStream) \(fieldSummary)")
+                    return .failure(.needVip)
+                }
                 if let stream = makeStream(from: videoInfo, preferMirrors: true) {
                     NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) code=0 qualities=\(stream.qualities.count) tracks=\(stream.videoTracks.count) audio=\(stream.audioTracks.count) muxed=\(stream.muxedURL != nil) \(fieldSummary)")
                     return .success(stream)
                 }
                 NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) code=0 tracks=0 muxed=nil \(fieldSummary)")
-                if preview || errCode == -10403 {
-                    // 试看片段对非大会员无完整可播轨道（且常为不可用 PCDN），直接给出明确原因，v1 同样只返回试看
-                    NSLog("%@", "[PGCPlay] v2 ep=\(episodeID) result=needVip")
-                    return .failure(.needVip)
-                }
                 if errCode != 0 {
                     failure = .unavailable("该集暂不可播放（错误码 \(errCode)）")
                 }
@@ -591,16 +592,20 @@ extension BiliService {
             )
             let envelope = try JSONDecoder().decode(PGCPlayV1Envelope.self, from: data)
             if envelope.code == 0, let playData = envelope.result {
-                let fieldSummary = "isPreview=\(playData.isPreview ?? -1) errorCode=\(playData.errorCode ?? 0) dashV=\(playData.dash?.video?.count ?? 0) dashA=\(playData.dash?.audio?.count ?? 0) durl=\(playData.durl?.count ?? 0)"
-                if let stream = makeStream(from: playData, preferMirrors: true) {
-                    NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=0 qualities=\(stream.qualities.count) tracks=\(stream.videoTracks.count) audio=\(stream.audioTracks.count) muxed=\(stream.muxedURL != nil) \(fieldSummary)")
-                    return .success(stream)
-                }
-                NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=0 tracks=0 muxed=nil \(fieldSummary)")
+                let fieldSummary = "isPreview=\(playData.isPreview ?? -1) errorCode=\(playData.errorCode ?? 0) hasPaid=\(String(describing: playData.hasPaid)) dashV=\(playData.dash?.video?.count ?? 0) dashA=\(playData.dash?.audio?.count ?? 0) durl=\(playData.durl?.count ?? 0)"
+                // 同 v2：会员试看/受限先于 makeStream 判定，v1 同样只返回试看片段，不静默播放
                 if playData.isPreview == 1 || (playData.errorCode ?? 0) == -10403 {
+                    NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=0 result=needVip (rejected before makeStream) \(fieldSummary)")
                     failure = .needVip
-                } else if let code = playData.errorCode, code != 0 {
-                    failure = .unavailable("该集暂不可播放（错误码 \(code)）")
+                } else {
+                    if let stream = makeStream(from: playData, preferMirrors: true) {
+                        NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=0 qualities=\(stream.qualities.count) tracks=\(stream.videoTracks.count) audio=\(stream.audioTracks.count) muxed=\(stream.muxedURL != nil) \(fieldSummary)")
+                        return .success(stream)
+                    }
+                    NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=0 tracks=0 muxed=nil \(fieldSummary)")
+                    if let code = playData.errorCode, code != 0 {
+                        failure = .unavailable("该集暂不可播放（错误码 \(code)）")
+                    }
                 }
             } else {
                 NSLog("%@", "[PGCPlay] v1 ep=\(episodeID) code=\(envelope.code ?? -1) message=\(envelope.message ?? "")")
