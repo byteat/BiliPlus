@@ -59,7 +59,7 @@ struct RootTabView: View {
     @State private var showLoginCover = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var dockNamespace
-    @ScaledMetric(relativeTo: .caption) private var dockHeight: CGFloat = 62
+    @ScaledMetric(relativeTo: .caption) private var dockHeight: CGFloat = 48
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -164,7 +164,7 @@ struct RootTabView: View {
                                 path.append(Route.video(video))
                             }
                             .padding(.horizontal, 12)
-                            .padding(.bottom, 6)
+                            .padding(.bottom, 8)
                         }
                         customDock
                     }
@@ -369,8 +369,8 @@ struct RootTabView: View {
             let available = max(proxy.size.width - horizontalInset * 2, 0)
             let dockHeight = min(self.dockHeight, 84)
             let slotCount = max(visibleTabs.count, 1)
-            // 四个纯图标入口：每槽 60pt 足够容纳 44pt 命中区；底栏宽度按槽位数计算
-            let preferred = CGFloat(slotCount) * 60
+            // 四个纯图标入口：每槽 56pt，槽高 48pt ≥44pt 命中区；底栏宽度按槽位数计算
+            let preferred = CGFloat(slotCount) * 56
             let dockWidth = min(available, max(preferred, 232))
             let slotWidth = dockWidth / CGFloat(slotCount)
             let selectedIndex = max(0, visibleTabs.firstIndex(of: selection) ?? 0)
@@ -406,7 +406,7 @@ struct RootTabView: View {
                             } label: {
                                 ZStack(alignment: .topTrailing) {
                                     Image(systemName: tab.symbol)
-                                        .font(.system(size: 23, weight: selection == tab ? .semibold : .regular))
+                                        .font(.system(size: 22, weight: selection == tab ? .semibold : .regular))
                                         .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : Color.primary)
                                     if let badge = dockBadge(for: tab) {
                                         Text(badge)
@@ -415,7 +415,7 @@ struct RootTabView: View {
                                             .padding(.horizontal, badge == "•" ? 3 : 4)
                                             .frame(minWidth: badge == "•" ? 12 : 16, minHeight: 16)
                                             .background(Color.red, in: Capsule())
-                                            .offset(x: 10, y: -4)
+                                            .offset(x: 9, y: -2)
                                             .accessibilityHidden(true)
                                     }
                                 }
@@ -438,8 +438,8 @@ struct RootTabView: View {
             }
             .frame(width: proxy.size.width)
         }
-        .frame(height: min(dockHeight, 84) + 8)
-        .padding(.bottom, 8)
+        .frame(height: min(dockHeight, 84) + 6)
+        .padding(.bottom, 6)
     }
 
     /// 设置内搜索跳转：把 entry id 映射到对应子页
