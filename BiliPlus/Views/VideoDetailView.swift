@@ -604,7 +604,7 @@ struct VideoDetailView: View {
             // 阶段 6：清晰度/倍速/音质改为面板内自绘展开列表。
             // 系统 Menu 嵌套在该自定义浮层（含全屏背景点击层）里时，选项 action 不触发（AdminQR 实测点 1.5x 仍 1.0x）。
             selfDrawnRow(
-                id: "quality", symbol: "rectangle.on.rectangle.angled", title: "清晰度",
+                id: "quality", idPrefix: "quality", symbol: "rectangle.on.rectangle.angled", title: "清晰度",
                 detail: PlayerStore.shared.playerQualityOptions.first { $0.qn == PlayerStore.shared.playerQualityQN }?.label,
                 options: PlayerStore.shared.playerQualityOptions.map { ($0.label, $0.qn as Any) },
                 isSelected: { qn in
@@ -616,7 +616,7 @@ struct VideoDetailView: View {
             }
 
             selfDrawnRow(
-                id: "speed", symbol: "speedometer", title: "播放速度",
+                id: "speed", idPrefix: "speed", symbol: "speedometer", title: "播放速度",
                 detail: speedLabel(PlayerStore.shared.speed),
                 options: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map { (speedLabel($0), $0) },
                 isSelected: { value in
@@ -629,10 +629,9 @@ struct VideoDetailView: View {
                 NSLog("%@", "[Player] speed set from more menu value=\(v)")
                 toast = "播放速度 \(speedLabel(v))"
             }
-            .accessibilityLabel("播放倍速")
 
             selfDrawnRow(
-                id: "audio", symbol: "speaker.wave.2", title: "音质",
+                id: "audio", idPrefix: "audio", symbol: "speaker.wave.2", title: "音质",
                 detail: [("highest", "自动（最高）"), ("192", "高 192K"), ("132", "中 132K"), ("64", "低 64K")]
                     .first { $0.0 == PlayerStore.shared.playerAudioQuality }?.1,
                 options: [("highest", "自动（最高）"), ("192", "高 192K"), ("132", "中 132K"), ("64", "低 64K")]
@@ -737,6 +736,7 @@ struct VideoDetailView: View {
     @ViewBuilder
     private func selfDrawnRow(
         id: String,
+        idPrefix: String,
         symbol: String,
         title: String,
         detail: String?,
@@ -753,6 +753,7 @@ struct VideoDetailView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
+        .accessibilityIdentifier("more-row-\(id)")
 
         if expandedRow == id {
             VStack(alignment: .leading, spacing: 0) {
@@ -776,7 +777,11 @@ struct VideoDetailView: View {
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(label)
+                    // 覆盖 AX：忽略子元素，避免继承父行标签；每个选项独立 label + identifier
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(label))
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityIdentifier("\(idPrefix)-option-\(label.replacingOccurrences(of: " ", with: "-"))")
                 }
             }
             .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
