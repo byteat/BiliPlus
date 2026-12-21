@@ -291,7 +291,7 @@ struct CommentsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(comment.author)
-                            .font(.subheadline.weight(.semibold))
+                            .font(.body.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                         LevelBadge(level: comment.level, isVip: comment.isVip)
@@ -311,18 +311,20 @@ struct CommentsView: View {
                     }
                     if !meta.isEmpty {
                         Text(meta)
-                            .font(.caption2)
+                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 Spacer(minLength: 0)
             }
 
-            Text(comment.content)
-                .font(.subheadline)
-                .foregroundStyle(.primary)
-                .lineLimit(isExpanded ? nil : SettingsStore.shared.replyFoldLines)
-                .fixedSize(horizontal: false, vertical: true)
+            CommentRichText(
+                content: comment.content,
+                emotes: comment.emotes,
+                fontSize: 16,
+                lineLimit: isExpanded ? nil : SettingsStore.shared.replyFoldLines
+            )
+            .foregroundStyle(.primary)
 
             if isLong {
                 Button {
@@ -338,15 +340,17 @@ struct CommentsView: View {
             }
 
             if SettingsStore.shared.replyShowImages && !comment.imageURLs.isEmpty {
+                // 图片统一放在文字下方：按真实宽高比自适应，多图横向排列、顶部对齐，不裁切不重叠
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                    HStack(alignment: .top, spacing: 6) {
                         ForEach(comment.imageURLs, id: \.self) { url in
-                            CoverImage(url: url, cornerRadius: 12)
-                                .frame(width: 96, height: 96)
+                            CommentImageView(url: url)
                         }
                     }
+                    .padding(.vertical, 1)
                 }
                 .scrollClipDisabled()
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             HStack(spacing: 8) {
@@ -471,16 +475,14 @@ struct CommentsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(reply.author)
-                        .font(.caption2.weight(.semibold))
+                        .font(.caption.weight(.semibold))
                     LevelBadge(level: reply.level, isVip: reply.isVip)
                     if reply.isUploader {
                         PillLabel("UP", symbol: "crown.fill")
                     }
                 }
-                Text(reply.content)
-                    .font(.caption2)
+                CommentRichText(content: reply.content, emotes: reply.emotes, fontSize: 13, lineLimit: nil)
                     .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 0)
         }
@@ -684,4 +686,119 @@ extension Notification.Name {
     static let biliPlusFocusCommentComposer = Notification.Name("biliPlusFocusCommentComposer")
     /// 视频详情页底部排序菜单请求切换评论排序，object 为 CommentSort.rawValue
     static let biliPlusSetCommentSort = Notification.Name("biliPlusSetCommentSort")
+}
+
+
+// MARK: - 评论富文本与图片
+
+/// 评论正文：把 `[doge]` 等占位符替换成 B 站官方表情图片，和文字在同一行内混排。
+struct CommentRichText: View {
+    let content: String
+    let emotes: [String: String]
+    let fontSize: CGFloat
+    let lineLimit: Int?
+    @State private var images: [String: UIImage] = [:]
+
+    var body: some View {
+        let text = buildText()
+        Group {
+            if let lineLimit {
+                text.lineLimit(lineLimit)
+            } else {
+                text
+            }
+        }
+        .font(.system(size: fontSize))
+        .fixedSize(horizontal: false, vertical: true)
+        .task(id: content + "|\(emotes.count)") {
+            await loadEmotes()
+        }
+    }
+
+    private func buildText() -> Text {
+        guard !emotes.isEmpty else { return Text(content) }
+        let keys = emotes.keys.sorted { $0.count > $1.count }
+        var result = Text("")
+        var remaining = content
+        while !remaining.isEmpty {
+            var earliest: (key: String, range: Range<String.Index>)?
+            for key in keys {
+                if let range = remaining.range(of: key) {
+                    if earliest == nil || range.lowerBound < earliest!.range.lowerBound {
+                        earliest = (key, range)
+                    }
+                }
+            }
+            guard let match = earliest else {
+                result = result + Text(remaining)
+                break
+            }
+            if match.range.lowerBound > remaining.startIndex {
+                result = result + Text(String(remaining[remaining.startIndex..<match.range.lowerBound]))
+            }
+            if let image = images[match.key] {
+                result = result + Text(Image(uiImage: image)).baselineOffset(-3)
+            } else {
+                result = result + Text(match.key)
+            }
+            remaining = String(remaining[match.range.upperBound...])
+        }
+        return result
+    }
+
+    @MainActor
+    private func loadEmotes() async {
+        guard !emotes.isEmpty else { return }
+        for (key, raw) in emotes where images[key] == nil {
+            guard let image = await RemoteImageLoader.shared.image(for: raw) else { continue }
+            let side: CGFloat = max(fontSize + 3, 18)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format)
+            let resized = renderer.image { _ in
+                image.draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+            }
+            images[key] = resized
+        }
+    }
+}
+
+/// 评论图片：加载后按原始宽高比等比缩放，最长边 150pt；失败时保留占位，不参与其它图片布局。
+struct CommentImageView: View {
+    let url: String
+    @State private var image: UIImage?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                let aspect = image.size.width / max(image.size.height, 1)
+                let width: CGFloat = aspect >= 1 ? 150 : 150 * aspect
+                let height: CGFloat = aspect >= 1 ? 150 / aspect : 150
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: max(width, 1), height: max(height, 1))
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .onTapGesture { /* 保留点击命中，避免穿透到评论区手势 */ }
+            } else {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(uiColor: .tertiarySystemFill))
+                    .frame(width: 96, height: 96)
+                    .overlay {
+                        if failed {
+                            Image(systemName: "photo")
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ProgressView().controlSize(.small)
+                        }
+                    }
+            }
+        }
+        .task(id: url) {
+            image = await RemoteImageLoader.shared.image(for: url)
+            failed = image == nil
+        }
+    }
 }

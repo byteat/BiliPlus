@@ -128,6 +128,9 @@ struct Video: Identifiable, Hashable, Decodable {
     /// 分区名（热门/推荐接口的 tname，如「单机游戏」「手机游戏」），用于推荐流的分区关键词过滤；搜索等接口可能为空
     let tname: String
     let tid: Int
+    /// 视频画面尺寸（/x/web-interface/view 的 dimension），用于播放器自适应宽高比；未知时为 0
+    let dimensionWidth: Int
+    let dimensionHeight: Int
 
     var id: String { bvid.isEmpty ? "aid-\(aid)" : bvid }
 
@@ -154,7 +157,12 @@ struct Video: Identifiable, Hashable, Decodable {
         case coverURL = "pic"
         case description = "desc"
         case duration, pubdate, owner, stat, pages
-        case tname, tid
+        case tname, tid, dimension
+    }
+
+    private struct Dimension: Decodable {
+        let width: Int?
+        let height: Int?
     }
 
     init(
@@ -170,7 +178,9 @@ struct Video: Identifiable, Hashable, Decodable {
         stats: VideoStats = VideoStats(),
         pages: [VideoPage] = [],
         tname: String = "",
-        tid: Int = 0
+        tid: Int = 0,
+        dimensionWidth: Int = 0,
+        dimensionHeight: Int = 0
     ) {
         self.bvid = bvid
         self.aid = aid
@@ -185,6 +195,8 @@ struct Video: Identifiable, Hashable, Decodable {
         self.pages = pages
         self.tname = tname
         self.tid = tid
+        self.dimensionWidth = dimensionWidth
+        self.dimensionHeight = dimensionHeight
     }
 
     init(from decoder: Decoder) throws {
@@ -206,6 +218,9 @@ struct Video: Identifiable, Hashable, Decodable {
         pages = try c.decodeIfPresent([VideoPage].self, forKey: .pages) ?? []
         tname = (try c.decodeIfPresent(String.self, forKey: .tname)) ?? ""
         tid = (try? c.decodeIfPresent(Int.self, forKey: .tid)) ?? 0
+        let dim = try? c.decodeIfPresent(Dimension.self, forKey: .dimension)
+        dimensionWidth = dim?.width ?? 0
+        dimensionHeight = dim?.height ?? 0
     }
 }
 

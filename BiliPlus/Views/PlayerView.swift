@@ -113,9 +113,14 @@ struct PlayerView: View {
             // 2.5 仅视频背景区域接收手势：单击显隐控件、双击快进/快退、左右滑调音量、上下滑调亮度。
             // 放在控件层之下，拖动 Slider 或点按钮不会被父级手势误判。
             // SwiftUI DragGesture 在详情页纵向 ScrollView 内抢不到垂直滑动，改用 UIKit 手势捕获器
-            PlayerGestureCatcher { translation in
-                handlePlayerDrag(translation)
-            }
+            PlayerGestureCatcher(
+                onDragEnd: { translation in
+                    handlePlayerDrag(translation)
+                },
+                onLongPress: { pressing in
+                    handleLongPress(pressing)
+                }
+            )
             .contentShape(Rectangle())
             .simultaneousGesture(
                 // 双击优先于单击：ExclusiveGesture 等双击判定失败后才触发单击显隐控件
@@ -169,7 +174,8 @@ struct PlayerView: View {
             }
 
             // 4. 自定义叠层控件（参考 ref_6235：左上工具胶囊、右上音量、中间三圆钮、底部进度条）
-            if !streamError && !isLoadingStream {
+            // 取流期间也保留控件，慢网下仍可直接全屏或重试
+            if !streamError {
                 customControls
             }
 
@@ -292,6 +298,9 @@ struct PlayerView: View {
                     NSLog("%@", "[PlayerProbe] after-interactions playbackStarted=\(playbackStarted) streamError=\(streamError) isLoading=\(isLoadingStream) rate=\(player.rate)")
                 }
             }
+        }
+        .onChange(of: playbackStarted) { _, started in
+            if started { hideControlsLater() }
         }
         .onChange(of: selectedQuality) { _, _ in syncMenuBridge() }
         .onChange(of: audioQuality) { _, _ in syncMenuBridge() }
@@ -453,25 +462,6 @@ struct PlayerView: View {
 
     private var customControls: some View {
         ZStack {
-            // 经典播放器：控制层隐藏时仍在左上角常驻显示视频标题胶囊
-            if !controlsVisible && SettingsStore.shared.playerMode == .classic {
-                VStack {
-                    HStack {
-                        Text(video.title)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .lineLimit(1)
-                            .padding(.horizontal, 12)
-                            .frame(height: 32)
-                            .appGlass(.capsule, onMedia: true)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.top, 8)
-                    Spacer(minLength: 0)
-                }
-                .allowsHitTesting(false)
-            }
             if controlsVisible {
                 VStack(spacing: 0) {
                     HStack(alignment: .center) {
@@ -650,33 +640,21 @@ struct PlayerView: View {
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white)
                 .frame(minWidth: 34, alignment: .leading)
-            ZStack(alignment: .leading) {
-                Slider(
-                    value: Binding(
-                        get: { displayedPosition },
-                        set: { newValue in
-                            scrubValue = newValue
-                            if !isScrubbing { isScrubbing = true }
-                        }
-                    ),
-                    in: 0...max(PlayerStore.shared.duration, 1),
-                    onEditingChanged: { editing in
-                        if editing {
-                            scrubValue = PlayerStore.shared.position
-                            isScrubbing = true
-                            hideControlsTask?.cancel()
-                        } else {
-                            let target = scrubValue
-                            isScrubbing = false
-                            _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
-                            PlayerStore.shared.position = target
-                            revealControls()
-                        }
-                    }
-                )
-                .tint(.white)
-                .accessibilityLabel("播放进度")
-            }
+            PlaybackProgressBar(
+                position: displayedPosition,
+                duration: max(PlayerStore.shared.duration, 1),
+                onScrub: { target in
+                    scrubValue = target
+                    isScrubbing = true
+                    hideControlsTask?.cancel()
+                },
+                onCommit: { target in
+                    isScrubbing = false
+                    _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
+                    PlayerStore.shared.position = target
+                    revealControls()
+                }
+            )
             Text("-" + timeText(Int(max(PlayerStore.shared.duration - displayedPosition, 0))))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white)
@@ -728,7 +706,7 @@ struct PlayerView: View {
         hideControlsTask = Task {
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
-            if PlayerStore.shared.isPlaying && !isScrubbing && !showVolumeSlider {
+            if PlayerStore.shared.isPlaying && playbackStarted && !isScrubbing && !showVolumeSlider {
                 withAnimation(reduceMotion ? nil : MotionToken.fade) { controlsVisible = false }
             }
         }
@@ -1184,13 +1162,28 @@ struct PlayerView: View {
         streamError = true
     }
 
-    /// 双击画面：右半 +10s / 左半 −10s（设置可关）
+    /// 双击画面：右半 +15s / 左半 −15s（设置可关）
     private func handleDoubleTap(at x: CGFloat) {
         guard SettingsStore.shared.doubleTapSeekEnabled else { return }
         let isRightHalf = x > UIScreen.main.bounds.width / 2
-        NSLog("%@", "[Player] double-tap x=\(Int(x)) half=\(isRightHalf ? "right" : "left") seek=\(isRightHalf ? "+10" : "-10")")
-        seek(by: isRightHalf ? 10 : -10)
+        NSLog("%@", "[Player] double-tap x=\(Int(x)) half=\(isRightHalf ? "right" : "left") seek=\(isRightHalf ? "+15" : "-15")")
+        seek(by: isRightHalf ? 15 : -15)
         revealControls()
+    }
+
+    /// 长按画面任意位置：2.5x 倍速，松手恢复长按前的速度
+    private func handleLongPress(_ pressing: Bool) {
+        PlayerStore.shared.applyLongPressSpeed(pressing)
+        if pressing {
+            NSLog("%@", "[Player] long-press speed=\(PlayerStore.shared.speed)")
+            showNotice("\(speedText(PlayerStore.shared.speed)) 倍速播放")
+        } else {
+            NSLog("%@", "[Player] long-press ended speed=\(PlayerStore.shared.speed)")
+        }
+    }
+
+    private func speedText(_ value: Double) -> String {
+        value == value.rounded() ? String(format: "%.1f", value) : String(format: "%g", value)
     }
 
     /// 高能进度条数据：测试注入优先；否则走真实接口（按 cid 缓存，失败静默空）
@@ -1252,14 +1245,13 @@ struct PlayerView: View {
         let dx = translation.width
         let dy = translation.height
         if abs(dx) > abs(dy), SettingsStore.shared.swipeVolumeEnabled {
-            // 右滑加音量 / 左滑减音量，按滑动距离映射（300pt 对应 0→1）
-            let delta = Double(dx / 300)
-            let old = PlayerStore.shared.volume
-            let newVolume = min(1, max(0, old + delta))
-            PlayerStore.shared.volume = newVolume
-            player.volume = Float(newVolume)
-            NSLog("%@", "[Player] swipe-volume dx=\(Int(dx)) \(Int(old * 100))%->\(Int(newVolume * 100))%")
-            showNotice("音量 \(Int(newVolume * 100))%")
+            // 右滑快进 / 左滑快退：满屏宽度滑动幅度随时长增加，10 分钟视频约 90 秒、上限 300 秒
+            let duration = max(PlayerStore.shared.duration, 1)
+            let fullSwipe = min(300, max(15, duration * 0.15))
+            let delta = Double(dx / max(UIScreen.main.bounds.width, 1)) * fullSwipe
+            guard abs(delta) >= 1 else { revealControls(); return }
+            NSLog("%@", "[Player] swipe-seek dx=\(Int(dx)) duration=\(Int(duration)) delta=\(String(format: "%.1f", delta))")
+            seek(by: delta)
         } else if abs(dy) > abs(dx), SettingsStore.shared.swipeBrightnessEnabled {
             // 下滑降亮度 / 上滑升亮度；首次手势前记录原始亮度，离开播放器时恢复
             if brightnessBeforeGesture == nil { brightnessBeforeGesture = UIScreen.main.brightness }
@@ -1270,7 +1262,7 @@ struct PlayerView: View {
             NSLog("%@", "[Player] swipe-brightness dy=\(Int(dy)) \(Int(old * 100))%->\(Int(newBrightness * 100))%")
             showNotice("亮度 \(Int(newBrightness * 100))%")
         } else if abs(dx) > abs(dy), !SettingsStore.shared.swipeVolumeEnabled {
-            NSLog("%@", "[Player] swipe-volume disabled")
+            NSLog("%@", "[Player] swipe-seek disabled")
         } else if abs(dy) > abs(dx), !SettingsStore.shared.swipeBrightnessEnabled {
             NSLog("%@", "[Player] swipe-brightness disabled")
         }
@@ -1282,7 +1274,7 @@ struct PlayerView: View {
         let target = min(max(current + delta, 0), max(PlayerStore.shared.duration, 0))
         _ = player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
         PlayerStore.shared.position = target
-        showNotice(delta >= 0 ? "快进 \(Int(delta)) 秒" : "快退 \(Int(-delta)) 秒")
+        showNotice(delta >= 0 ? "快进 \(Int(delta.rounded())) 秒" : "快退 \(Int((-delta).rounded())) 秒")
     }
 
     private func showNotice(_ message: String) {
@@ -1426,6 +1418,11 @@ struct PlayerView: View {
             let seconds = time.seconds
             Task { @MainActor in
                 PlayerStore.shared.position = seconds
+                if let size = player.currentItem?.presentationSize, size.width > 0, size.height > 0,
+                   PlayerStore.shared.streamAspectRatio == nil {
+                    PlayerStore.shared.streamAspectRatio = size.width / size.height
+                    NSLog("%@", "[Player] streamAspectRatio=\(String(format: "%.3f", size.width / size.height))")
+                }
                 checkSponsorSkip(at: seconds)
                 if Date().timeIntervalSince(lastProgressSave) >= 2 {
                     PlayerStore.shared.saveProgress()
@@ -1485,11 +1482,12 @@ private final class RaceOnceBox<T>: @unchecked Sendable {
 
 
 /// 播放器背景手势捕获（UIKit）：UIPanGestureRecognizer 让外层 UIScrollView 的 pan 等待它失败，
-/// 从而在详情页滚动容器内也能用上下滑调亮度、左右滑调音量；轻点/双击仍由 SwiftUI 手势处理。
+/// 从而在详情页滚动容器内也能用上下滑调亮度、左右滑跳转进度；同时识别长按 2.5x 倍速。
 struct PlayerGestureCatcher: UIViewRepresentable {
     let onDragEnd: (CGSize) -> Void
+    let onLongPress: (Bool) -> Void
 
-    func makeCoordinator() -> Coordinator { Coordinator(onDragEnd: onDragEnd) }
+    func makeCoordinator() -> Coordinator { Coordinator(onDragEnd: onDragEnd, onLongPress: onLongPress) }
 
     func makeUIView(context: Context) -> UIView {
         let view = UIView()
@@ -1501,22 +1499,51 @@ struct PlayerGestureCatcher: UIViewRepresentable {
         pan.delegate = context.coordinator
         pan.cancelsTouchesInView = false
         view.addGestureRecognizer(pan)
+        let longPress = UILongPressGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleLongPress(_:)))
+        longPress.minimumPressDuration = 0.28
+        longPress.allowableMovement = 16
+        longPress.cancelsTouchesInView = false
+        longPress.delegate = context.coordinator
+        view.addGestureRecognizer(longPress)
         context.coordinator.pan = pan
+        context.coordinator.longPress = longPress
         return view
     }
 
     func updateUIView(_ uiView: UIView, context: Context) {
         context.coordinator.onDragEnd = onDragEnd
+        context.coordinator.onLongPress = onLongPress
     }
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onDragEnd: (CGSize) -> Void
+        var onLongPress: (Bool) -> Void
         weak var pan: UIPanGestureRecognizer?
+        weak var longPress: UILongPressGestureRecognizer?
+        var isLongPressing = false
 
-        init(onDragEnd: @escaping (CGSize) -> Void) { self.onDragEnd = onDragEnd }
+        init(onDragEnd: @escaping (CGSize) -> Void, onLongPress: @escaping (Bool) -> Void) {
+            self.onDragEnd = onDragEnd
+            self.onLongPress = onLongPress
+        }
+
+        @objc func handleLongPress(_ gesture: UILongPressGestureRecognizer) {
+            switch gesture.state {
+            case .began:
+                isLongPressing = true
+                onLongPress(true)
+            case .ended, .cancelled, .failed:
+                if isLongPressing {
+                    isLongPressing = false
+                    onLongPress(false)
+                }
+            default:
+                break
+            }
+        }
 
         @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
-            guard let view = gesture.view else { return }
+            guard let view = gesture.view, !isLongPressing else { return }
             switch gesture.state {
             case .ended:
                 let t = gesture.translation(in: view)
@@ -1527,9 +1554,13 @@ struct PlayerGestureCatcher: UIViewRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            // 触摸开始后的位移由 UIPanGestureRecognizer 自身判定；这里不再加额外阈值，
-            // 否则识别瞬间 translation 很小会被拒绝，手势随即失效。
             true
+        }
+
+        /// 长按与 pan 互斥：一旦进入长按倍速，移动不再触发亮度/进度手势
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            false
         }
 
         /// 外层 UIScrollView 的 pan 必须等待播放器 pan 失败：在播放器区域内纵向滑动只调亮度，不滚动详情页。

@@ -260,20 +260,34 @@ extension BiliService {
             let protocols = streams.compactMap(\.protocolName).joined(separator: ",")
             NSLog("%@", "[Live] getRoomPlayInfo room=\(roomID) code=0 liveStatus=\(envelope.data?.liveStatus ?? -1) protocols=[\(protocols)]")
             let hlsStreams = streams.filter { $0.protocolName == "http_hls" }
-            for stream in hlsStreams + streams {
-                guard let format = stream.format?.first else { continue }
-                let codecs = format.codec ?? []
-                let ordered = codecs.filter { $0.codecName == "avc" } + codecs.filter { $0.codecName != "avc" }
-                for codec in ordered {
-                    guard let baseURL = codec.baseURL,
-                          let info = codec.urlInfo?.first,
-                          let host = info.host else { continue }
-                    let combined = host + baseURL + (info.extra ?? "")
-                    if let url = URL(string: combined) {
-                        NSLog("%@", "[Live] playURL room=\(roomID) protocol=\(stream.protocolName ?? "") codec=\(codec.codecName ?? "") host=\(host)")
-                        return LivePlayInfo(roomID: roomID, url: url)
+            let orderedStreams = hlsStreams + streams.filter { $0.protocolName != "http_hls" }
+            var candidates: [LivePlayInfo] = []
+            for stream in orderedStreams {
+                // 同一协议下遍历所有 format / codec / urlInfo，而不是只看第一个 format
+                let formats = (stream.format ?? []).sorted { lhs, rhs in
+                    let a = lhs.formatName ?? ""
+                    let b = rhs.formatName ?? ""
+                    let rank: (String) -> Int = { $0.contains("ts") ? 0 : ($0.contains("fmp4") ? 1 : 2) }
+                    return rank(a) < rank(b)
+                }
+                for format in formats {
+                    let codecs = format.codec ?? []
+                    let ordered = codecs.filter { $0.codecName == "avc" } + codecs.filter { $0.codecName != "avc" }
+                    for codec in ordered {
+                        for info in (codec.urlInfo ?? []) {
+                            guard let baseURL = codec.baseURL, let host = info.host, !host.isEmpty, !baseURL.isEmpty else { continue }
+                            let combined = host + baseURL + (info.extra ?? "")
+                            if let url = URL(string: combined), url.scheme?.hasPrefix("http") == true {
+                                NSLog("%@", "[Live] playURL room=\(roomID) protocol=\(stream.protocolName ?? "") format=\(format.formatName ?? "") codec=\(codec.codecName ?? "") host=\(host)")
+                                candidates.append(LivePlayInfo(roomID: roomID, url: url))
+                            }
+                        }
                     }
                 }
+            }
+            if let first = candidates.first {
+                NSLog("%@", "[Live] playURL room=\(roomID) candidates=\(candidates.count) picked=\(first.url.host ?? "")")
+                return first
             }
             NSLog("%@", "[Live] playURL room=\(roomID) no usable url")
             return nil

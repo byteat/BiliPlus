@@ -97,6 +97,7 @@ struct SettingsFooterText: View {
 struct SettingsGroup<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -108,7 +109,8 @@ struct SettingsGroup<Content: View>: View {
                 shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
             } else {
                 ZStack {
-                    shape.fill(Color(uiColor: .systemBackground).opacity(0.42))
+                    // 深色模式降低白色底纹不透明度，避免玻璃卡片发白、文字对比下降
+                    shape.fill(Color(uiColor: .systemBackground).opacity(colorScheme == .dark ? 0.10 : 0.42))
                     shape.glassEffect(Glass.regular, in: shape)
                 }
             }

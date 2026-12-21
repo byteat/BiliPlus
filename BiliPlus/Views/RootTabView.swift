@@ -59,7 +59,8 @@ struct RootTabView: View {
     @State private var showLoginCover = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var dockNamespace
-    @ScaledMetric(relativeTo: .caption) private var dockHeight: CGFloat = 48
+    @State private var hasAppeared = false
+    @ScaledMetric(relativeTo: .caption) private var dockHeight: CGFloat = 56
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -155,21 +156,6 @@ struct RootTabView: View {
     private func tabContent(for tab: AppTab) -> some View {
         tabRoot(for: tab)
             .toolbar(.hidden, for: .tabBar)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                GlassEffectContainer(spacing: 10) {
-                    VStack(spacing: 0) {
-                        if let video = PlayerStore.shared.current, PlayerStore.shared.isMini {
-                            MiniPlayerBar(video: video) {
-                                PlayerStore.shared.expand()
-                                path.append(Route.video(video))
-                            }
-                            .padding(.horizontal, 12)
-                            .padding(.bottom, 8)
-                        }
-                        customDock
-                    }
-                }
-            }
     }
 
     @ViewBuilder
@@ -230,9 +216,25 @@ struct RootTabView: View {
                     }
                 }
             }
+            .tabViewStyle(.page(indexDisplayMode: .never))
+            .animation(reduceMotion ? nil : MotionToken.ui, value: selection)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                GlassEffectContainer(spacing: 10) {
+                    customDock
+                }
+            }
             .tint(SettingsStore.shared.accent.color)
             .navigationDestination(for: Route.self) { route in
                 destination(for: route)
+            }
+        }
+        .opacity(hasAppeared ? 1 : 0)
+        .scaleEffect(hasAppeared ? 1 : 0.985)
+        .onAppear {
+            if reduceMotion {
+                hasAppeared = true
+            } else {
+                withAnimation(.spring(response: 0.55, dampingFraction: 0.86)) { hasAppeared = true }
             }
         }
         .onChange(of: SettingsStore.shared.enabledTabs) { _, _ in
@@ -244,7 +246,7 @@ struct RootTabView: View {
         .fullScreenCover(isPresented: $showLoginCover) {
             LoginView()
         }
-        .preferredColorScheme(SettingsStore.shared.appearance.colorScheme)
+        .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("--screenshot-dark") ? .dark : SettingsStore.shared.appearance.colorScheme)
         .tint(SettingsStore.shared.accent.color)
         .sensoryFeedback(.selection, trigger: selection) { _, _ in
             SettingsStore.shared.vibrationFeedback
@@ -369,9 +371,9 @@ struct RootTabView: View {
             let available = max(proxy.size.width - horizontalInset * 2, 0)
             let dockHeight = min(self.dockHeight, 84)
             let slotCount = max(visibleTabs.count, 1)
-            // 四个纯图标入口：每槽 56pt，槽高 48pt ≥44pt 命中区；底栏宽度按槽位数计算
-            let preferred = CGFloat(slotCount) * 56
-            let dockWidth = min(available, max(preferred, 232))
+            // 四个纯图标入口：每槽 60pt，槽高 56pt ≥44pt 命中区；底栏宽度按槽位数计算
+            let preferred = CGFloat(slotCount) * 60
+            let dockWidth = min(available, max(preferred, 248))
             let slotWidth = dockWidth / CGFloat(slotCount)
             let selectedIndex = max(0, visibleTabs.firstIndex(of: selection) ?? 0)
 
@@ -381,18 +383,11 @@ struct RootTabView: View {
                 ZStack(alignment: .leading) {
                     // 选中印记：满高 Capsule，水平居中于选中槽位
                     Group {
-                        if reduceMotion {
-                            Capsule()
-                                .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
-                                .frame(width: slotWidth, height: dockHeight)
-                                .offset(x: CGFloat(selectedIndex) * slotWidth)
-                        } else {
-                            Capsule()
-                                .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
-                                .frame(width: slotWidth, height: dockHeight)
-                                .offset(x: CGFloat(selectedIndex) * slotWidth)
-                                .matchedGeometryEffect(id: "dockSelection", in: dockNamespace)
-                        }
+                        Capsule()
+                            .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
+                            .frame(width: slotWidth, height: dockHeight)
+                            .offset(x: CGFloat(selectedIndex) * slotWidth)
+                            .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.84), value: selectedIndex)
                     }
                     .allowsHitTesting(false)
 
@@ -406,8 +401,10 @@ struct RootTabView: View {
                             } label: {
                                 ZStack(alignment: .topTrailing) {
                                     Image(systemName: tab.symbol)
-                                        .font(.system(size: 22, weight: selection == tab ? .semibold : .regular))
+                                        .font(.system(size: 24, weight: selection == tab ? .semibold : .regular))
                                         .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : Color.primary)
+                                        .scaleEffect(selection == tab ? 1.06 : 1.0)
+                                        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: selection)
                                     if let badge = dockBadge(for: tab) {
                                         Text(badge)
                                             .font(.system(size: badge == "•" ? 11 : 9, weight: .bold))
@@ -482,59 +479,6 @@ struct RootTabView: View {
         case .followingPGC:
             FollowPGCView()
         }
-    }
-}
-
-// MARK: - 悬浮迷你播放器
-
-private struct MiniPlayerBar: View {
-    let video: Video
-    let expand: () -> Void
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: 12) {
-            CoverImage(url: video.coverURL, cornerRadius: 8)
-                .frame(width: 52, height: 36)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(video.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Text(video.uploader.name)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 4)
-            Button {
-                PlayerStore.shared.toggle()
-            } label: {
-                Image(systemName: PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill")
-                    .font(.system(size: 16, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(PlayerStore.shared.isPlaying ? "暂停" : "播放")
-
-            Button {
-                PlayerStore.shared.close()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .semibold))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("关闭迷你播放器")
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .appGlass(.rounded)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: expand)
-        .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
     }
 }
 

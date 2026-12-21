@@ -29,6 +29,7 @@ struct LiveRoomView: View {
     @State private var showSchedule = false
     @State private var scheduleMinutes = 10
     @State private var scheduleNote = ""
+    @State private var watchdog: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var roomNumber: Int { room.id }
@@ -100,6 +101,8 @@ struct LiveRoomView: View {
             }
         }
         .onDisappear {
+            watchdog?.cancel()
+            watchdog = nil
             LiveDanmakuService.shared.disconnect()
             player.pause()
         }
@@ -249,14 +252,49 @@ struct LiveRoomView: View {
             streamError = isLiveNow ? "暂无可用的直播流（尝试 HLS/FLV 均未取到地址）" : "主播暂未开播"
             return
         }
+        var liveHeaders = APIClient.playbackHeaders
+        liveHeaders["Referer"] = "https://live.bilibili.com/\(room.id)"
+        liveHeaders["Origin"] = "https://live.bilibili.com"
         let asset = AVURLAsset(
             url: info.url,
-            options: ["AVURLAssetHTTPHeaderFieldsKey": APIClient.playbackHeaders]
+            options: ["AVURLAssetHTTPHeaderFieldsKey": liveHeaders]
         )
-        player.replaceCurrentItem(with: AVPlayerItem(asset: asset))
+        let item = AVPlayerItem(asset: asset)
+        item.preferredForwardBufferDuration = 2
+        player.automaticallyWaitsToMinimizeStalling = false
+        player.replaceCurrentItem(with: item)
         player.isMuted = false
-        player.play()
+        player.playImmediately(atRate: 1.0)
         isPlaying = true
+        NSLog("%@", "[Live] play room=\(room.id) host=\(info.url.host ?? "") scheme=\(info.url.scheme ?? "") path=\(info.url.path)")
+        startWatchdog()
+    }
+
+    /// HLS 直播看门狗：播放时间连续 2 个周期不前进（卡在第一帧/停流）时自动重新取流并恢复播放。
+    private func startWatchdog() {
+        watchdog?.cancel()
+        watchdog = Task { @MainActor in
+            var last = player.currentTime().seconds
+            var stalled = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                if Task.isCancelled { return }
+                guard isPlaying, player.currentItem != nil, isLoadingStream == false else { continue }
+                let now = player.currentTime().seconds
+                let valid = now.isFinite && now > 0
+                if valid, now > last + 0.05 {
+                    stalled = 0
+                    last = now
+                } else {
+                    stalled += 1
+                    if stalled >= 2 {
+                        NSLog("%@", "[Live] watchdog stalled room=\(room.id) time=\(now) status=\(player.timeControlStatus.rawValue) reloading")
+                        await loadStream()
+                        return
+                    }
+                }
+            }
+        }
     }
 
     // MARK: 聊天列表

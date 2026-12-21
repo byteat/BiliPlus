@@ -336,6 +336,14 @@ final class SettingsStore {
     // 空降助手 / 视频源
     var skipSegments: Set<String> { didSet { save() } }
     var customCDN: String { didSet { save() } }
+    /// CDN 选择模式：auto=使用自动测速结果，manual=使用 selectedCDN
+    var cdnMode: String { didSet { save() } }
+    /// 手动选择的 CDN 域名
+    var selectedCDN: String { didSet { save() } }
+    /// 自动测速选出的最快 CDN 域名
+    var cdnBestHost: String { didSet { save() } }
+    /// 最近一次测速结果（JSON：host -> 毫秒，-1 表示不可达）
+    var cdnLatencies: String { didSet { save() } }
     var skipServer: String { didSet { save() } }
     var enableSponsorBlock: Bool { didSet { save() } }
 
@@ -412,7 +420,7 @@ final class SettingsStore {
         defaultAudioQuality = string("defaultAudioQuality").isEmpty ? "highest" : string("defaultAudioQuality")
         defaultCodec = int("defaultCodec", 0)
         defaultSpeed = double("defaultSpeed", 1.0)
-        longPressSpeed = double("longPressSpeed", 2.0)
+        longPressSpeed = double("longPressSpeed", 2.5)
         autoPlayNext = bool("autoPlayNext", true)
         doubleTapSeekEnabled = bool("doubleTapSeekEnabled", true)
         showViewPoints = bool("showViewPoints", true)
@@ -472,6 +480,10 @@ final class SettingsStore {
 
         skipSegments = Set(store.stringArray(forKey: "skipSegments") ?? [SkipSegment.sponsor.rawValue])
         customCDN = string("customCDN")
+        cdnMode = string("cdnMode").isEmpty ? "auto" : string("cdnMode")
+        selectedCDN = string("selectedCDN")
+        cdnBestHost = string("cdnBestHost")
+        cdnLatencies = string("cdnLatencies").isEmpty ? "{}" : string("cdnLatencies")
         skipServer = string("skipServer")
         enableSponsorBlock = bool("enableSponsorBlock", true)
 
@@ -608,6 +620,10 @@ final class SettingsStore {
 
         defaults.set(Array(skipSegments), forKey: "skipSegments")
         defaults.set(customCDN, forKey: "customCDN")
+        defaults.set(cdnMode, forKey: "cdnMode")
+        defaults.set(selectedCDN, forKey: "selectedCDN")
+        defaults.set(cdnBestHost, forKey: "cdnBestHost")
+        defaults.set(cdnLatencies, forKey: "cdnLatencies")
         defaults.set(skipServer, forKey: "skipServer")
         defaults.set(enableSponsorBlock, forKey: "enableSponsorBlock")
 
@@ -642,7 +658,7 @@ final class SettingsStore {
         "incognito", "rememberSearchHistory", "searchHistory", "searchSuggestion", "enableHotKey", "enableSearchRcmd",
         "enableSearchWord", "openInBrowser", "vibrationFeedback", "hideLikeMessage",
         "downloadQuality", "downloadAudioQuality", "downloadPathLabel",
-        "skipSegments", "customCDN", "skipServer", "enableSponsorBlock",
+        "skipSegments", "customCDN", "cdnMode", "selectedCDN", "cdnBestHost", "cdnLatencies", "skipServer", "enableSponsorBlock",
         "enabledTabs", "glassNavBar", "detailCardGlassOpacity", "commentSheet",
         "retryCount", "retryInterval", "proxyHost", "maxCacheSizeMB", "enableQuickFav", "enableAI"
     ]
@@ -748,7 +764,7 @@ final class SettingsStore {
         defaultAudioQuality = string("defaultAudioQuality").isEmpty ? "highest" : string("defaultAudioQuality")
         defaultCodec = int("defaultCodec", 0)
         defaultSpeed = double("defaultSpeed", 1.0)
-        longPressSpeed = double("longPressSpeed", 2.0)
+        longPressSpeed = double("longPressSpeed", 2.5)
         autoPlayNext = bool("autoPlayNext", true)
         doubleTapSeekEnabled = bool("doubleTapSeekEnabled", true)
         showViewPoints = bool("showViewPoints", true)
@@ -808,6 +824,10 @@ final class SettingsStore {
 
         skipSegments = Set(store.stringArray(forKey: "skipSegments") ?? [SkipSegment.sponsor.rawValue])
         customCDN = string("customCDN")
+        cdnMode = string("cdnMode").isEmpty ? "auto" : string("cdnMode")
+        selectedCDN = string("selectedCDN")
+        cdnBestHost = string("cdnBestHost")
+        cdnLatencies = string("cdnLatencies").isEmpty ? "{}" : string("cdnLatencies")
         skipServer = string("skipServer")
         enableSponsorBlock = bool("enableSponsorBlock", true)
 

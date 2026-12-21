@@ -26,9 +26,12 @@ enum HomeFeed: String, CaseIterable, Identifiable {
 
 struct HomeView: View {
     @State private var feed: HomeFeed = HomeFeed(rawValue: SettingsStore.shared.homeDefaultTab) ?? .recommend
-    @State private var videos: [Video] = []
+    /// 推荐与热门各自独立的数据与分页，切换标签不会复用同一批视频
+    @State private var recommendVideos: [Video] = []
+    @State private var popularVideos: [Video] = []
     @State private var liveRooms: [LiveRoomItem] = []
     @State private var isLoading = false
+    @State private var isLoadingMore = false
     @State private var isLoadingLive = false
     @State private var livePage = 1
     @State private var liveHasMore = false
@@ -36,8 +39,15 @@ struct HomeView: View {
     @State private var isLoadingMoreLive = false
     @State private var loadedFeeds: Set<HomeFeed> = []
     @State private var recommendPage = 1
+    @State private var hasMoreRecommend = true
+    /// 热门 = B 站「每周必看」最新一期起，滑到底自动加载更早一期
+    @State private var weeklyIssues: [WeeklyIssue] = []
+    @State private var weeklyIndex = 0
+    @State private var weeklySubject = ""
+    @State private var hasMorePopular = true
     /// 推荐接口失败时的错误文案（不为空时首页显示错误与重试，不用热门冒充）
     @State private var recommendError = ""
+    @State private var popularError = ""
     /// 已关注 UP 主 mid 集合（仅登录且开启「已关注 UP 豁免」时加载）
     @State private var followedMids: Set<Int> = []
     /// followedMids 对应的账号 mid：账号变化时清空重新拉取
@@ -82,40 +92,44 @@ struct HomeView: View {
         }
     }
 
+    private var videos: [Video] {
+        feed == .popular ? popularVideos : recommendVideos
+    }
+
+    private var currentError: String {
+        feed == .popular ? popularError : recommendError
+    }
+
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12, pinnedViews: []) {
-                header
-                feedContent
+        VStack(spacing: 0) {
+            // 顶栏固定在滚动容器之外：下拉刷新时只移动内容，顶栏保持不动
+            header
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12, pinnedViews: []) {
+                    feedContent
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+                .padding(.bottom, 24)
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 4)
-            .padding(.bottom, 24)
+            .refreshable {
+                await refreshCurrent()
+            }
         }
         .background(WallpaperBackground())
         .onAppear {
-            if ProcessInfo.processInfo.arguments.contains("--screenshot-ranking") {
-                feed = .ranking
-            }
-            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-live") {
-                feed = .live
-            }
-            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-bangumi") {
-                feed = .bangumi
-            }
-            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-movie") {
-                feed = .movie
-            }
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-ranking") { feed = .ranking }
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-live") { feed = .live }
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-bangumi") { feed = .bangumi }
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-movie") { feed = .movie }
         }
         .task(id: feed) {
-            if loadedFeeds.contains(feed) && !SettingsStore.shared.refreshOnLaunch {
-                return
-            }
+            if loadedFeeds.contains(feed) && !SettingsStore.shared.refreshOnLaunch { return }
             await load()
             loadedFeeds.insert(feed)
-        }
-        .refreshable {
-            await load(advance: true)
         }
         .onChange(of: SettingsStore.shared.recommendSource) { _, newValue in
             Task { await reloadForRecommendSource(newValue) }
@@ -125,21 +139,20 @@ struct HomeView: View {
         }
     }
 
-    // MARK: - 顶栏（PiliPlus 布局：搜索框 + 头像 + 下划线标签）
+    // MARK: - 顶栏（固定；搜索按钮与 tabs 胶囊同高）
 
-    /// 顶栏最右搜索按钮（阶段 6：直径与 tabs 胶囊同高 40pt）
     private var header: some View {
         HStack(spacing: 8) {
             tabs
             NavigationLink(value: Route.search) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(Color.primary)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 48, height: 48)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .frame(width: 40, height: 40)
+            .frame(width: 48, height: 48)
             .appGlass(.circle)
             .accessibilityLabel("搜索")
             .accessibilityIdentifier("top-search-button")
@@ -147,7 +160,6 @@ struct HomeView: View {
         .padding(.vertical, 2)
     }
 
-    /// 普通字号：单行横向滚动分段；辅助功能大字号：两列流式换行，六个标签全部可达、不截断。
     @ViewBuilder
     private var tabs: some View {
         if dynamicTypeSize.isAccessibilitySize {
@@ -162,11 +174,11 @@ struct HomeView: View {
             .padding(6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
                     .stroke(Color(uiColor: .separator), lineWidth: 0.5)
             )
         } else {
@@ -176,12 +188,12 @@ struct HomeView: View {
                         tabButton(item, fixedWidth: true)
                     }
                 }
-                .padding(3)
-                .frame(height: 40)
+                .padding(4)
+                .frame(height: 48)
                 .appGlass(.capsule)
             }
             .scrollClipDisabled()
-            .frame(height: 40, alignment: .leading)
+            .frame(height: 48, alignment: .leading)
         }
     }
 
@@ -197,10 +209,9 @@ struct HomeView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .fixedSize(horizontal: fixedWidth, vertical: false)
-                .padding(.horizontal, fixedWidth ? 8 : 10)
+                .padding(.horizontal, fixedWidth ? 9 : 10)
                 .frame(maxWidth: fixedWidth ? nil : .infinity)
-                // 视觉高度 34pt（缩小），命中区仍 ≥44pt
-                .frame(height: 34)
+                .frame(height: 40)
                 .background {
                     if feed == item {
                         Group {
@@ -230,12 +241,12 @@ struct HomeView: View {
         case .recommend, .popular:
             if isLoading && videos.isEmpty {
                 loadingView
-            } else if videos.isEmpty, feed == .recommend, !recommendError.isEmpty {
+            } else if videos.isEmpty, !currentError.isEmpty {
                 VStack(spacing: 12) {
                     EmptyStateView(
                         symbol: "wifi.exclamationmark",
-                        title: "推荐加载失败",
-                        message: recommendError
+                        title: feed == .popular ? "热门加载失败" : "推荐加载失败",
+                        message: currentError
                     )
                     Button("重试") { Task { await load() } }
                         .buttonStyle(.borderedProminent)
@@ -248,7 +259,29 @@ struct HomeView: View {
                     message: "下拉刷新或稍后再试"
                 )
             } else {
+                if feed == .popular, !weeklySubject.isEmpty {
+                    HStack(spacing: 6) {
+                        Image(systemName: "calendar.badge.clock")
+                            .foregroundStyle(SettingsStore.shared.accent.color)
+                        Text(weeklySubject)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 4)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(weeklySubject)
+                    .accessibilityIdentifier("weekly-subject")
+                }
                 videoGrid(videos)
+                if isLoadingMore {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("正在加载更多…").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
             }
         case .ranking:
             RankingFeedView()
@@ -280,23 +313,34 @@ struct HomeView: View {
             let old = Array(items.dropFirst(lastRefreshBoundary))
             VStack(alignment: .leading, spacing: 12) {
                 LazyVGrid(columns: gridColumns, spacing: 16) {
-                    ForEach(fresh) { video in VideoCard(video: video) }
+                    ForEach(fresh) { video in
+                        card(video, in: fresh)
+                    }
                 }
                 refreshBoundaryTip
                 LazyVGrid(columns: gridColumns, spacing: 16) {
-                    ForEach(old) { video in VideoCard(video: video) }
+                    ForEach(old) { video in
+                        card(video, in: old)
+                    }
                 }
             }
         } else {
             LazyVGrid(columns: gridColumns, spacing: 16) {
                 ForEach(items) { video in
-                    VideoCard(video: video)
+                    card(video, in: items)
                 }
             }
         }
     }
 
-    /// 「保留首页推荐刷新」开启时，在本次新内容与上次内容之间显示分隔提示
+    private func card(_ video: Video, in items: [Video]) -> some View {
+        VideoCard(video: video)
+            .onAppear {
+                guard video.id == items.last?.id else { return }
+                Task { await loadMore() }
+            }
+    }
+
     private var refreshBoundaryTip: some View {
         HStack(spacing: 8) {
             Rectangle().fill(Color(uiColor: .separator)).frame(height: 1)
@@ -312,6 +356,8 @@ struct HomeView: View {
         .accessibilityLabel("上次看到这里，以下是上次的内容")
     }
 
+    // MARK: - 直播列表（与首页视频同款双列沉浸式卡片）
+
     @ViewBuilder
     private var liveList: some View {
         if isLoadingLive && liveRooms.isEmpty {
@@ -323,10 +369,8 @@ struct HomeView: View {
                     title: "直播加载失败",
                     message: liveError
                 )
-                Button("重试") {
-                    Task { await load() }
-                }
-                .buttonStyle(.bordered)
+                Button("重试") { Task { await load() } }
+                    .buttonStyle(.bordered)
             }
         } else if liveRooms.isEmpty {
             EmptyStateView(
@@ -335,38 +379,65 @@ struct HomeView: View {
                 message: "下拉刷新或稍后再试"
             )
         } else {
-            LazyVStack(spacing: 10) {
+            LazyVGrid(columns: gridColumns, spacing: 16) {
                 ForEach(liveRooms) { room in
                     NavigationLink(value: Route.live(room)) {
-                        liveRow(room)
+                        liveCard(room)
                     }
                     .buttonStyle(PressableButtonStyle())
-                }
-                if liveHasMore {
-                    Button {
+                    .onAppear {
+                        guard room.id == liveRooms.last?.id else { return }
                         Task { await loadMoreLive() }
-                    } label: {
-                        HStack(spacing: 6) {
-                            if isLoadingMoreLive { ProgressView().controlSize(.small) }
-                            Text(isLoadingMoreLive ? "加载中…" : "加载更多")
-                                .font(.caption.weight(.medium))
-                        }
-                        .frame(maxWidth: .infinity)
-                        .frame(minHeight: 44)
                     }
-                    .buttonStyle(.plain)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                    .disabled(isLoadingMoreLive)
                 }
+            }
+            if isLoadingMoreLive {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("正在加载更多直播…").font(.caption).foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
             }
         }
     }
 
-    private func liveRow(_ room: LiveRoomItem) -> some View {
-        HStack(spacing: 12) {
-            CoverImage(url: room.coverURL, cornerRadius: 10)
-                .frame(width: 118, height: 76)
-                .overlay(alignment: .bottomLeading) {
+    private func liveCard(_ room: LiveRoomItem) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            Color.clear
+                .aspectRatio(1.26, contentMode: .fit)
+                .overlay(
+                    CoverImage(url: room.coverURL, cornerRadius: 14, expand: false)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                )
+                .clipped()
+            LinearGradient(
+                colors: [Color.black.opacity(0.0), Color.black.opacity(0.38), Color.black.opacity(0.9)],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(room.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
+                HStack(spacing: 5) {
+                    Text(room.uname).lineLimit(1)
+                    if !room.watchedText.isEmpty {
+                        Text("· \(room.watchedText)").lineLimit(1)
+                    }
+                }
+                .font(.caption2)
+                .foregroundStyle(.white.opacity(0.88))
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            VStack {
+                HStack {
                     HStack(spacing: 3) {
                         Image(systemName: "dot.radiowaves.left.and.right")
                             .font(.system(size: 8, weight: .bold))
@@ -376,51 +447,29 @@ struct HomeView: View {
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
                     .background(SettingsStore.shared.accent.fillColor, in: Capsule())
-                    .padding(5)
+                    Spacer()
+                    if !room.areaName.isEmpty {
+                        Text(room.areaName)
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(Color.black.opacity(0.45), in: Capsule())
+                    }
                 }
-
-            VStack(alignment: .leading, spacing: 5) {
-                Text(room.title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
-                Text("\(room.areaName) · \(room.uname)")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                if !room.watchedText.isEmpty {
-                    Label(room.watchedText, systemImage: "eye")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
+                Spacer()
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(8)
         }
-        .padding(10)
-        .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
-        .appSurfaceBorder(cornerRadius: 14)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     // MARK: - 数据
 
-    /// 推荐流过滤（参考上游 recommend_settings）：
-    /// - 标题关键词屏蔽、分区关键词屏蔽（按接口返回的 tname）、视频时长、播放量下限；
-    /// - 「已关注 UP 豁免」开启且已登录：关注列表里的 UP 主视频跳过以上全部过滤。
     private func filteredRecommendations(_ list: [Video]) -> [Video] {
         RecommendFilter.apply(list, exemptMids: followedMids)
     }
 
-    /// 开启「已关注 UP 豁免」且已登录时，拉取关注列表（最多 4 页 / 200 个）用于豁免判断。
-    /// 要点：
-    /// - 已拉到且非空时直接复用，不在刷新/分页时重复拉取（开关关闭或账号变化才清空）；
-    /// - 首次拉取放在 `Task.detached` 中执行：SwiftUI 下拉刷新会取消上一轮 `.task(id:)`，若直接在视图任务里请求，
-    ///   URLSession 会抛 CancellationError 并让 `followedMids` 被写成空集合，导致刷新批次豁免失效；
-    /// - 拉取结果为空/失败时保留已有集合，不覆盖为空。
     @MainActor
     private func refreshFollowedMidsIfNeeded() async {
         guard SettingsStore.shared.recommendExemptFollowed, AccountStore.shared.isSignedIn else {
@@ -457,41 +506,46 @@ struct HomeView: View {
     }
 
     @MainActor
+    private func refreshCurrent() async {
+        if feed == .popular {
+            await loadWeekly(reset: true)
+        } else {
+            await load(advance: true)
+        }
+    }
+
+    @MainActor
     private func load(advance: Bool = false) async {
         isLoading = true
         defer { isLoading = false }
         switch feed {
         case .recommend:
             await refreshFollowedMidsIfNeeded()
-            if advance { recommendPage += 1 }
+            if advance { recommendPage += 1 } else if recommendVideos.isEmpty { recommendPage = 1 }
             let page = recommendPage
             let outcome = await BiliService.shared.recommendedOutcome(page: page)
             recommendError = outcome.failed ? (outcome.message ?? "推荐接口请求失败") : ""
             if outcome.failed {
-                // 失败时保留已有列表（如有）；列表为空则由 feedContent 显示错误与重试
                 NSLog("%@", "[Recommend] load failed source=\(outcome.source) message=\(outcome.message ?? "")")
                 return
             }
-            let rawVideos = outcome.videos
-            let newVideos = filteredRecommendations(rawVideos)
-            // 与当前列表去重，保证刷新出现新内容
-            let existing = Set(videos.map(\.id))
+            let newVideos = filteredRecommendations(outcome.videos)
+            let existing = Set(recommendVideos.map(\.id))
             let fresh = newVideos.filter { !existing.contains($0.id) }
-            if advance, SettingsStore.shared.recommendKeepRefresh, !videos.isEmpty {
-                // 保留首页推荐刷新：新内容插入顶部，原列表顺延到后面，并在交界处显示「上次看到这里」
+            if advance, SettingsStore.shared.recommendKeepRefresh, !recommendVideos.isEmpty {
                 if !fresh.isEmpty {
-                    videos = fresh + videos
+                    recommendVideos = fresh + recommendVideos
                     lastRefreshBoundary = fresh.count
                 }
-                NSLog("%@", "[Recommend] refresh source=\(outcome.source) keepLast=true fresh=\(fresh.count) total=\(videos.count) boundary=\(lastRefreshBoundary)")
+                NSLog("%@", "[Recommend] refresh source=\(outcome.source) keepLast=true fresh=\(fresh.count) total=\(recommendVideos.count) boundary=\(lastRefreshBoundary)")
             } else {
-                videos = fresh.isEmpty ? newVideos : fresh
+                recommendVideos = fresh.isEmpty ? newVideos : fresh
                 lastRefreshBoundary = 0
-                NSLog("%@", "[Recommend] refresh source=\(outcome.source) keepLast=false fresh=\(fresh.count) replaced=\(videos.count)")
+                NSLog("%@", "[Recommend] refresh source=\(outcome.source) keepLast=false fresh=\(fresh.count) replaced=\(recommendVideos.count)")
             }
+            if newVideos.isEmpty { hasMoreRecommend = false }
         case .popular:
-            if advance { recommendPage += 1 }
-            videos = await BiliService.shared.popular(page: recommendPage)
+            await loadWeekly(reset: true)
         case .live:
             isLoadingLive = true
             liveError = ""
@@ -499,23 +553,87 @@ struct HomeView: View {
             let outcome = await BiliService.shared.liveRecommendationsOutcome(page: 1)
             liveRooms = outcome.rooms
             liveHasMore = !outcome.rooms.isEmpty && !outcome.failed
-            if outcome.failed {
-                liveError = "网络异常或接口风控，请稍后重试"
-            }
+            if outcome.failed { liveError = "网络异常或接口风控，请稍后重试" }
             isLoadingLive = false
         case .ranking, .bangumi, .movie:
             break
         }
     }
 
-    /// 设置里切换推荐来源后：清空旧列表、重置分页与刷新边界，立即从新来源重新加载；持久化由 SettingsStore 负责。
+    /// 热门：B 站「每周必看」当周最新一期；滑到底自动追加更早一期，不使用日榜或演示数据冒充。
+    @MainActor
+    private func loadWeekly(reset: Bool) async {
+        if reset {
+            popularError = ""
+            let issues = await BiliService.shared.weeklyIssues()
+            guard !issues.isEmpty else {
+                popularError = "每周必看列表加载失败"
+                return
+            }
+            weeklyIssues = issues
+            weeklyIndex = 0
+            popularVideos = []
+            hasMorePopular = true
+        }
+        guard weeklyIndex < weeklyIssues.count, !isLoadingMore else { return }
+        let issue = weeklyIssues[weeklyIndex]
+        let outcome = await BiliService.shared.weeklyVideos(number: issue.number)
+        if outcome.failed {
+            popularError = "每周必看第 \(issue.number) 期加载失败"
+            return
+        }
+        let existing = Set(popularVideos.map(\.id))
+        let fresh = outcome.videos.filter { !existing.contains($0.id) }
+        popularVideos.append(contentsOf: fresh)
+        weeklySubject = "每周必看 · \(issue.name) · \(issue.subject)"
+        weeklyIndex += 1
+        hasMorePopular = weeklyIndex < weeklyIssues.count && !fresh.isEmpty
+        NSLog("%@", "[Popular] weekly issue=\(issue.number) name=\(issue.name) added=\(fresh.count) total=\(popularVideos.count) hasMore=\(hasMorePopular)")
+    }
+
+    /// 瀑布流触底自动加载：推荐翻页；热门加载更早一期每周必看。
+    @MainActor
+    private func loadMore() async {
+        guard !isLoading, !isLoadingMore else { return }
+        switch feed {
+        case .recommend:
+            guard hasMoreRecommend else { return }
+            isLoadingMore = true
+            defer { isLoadingMore = false }
+            let next = recommendPage + 1
+            let outcome = await BiliService.shared.recommendedOutcome(page: next)
+            guard !outcome.failed else {
+                NSLog("%@", "[Recommend] loadMore failed page=\(next) message=\(outcome.message ?? "")")
+                return
+            }
+            let newVideos = filteredRecommendations(outcome.videos)
+            let existing = Set(recommendVideos.map(\.id))
+            let fresh = newVideos.filter { !existing.contains($0.id) }
+            if fresh.isEmpty {
+                hasMoreRecommend = false
+            } else {
+                recommendVideos.append(contentsOf: fresh)
+                recommendPage = next
+                NSLog("%@", "[Recommend] loadMore page=\(next) added=\(fresh.count) total=\(recommendVideos.count)")
+            }
+        case .popular:
+            guard hasMorePopular else { return }
+            isLoadingMore = true
+            defer { isLoadingMore = false }
+            await loadWeekly(reset: false)
+        default:
+            break
+        }
+    }
+
     @MainActor
     private func reloadForRecommendSource(_ source: String) async {
         NSLog("%@", "[Recommend] source changed to=\(source) feed=\(feed.rawValue)")
         recommendPage = 1
+        hasMoreRecommend = true
         lastRefreshBoundary = 0
         recommendError = ""
-        videos = []
+        recommendVideos = []
         loadedFeeds.remove(.recommend)
         if feed == .recommend {
             await load()

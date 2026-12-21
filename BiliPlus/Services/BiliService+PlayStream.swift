@@ -404,15 +404,12 @@ extension BiliService {
         let duration = data.dash?.duration ?? ((data.timelength ?? 0) / 1000.0)
         guard !videos.isEmpty || muxed != nil else { return nil }
 
-        // 自定义 CDN：替换播放地址域名（设置里留空则自动选择）
-        let custom = SettingsStore.shared.customCDN
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // CDN：自定义 > 手动选择 > 自动测速最快线路 > B 站默认线路
+        let preferredHost = CDNService.preferredHost()
         let rehost: (URL) -> URL = { url in
-            guard !custom.isEmpty, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
-            let hostOnly = custom.replacingOccurrences(of: "https://", with: "")
-                .replacingOccurrences(of: "http://", with: "")
-                .split(separator: "/").first.map(String.init) ?? custom
-            if !hostOnly.isEmpty, URL(string: "https://" + hostOnly) != nil {
+            guard let hostOnly = preferredHost, !hostOnly.isEmpty,
+                  var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+            if URL(string: "https://" + hostOnly) != nil {
                 components.host = hostOnly
                 components.scheme = "https"
                 return components.url ?? url

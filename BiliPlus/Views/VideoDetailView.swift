@@ -28,7 +28,6 @@ struct VideoDetailView: View {
     @State private var toast: String?
     @State private var actionInFlight = false
     @State private var related: [Video] = []
-    @State private var showCommentSheet = false
     @State private var aiConclusion: AIConclusion?
     @State private var favoritePickerTarget: FavoritePickerTarget?
     @State private var showShareSheet = false
@@ -53,6 +52,7 @@ struct VideoDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Namespace private var detailTabNamespace
 
     private var isAX: Bool { dynamicTypeSize.isAccessibilitySize }
     private var displayed: Video { fetched ?? video }
@@ -67,19 +67,30 @@ struct VideoDetailView: View {
                     playerSection
                 }
                 tabPills
-                if tab == .detail {
-                    detailSection
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
-                } else {
-                    CommentsView(aid: displayed.aid, showsHeader: false)
-                        .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+                Group {
+                    if tab == .detail {
+                        detailSection
+                    } else {
+                        CommentsView(aid: displayed.aid, showsHeader: false)
+                    }
                 }
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
             }
             .padding(.horizontal, 14)
             .padding(.top, 4)
             .padding(.bottom, 40)
         }
         .background(WallpaperBackground())
+        // 屏幕左缘向右滑返回上一页；纵向滑动仍交给 ScrollView 滚动，播放器区域内左右滑由播放器自己处理
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onEnded { value in
+                    guard value.startLocation.x < 44,
+                          value.translation.width > 90,
+                          abs(value.translation.width) > abs(value.translation.height) * 1.6 else { return }
+                    dismiss()
+                }
+        )
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -158,25 +169,6 @@ struct VideoDetailView: View {
                     .padding(.bottom, 76)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
-        }
-        .sheet(isPresented: $showCommentSheet) {
-            NavigationStack {
-                ScrollView {
-                    CommentsView(aid: displayed.aid)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                }
-                .background(WallpaperBackground())
-                .navigationTitle("评论")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("完成") { showCommentSheet = false }
-                    }
-                }
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showShareSheet) {
             NativeShareSheet(
@@ -264,11 +256,28 @@ struct VideoDetailView: View {
             guard !Task.isCancelled, toast == message else { return }
             withAnimation(reduceMotion ? nil : MotionToken.ui) { toast = nil }
         }
-        .onDisappear {
-            // 返回时若仍是当前视频：收起为 Mini 播放器，AVPlayer 由 PlayerStore 持有，音频继续
-            if PlayerStore.shared.current?.id == video.id {
-                PlayerStore.shared.mini()
+        .onAppear {
+            UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+            // 进入页面时设备已经横置且是常规横屏视频：直接进入全屏播放
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                let o = UIDevice.current.orientation
+                if (o == .landscapeLeft || o == .landscapeRight), isHorizontalVideo, !PlayerStore.shared.fullscreenPresented {
+                    PlayerStore.shared.fullscreenPresented = true
+                }
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+            let o = UIDevice.current.orientation
+            guard o == .landscapeLeft || o == .landscapeRight else { return }
+            guard isHorizontalVideo, !PlayerStore.shared.fullscreenPresented else { return }
+            PlayerStore.shared.fullscreenPresented = true
+        }
+        .onDisappear {
+            // 退出视频详情页立即停止当前播放并释放资源；进入下一个视频不会续播上一个视频
+            if PlayerStore.shared.current?.id == video.id {
+                PlayerStore.shared.close()
+            }
+            OrientationManager.shared.exitPortrait()
         }
         .sensoryFeedback(.success, trigger: liked) { _, newValue in
             newValue && SettingsStore.shared.vibrationFeedback
@@ -283,19 +292,6 @@ struct VideoDetailView: View {
 
     private var selectedPillFill: Color {
         colorScheme == .dark ? Color.white.opacity(0.24) : Color(uiColor: .systemBackground)
-    }
-
-    private var detailTabBinding: Binding<DetailTab> {
-        Binding(
-            get: { tab },
-            set: { newValue in
-                if newValue == .comments && SettingsStore.shared.commentSheet {
-                    showCommentSheet = true
-                } else {
-                    tab = newValue
-                }
-            }
-        )
     }
 
     // MARK: 顶部导航（参考 ref_6235：左上返回圆钮、右上更多圆钮）
@@ -315,7 +311,15 @@ struct VideoDetailView: View {
             .appGlass(.circle)
             .accessibilityLabel("返回")
 
-            Spacer()
+            Text(displayed.title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+                .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.85)
+                .padding(.horizontal, 6)
+                .frame(maxWidth: .infinity)
+                .accessibilityIdentifier("detail-top-title")
 
             Button {
                 withAnimation(reduceMotion ? nil : MotionToken.ui) {
@@ -337,9 +341,25 @@ struct VideoDetailView: View {
 
     // MARK: 播放器
 
+    /// 播放器宽高比跟随视频真实尺寸（/x/web-interface/view 的 dimension）；未知时回退 16:9。
+    private var playerAspectRatio: CGFloat {
+        let w = displayed.dimensionWidth
+        let h = displayed.dimensionHeight
+        guard w > 0, h > 0 else { return PlayerStore.shared.streamAspectRatio ?? (16 / 9) }
+        return CGFloat(w) / CGFloat(h)
+    }
+
+    /// 常规横屏视频（或尺寸未知按 16:9 处理）；竖屏视频横置设备时不自动全屏。
+    private var isHorizontalVideo: Bool {
+        let w = displayed.dimensionWidth
+        let h = displayed.dimensionHeight
+        guard w > 0, h > 0 else { return true }
+        return w >= h
+    }
+
     private var playerSection: some View {
         PlayerView(video: displayed)
-            .aspectRatio(16 / 9, contentMode: .fit)
+            .aspectRatio(playerAspectRatio, contentMode: .fit)
             // 阶段 6：播放器横向铺满到屏幕左右边缘，抵消详情页 VStack 的 14pt 左右内边距
             .padding(.horizontal, -14)
             .fixedSize(horizontal: false, vertical: true)
@@ -396,18 +416,24 @@ struct VideoDetailView: View {
         HStack(spacing: 2) {
             ForEach(DetailTab.allCases) { item in
                 Button {
-                    withAnimation(reduceMotion ? nil : MotionToken.ui) {
-                        detailTabBinding.wrappedValue = item
+                    withAnimation(reduceMotion ? nil : MotionToken.selection) {
+                        tab = item
                     }
                 } label: {
                     Text(tabTitle(item))
                         .font(.subheadline.weight(tab == item ? .semibold : .regular))
-                        .foregroundStyle(Color.primary.opacity(tab == item ? 1 : 0.72))
+                        .foregroundStyle(tab == item ? Color.primary : Color.primary.opacity(0.72))
                         .frame(maxWidth: .infinity)
-                        .frame(height: 40)
+                        .frame(height: 34)
                         .background {
                             if tab == item {
-                                Capsule().fill(selectedPillFill)
+                                if reduceMotion {
+                                    Capsule().fill(selectedPillFill)
+                                } else {
+                                    Capsule()
+                                        .fill(selectedPillFill)
+                                        .matchedGeometryEffect(id: "detailTabPill", in: detailTabNamespace)
+                                }
                             }
                         }
                         .contentShape(Capsule())
@@ -416,7 +442,7 @@ struct VideoDetailView: View {
                 .accessibilityAddTraits(tab == item ? .isSelected : [])
             }
         }
-        .padding(4)
+        .padding(3)
         .appGlass(.capsule)
     }
 
@@ -717,7 +743,7 @@ struct VideoDetailView: View {
                 toast = "已复制标题与链接"
                 closeMoreMenu()
             } label: {
-                menuRow(symbol: "doc.on.doc", title: "复制", detail: nil, chevron: true)
+                menuRow(symbol: "doc.on.doc", title: "复制", detail: nil, chevron: false)
             }
             .buttonStyle(.plain)
 
@@ -748,7 +774,7 @@ struct VideoDetailView: View {
         }
         .padding(.horizontal, 14)
         .padding(.bottom, 12)
-        .frame(width: 300)
+        .frame(width: 264)
         .appGlass(.card)
     }
 
@@ -828,7 +854,7 @@ struct VideoDetailView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(SettingsStore.shared.accent.color)
+            .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
             .contentShape(Rectangle())

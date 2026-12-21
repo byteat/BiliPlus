@@ -219,6 +219,11 @@ struct BangumiDetailView: View {
                     playerSection(season)
                     infoSection(season)
                     episodesSection(season)
+                    if let episode = currentEpisode(season), episode.aid > 0 {
+                        // 影视 / 番剧评论区：使用当前剧集 aid 拉取真实评论
+                        CommentsView(aid: episode.aid, showsHeader: true)
+                            .id("bangumi-comments-\(season.id)-\(episode.id)-\(episode.aid)")
+                    }
                 } else {
                     EmptyStateView(
                         symbol: "film",
@@ -262,8 +267,11 @@ struct BangumiDetailView: View {
                 seasonID: season.id
             )
             .id("\(season.id)-\(episode.id)")
-            .aspectRatio(16 / 9, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            // 影视 / 番剧播放器与普通视频一致：左右贴屏幕边缘，宽高比跟随实际视频流
+            .aspectRatio(PlayerStore.shared.streamAspectRatio ?? (16 / 9), contentMode: .fit)
+            .padding(.horizontal, -14)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("pgc-player-edge-to-edge")
         } else {
             EmptyStateView(
                 symbol: "play.slash",

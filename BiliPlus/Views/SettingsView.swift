@@ -87,7 +87,7 @@ struct SettingsView: View {
                     SettingsLinkRow(
                         title: L10n.t("播放设置", "Playback"),
                         subtitle: "播放器、画质、音质、自动播放",
-                        value: SettingsStore.shared.playerMode.label,
+                        value: "默认播放器",
                         symbol: "play.rectangle.fill",
                         tint: SettingsStore.shared.accent.color
                     ) { PlaybackSettingsView() }
@@ -102,7 +102,7 @@ struct SettingsView: View {
                     RowDivider()
                     SettingsLinkRow(
                         title: L10n.t("画质与视频源", "Quality & Video Source"),
-                        subtitle: "默认画质、音质、解码格式、自定义 CDN",
+                        subtitle: "默认画质、音质、解码格式、CDN 线路",
                         symbol: "slider.horizontal.3",
                         tint: .purple
                     ) { VideoSourceSettingsView() }
@@ -128,7 +128,7 @@ struct SettingsView: View {
                     SettingsLinkRow(
                         title: L10n.t("动态设置", "Dynamics"),
                         subtitle: "刷新周期、过滤关键词、折叠展示",
-                        symbol: "flower.fill",
+                        symbol: "arrow.triangle.2.circlepath",
                         tint: .pink
                     ) { DynamicSettingsView() }
                     RowDivider()

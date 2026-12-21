@@ -295,8 +295,6 @@ struct LayoutSettingsView: View {
             SectionHeader(title: L10n.t("导航与布局", "Navigation & Layout"))
             SettingsGroup {
                 PlainToggleRow(title: L10n.t("液态玻璃导航栏", "Glass Navigation Bar"), subtitle: "关闭后所有玻璃控件回退为不透明底色", isOn: settingsBinding(\.glassNavBar))
-                RowDivider()
-                PlainToggleRow(title: "评论改为玻璃面板", subtitle: L10n.t("竖屏视频页使用可拖拽评论面板", "Comment Sheet"), isOn: settingsBinding(\.commentSheet))
             }
         }
     }
@@ -341,13 +339,6 @@ struct PlaybackSettingsView: View {
         SettingsPageScaffold(title: L10n.t("播放设置", "Playback")) {
             SectionHeader(title: L10n.t("播放器", "Player"))
             SettingsGroup {
-                ForEach(PlayerMode.allCases) { mode in
-                    PlainChoiceRow(title: mode.label, subtitle: mode == .classic ? "控制栏顶部常驻显示视频标题" : "紧凑状态胶囊", selected: SettingsStore.shared.playerMode == mode) {
-                        SettingsStore.shared.playerMode = mode
-                    }
-                    if mode != PlayerMode.allCases.last { RowDivider() }
-                }
-                RowDivider()
                 PlainToggleRow(title: L10n.t("进入页面自动播放", "Autoplay on Enter"), isOn: settingsBinding(\.autoPlayOnEnter))
                 RowDivider()
                 PlainToggleRow(title: L10n.t("自动连播下一个", "Autoplay Next"), isOn: settingsBinding(\.autoPlayNext))
@@ -357,9 +348,9 @@ struct PlaybackSettingsView: View {
 
             SectionHeader(title: "播放器手势")
             SettingsGroup {
-                PlainToggleRow(title: "双击快进/快退", subtitle: "双击画面右半快进 10 秒、左半快退 10 秒", isOn: settingsBinding(\.doubleTapSeekEnabled))
+                PlainToggleRow(title: "双击快进/快退", subtitle: "双击画面右半快进 15 秒、左半快退 15 秒", isOn: settingsBinding(\.doubleTapSeekEnabled))
                 RowDivider()
-                PlainToggleRow(title: "左右滑动调音量", subtitle: "右滑增大音量、左滑减小音量", isOn: settingsBinding(\.swipeVolumeEnabled))
+                PlainToggleRow(title: "左右滑动跳转进度", subtitle: "右滑快进、左滑快退，跳转幅度随视频时长变化", isOn: settingsBinding(\.swipeVolumeEnabled))
                 RowDivider()
                 PlainToggleRow(title: "上下滑动调亮度", subtitle: "上滑提高亮度、下滑降低亮度", isOn: settingsBinding(\.swipeBrightnessEnabled))
             }
@@ -399,7 +390,7 @@ struct PlaybackSettingsView: View {
                 RowDivider()
                 PlainPickerRow(
                     title: L10n.t("长按倍速", "Long Press Speed"),
-                    options: [("2.0x", 2.0), ("3.0x", 3.0)],
+                    options: [("2.5x", 2.5), ("3.0x", 3.0)],
                     selection: settingsBinding(\.longPressSpeed)
                 )
                 RowDivider()
@@ -732,21 +723,14 @@ struct VideoSourceSettingsView: View {
     var body: some View {
         SettingsPageScaffold(title: L10n.t("画质与视频源", "Quality & Video Source")) {
             SectionHeader(title: L10n.t("视频线路", "Video Source"))
-            SettingsGroup {
-                HStack {
-                    Text("视频 CDN").font(.body)
-                    Spacer()
-                    TextField("留空自动选择", text: settingsBinding(\.customCDN))
-                        .multilineTextAlignment(.trailing)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .keyboardType(.URL)
-                        .frame(maxWidth: 190)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-            }
-            SettingsFooterText(text: "自定义 CDN 会在解析到多个视频节点时优先尝试该域名。")
+            SettingsLinkRow(
+                title: "CDN 设置",
+                subtitle: "自动测速，或手动选择腾讯云 / 阿里云 / 华为云等线路",
+                value: SettingsStore.shared.cdnMode == "auto" ? "自动" : "手动",
+                symbol: "speedometer",
+                tint: .purple
+            ) { CDNSettingsView() }
+            SettingsFooterText(text: "CDN 设置会作用于普通视频、番剧与直播解析出的播放地址域名；资源路径保持不变。")
 
             SectionHeader(title: L10n.t("画质", "Quality"))
             SettingsGroup {

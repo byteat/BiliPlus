@@ -31,6 +31,8 @@ final class PlayerStore {
     var composerRequestToken = 0
     /// 听视频：隐藏画面只保留音频
     var audioOnly = false
+    /// 当前已装载视频流的真实宽高比（由 AVPlayerItem.presentationSize 回填），供播放器自适应宽度
+    var streamAspectRatio: CGFloat?
     /// 当前播放器可用清晰度与选中项（由 PlayerView 同步，供更多菜单展示）
     var playerQualityOptions: [PlayQuality] = []
     var playerQualityQN = 0
@@ -82,6 +84,7 @@ final class PlayerStore {
         saveProgress()
         if current?.id != video.id {
             loadedStreamKey = nil
+            streamAspectRatio = nil
         } else if let pageID, pageID != selectedPageID {
             loadedStreamKey = nil
         }
@@ -147,6 +150,7 @@ final class PlayerStore {
     func close() {
         saveProgress()
         player.pause()
+        player.replaceCurrentItem(with: nil)
         current = nil
         isPlaying = false
         isMini = false
@@ -154,6 +158,7 @@ final class PlayerStore {
         duration = 0
         loadedStreamKey = nil
         audioOnly = false
+        streamAspectRatio = nil
         moreMenuPresented = false
         fullscreenPresented = false
         syncRate()
@@ -164,9 +169,17 @@ final class PlayerStore {
         return current.pages.first { $0.cid == selectedPageID }
     }
 
-    /// 长按加速 / 恢复正常速度
+    private var speedBeforeLongPress: Double?
+
+    /// 长按加速（默认 2.5x）/ 松手恢复长按前的速度
     func applyLongPressSpeed(_ state: Bool) {
-        speed = state ? SettingsStore.shared.longPressSpeed : SettingsStore.shared.defaultSpeed
+        if state {
+            if speedBeforeLongPress == nil { speedBeforeLongPress = speed }
+            speed = max(SettingsStore.shared.longPressSpeed, 2.5)
+        } else {
+            if let previous = speedBeforeLongPress { speed = previous }
+            speedBeforeLongPress = nil
+        }
         syncRate()
     }
 }

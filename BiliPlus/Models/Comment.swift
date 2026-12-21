@@ -12,6 +12,8 @@ struct Comment: Identifiable, Hashable, Decodable {
     var isPinned: Bool
     let content: String
     let imageURLs: [String]
+    /// 评论正文里的 B 站官方表情：key 为 `[doge]` 这类文本占位符，value 为表情图片地址
+    let emotes: [String: String]
     let timeText: String
     let location: String
     let likes: Int
@@ -39,7 +41,13 @@ struct Comment: Identifiable, Hashable, Decodable {
     }
 
     private enum ContentKeys: String, CodingKey {
-        case message, images, pictures
+        case message, images, pictures, emote
+    }
+
+    private struct Emote: Decodable {
+        let url: String?
+        let gifUrl: String?
+        private enum CodingKeys: String, CodingKey { case url, gifUrl = "gif_url" }
     }
 
     private enum PictureKeys: String, CodingKey {
@@ -89,6 +97,16 @@ struct Comment: Identifiable, Hashable, Decodable {
             images = pictures.map(\.imgSrc)
         }
         imageURLs = images
+        var emoteMap: [String: String] = [:]
+        if let rawEmotes = try? body?.decodeIfPresent([String: Emote].self, forKey: .emote) {
+            for (key, value) in rawEmotes ?? [:] {
+                let raw = (value.gifUrl?.isEmpty == false ? value.gifUrl : nil) ?? value.url ?? ""
+                if !raw.isEmpty {
+                    emoteMap[key] = raw.hasPrefix("//") ? "https:" + raw : raw.replacingOccurrences(of: "http://", with: "https://")
+                }
+            }
+        }
+        emotes = emoteMap
 
         if let timestamp = try c.decodeIfPresent(TimeInterval.self, forKey: .ctime), timestamp > 0 {
             let days = Calendar.current.dateComponents(
@@ -125,6 +143,7 @@ struct Comment: Identifiable, Hashable, Decodable {
         isPinned: Bool = false,
         content: String,
         imageURLs: [String] = [],
+        emotes: [String: String] = [:],
         timeText: String = "2 天前",
         location: String = "",
         likes: Int = 0,
@@ -140,6 +159,7 @@ struct Comment: Identifiable, Hashable, Decodable {
         self.isPinned = isPinned
         self.content = content
         self.imageURLs = imageURLs
+        self.emotes = emotes
         self.timeText = timeText
         self.location = location
         self.likes = likes
