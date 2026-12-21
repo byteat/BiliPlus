@@ -80,7 +80,7 @@ struct FollowView: View {
 
     var body: some View {
         Group {
-            if !AccountStore.shared.isSignedIn {
+            if !AccountStore.shared.isSignedIn && !ProcessInfo.processInfo.arguments.contains("--demo-dynamics") {
                 ScrollView {
                     SignInRequiredView(message: "登录后查看关注 UP 主的动态")
                         .padding(.horizontal, 20)
@@ -391,7 +391,8 @@ struct FollowView: View {
             }
 
             if SettingsStore.shared.showDynActionBar {
-                HStack(spacing: 8) {
+                // 布局按用户要求：左下角点赞；中间评论 + 添加到稍后再看；右边分享
+                HStack(spacing: 6) {
                     Button {
                         guard AccountStore.shared.isSignedIn else {
                             notice = "请先登录后点赞"
@@ -416,38 +417,48 @@ struct FollowView: View {
                         capsuleLabel(
                             symbol: liked ? "heart.fill" : "heart",
                             text: compactNumber(item.likes + (liked ? 1 : 0)),
-                            active: liked
+                            active: liked,
+                            expand: false
                         )
                     }
                     .buttonStyle(PressableButtonStyle())
                     .accessibilityLabel("点赞 \(item.likes)")
+                    .accessibilityIdentifier("dyn-like-\(item.id)")
+
+                    Spacer(minLength: 0)
 
                     NavigationLink(value: Route.dynamic(item)) {
-                        capsuleLabel(symbol: "bubble.left", text: compactNumber(item.comments), active: false)
+                        capsuleLabel(symbol: "bubble.left", text: compactNumber(item.comments), active: false, expand: false)
                     }
                     .buttonStyle(PressableButtonStyle())
                     .accessibilityLabel("评论 \(item.comments)")
-
-                    if let shareURL {
-                        ShareLink(item: shareURL) {
-                            capsuleLabel(symbol: "arrowshape.turn.up.right", text: "转发", active: false)
-                        }
-                        .buttonStyle(PressableButtonStyle())
-                        .accessibilityLabel("分享动态")
-                    }
+                    .accessibilityIdentifier("dyn-comment-\(item.id)")
 
                     Button {
                         addToWatchLater(item)
                     } label: {
                         capsuleLabel(
                             symbol: watchLaterAdded.contains(item.id) ? "clock.fill" : "clock",
-                            text: nil,
+                            text: watchLaterAdded.contains(item.id) ? "已添加" : "稍后再看",
                             active: watchLaterAdded.contains(item.id),
-                            fixedWidth: true
+                            expand: false
                         )
                     }
                     .buttonStyle(PressableButtonStyle())
-                    .accessibilityLabel(watchLaterAdded.contains(item.id) ? "已加入稍后再看" : "稍后再看")
+                    .layoutPriority(1)
+                    .accessibilityLabel(watchLaterAdded.contains(item.id) ? "已加入稍后再看" : "添加到稍后再看")
+                    .accessibilityIdentifier("dyn-watchlater-\(item.id)")
+
+                    Spacer(minLength: 0)
+
+                    if let shareURL {
+                        ShareLink(item: shareURL) {
+                            capsuleLabel(symbol: "arrowshape.turn.up.right", text: "分享", active: false, expand: false)
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                        .accessibilityLabel("分享动态")
+                        .accessibilityIdentifier("dyn-share-\(item.id)")
+                    }
                 }
             }
         }
@@ -473,22 +484,23 @@ struct FollowView: View {
         symbol: String,
         text: String?,
         active: Bool,
-        fixedWidth: Bool = false
+        expand: Bool = true
     ) -> some View {
         let accent = SettingsStore.shared.accent.color
-        return HStack(spacing: 5) {
+        return HStack(spacing: 4) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .medium))
+                .font(.system(size: 14, weight: .medium))
             if let text {
                 Text(text)
                     .font(.footnote.weight(.medium))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .fixedSize(horizontal: true, vertical: false)
             }
         }
         .foregroundStyle(active ? Color.white : accent)
-        .padding(.horizontal, fixedWidth ? 0 : 12)
-        .frame(maxWidth: fixedWidth ? nil : .infinity)
-        .frame(width: fixedWidth ? 48 : nil)
+        .padding(.horizontal, 9)
+        .frame(maxWidth: expand ? .infinity : nil)
         .frame(minHeight: 40)
         .background(
             active ? AnyShapeStyle(accent) : AnyShapeStyle(.ultraThinMaterial),
@@ -536,6 +548,14 @@ struct FollowView: View {
         defer {
             isLoading = false
             isLoadingMore = false
+        }
+
+        // 仅 UI 测试探针：未登录时用本地示例动态验证卡片操作栏布局（不写入任何真实数据）
+        if !AccountStore.shared.isSignedIn, ProcessInfo.processInfo.arguments.contains("--demo-dynamics") {
+            if reset { items = DemoData.dynamics }
+            loadFailed = false
+            hasMore = false
+            return
         }
 
         let page = await BiliService.shared.dynamicsFeed(offset: reset ? "" : nextOffset)
