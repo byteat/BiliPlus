@@ -2,7 +2,7 @@
 
 | 项 | 值 |
 |---|---|
-| 待审仓库 | `byteat/BiliPlus`；终稿基线 main `1b4634d`（阶段 5 第二批）+ 本终稿批次（WebDAV 路径规范化、对照表重写）；此前阶段 3/4/5 证据保留原 commit |
+| 待审仓库 | `byteat/BiliPlus`；终稿基线 main `c03d15d`（阶段 5 最终代码：WebDAV 备份/恢复、推荐过滤补全、弹幕屏蔽、下拉刷新豁免修复）+ 本批文档修正（对照表计数口径与复测状态）；此前阶段 3/4/5 证据保留原 commit |
 | 上游参考 | `PiliPlus` main @ `72422c2`（只读，仅作功能/布局参考，不复制源码） |
 | 上游范围 | `lib/pages` 顶层 115 个模块 + `video/` 18 个子模块；`setting/models/*.dart` 9 个模型文件 + `setting/view.dart` 分组 |
 | 验证状态 | 阶段 5 终稿：状态按当前源码与已归档实测重写（AdminQR `.build/review-screenshots/`、iPhone 18 Pro `.build/p0*-screens*` `.build/p1-screens` `.build/p2-screens`）；「已实现」=有源码实现并有实测或已归档证据；「部分」=主干可用、缺口已在验收列写明；未逐项单测的交互按源码消费点标注；平台限定项标「不适用」 |
@@ -13,23 +13,23 @@
 
 ### 页面 / 功能（共 133 项）
 
-| 优先级 | 已实现 | 部分 | 未实现 | 不适用 | 合计 |
-|---|---|---|---|---|---|
-| P0 | 8 | 29 | 0 | 0 | 37 |
-| P1 | 9 | 17 | 12 | 0 | 38 |
-| P2 | 2 | 3 | 53 | 0 | 58 |
-| 合计 | 19 | 49 | 65 | 0 | 133 |
+| 优先级 | 已实现 | 部分 | 未实现 | 合计 |
+|---|---|---|---|---|
+| P0 | 8 | 29 | 0 | 37 |
+| P1 | 9 | 17 | 12 | 38 |
+| P2 | 2 | 3 | 53 | 58 |
+| 合计 | 19 | 49 | 65 | 133 |
 
 ### 设置项（共 196 项）
 
-| 优先级 | 已实现（含接通） | 部分（接通） | 已移除（原假开关） | 未实现 / 不适用 | 合计 |
+| 优先级 | 已实现（接通） | 部分（接通） | 已移除（原只写不读） | 无消费（未实现） | 合计 |
 |---|---|---|---|---|---|
 | P0 | 9 | 1 | 0 | 0 | 10 |
-| P1 | 15 | 16 | 4 | 10 | 45 |
+| P1 | 18 | 16 | 4 | 7 | 45 |
 | P2 | 9 | 4 | 8 | 120 | 141 |
-| 合计 | 33 | 21 | 12 | 130 | 196 |
+| 合计 | 36 | 21 | 12 | 127 | 196 |
 
-说明：「部分」项核心功能可用，未覆盖的缺口已逐行写在验收列；「未实现」项本 App 无对应页面/服务/设置项，原因逐行给出；平台限定（桌面/Android/mpv 等）标「不适用」。
+说明：表 B 全部 196 行状态词已统一为四类——「已实现（接通）」「部分（接通）」「已移除（原只写不读）」「无消费（未实现）」（平台限定项计入无消费并在验收列注明「不适用 iOS」）；汇总按明细逐行统计，与各优先级行合计一致。「部分」项核心功能可用、缺口写在验收列；「未实现」项本 App 无对应页面/服务/设置项，原因逐行给出。
 
 ## 表 A　页面 / 功能对照
 
@@ -76,7 +76,7 @@
 | P2 | 高能进度条/看点（`video/view_point`） | `lib/pages/video/view_point/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：视频播放进度条上展示弹幕密度峰值 |
 | P0 | 播放器控件（画质/进度/手势/全屏）（`video/widgets`） | `lib/pages/video/widgets/header_control.dart:1-1914; lib/pages/video/widgets/header_mixin.dart` | BiliPlus/Views/PlayerView.swift:48-342；BiliPlus/Views/FullscreenPlayerView.swift（无调用） | 部分 | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：视频页→播放/暂停/切画质/全屏；核对倍速与手势缺失 |
 | P0 | 弹幕渲染与播放同步（`danmaku`） | `lib/pages/danmaku/view.dart:171-182; lib/plugin/pl_player/controller.dart:418,1207-1218` | BiliPlus/Views/DanmakuOverlay.swift（AVPlayer 周期时间驱动、排班缓存、不使用 DemoData） | 已实现 | 实测：校核弹幕三态与随暂停/拖动同步（阶段 3）；屏蔽关键词/正则第二批接入（设置页截图 .build/p2-screens/filter/s2-danmaku-settings-block.png，出帧对比待 AdminQR） |
-| P1 | 弹幕屏蔽规则/关键词（`danmaku_block`） | `lib/pages/danmaku_block/` | BiliPlus/Views/DanmakuOverlay.swift:162-185,389-420（`DanmakuBlockFilter`）；BiliPlus/Services/SettingsStore.swift `danmakuBlockKeywords/danmakuBlockRegex`；BiliPlus/Views/SettingsPages.swift 弹幕设置「弹幕屏蔽」；起点 第二批 | 部分 | 关键词屏蔽 + 正则屏蔽（每行一个，非法正则忽略）已在渲染排班前过滤并即时生效，设置页新增两个输入框（截图 `.build/p2-screens/filter/s2-danmaku-settings-block.png`，AX `dmKeywordFieldExists/dmRegexFieldExists=true`）；**未做点击级出帧对比实测**；按用户屏蔽未实现（protobuf 分段接口未解析发送者 uid） |
+| P1 | 弹幕屏蔽规则/关键词（`danmaku_block`） | `lib/pages/danmaku_block/` | BiliPlus/Views/DanmakuOverlay.swift:162-185,389-420（`DanmakuBlockFilter`）；BiliPlus/Services/SettingsStore.swift `danmakuBlockKeywords/danmakuBlockRegex`；BiliPlus/Views/SettingsPages.swift 弹幕设置「弹幕屏蔽」；起点 第二批 | 部分 | 部分：关键词屏蔽 + 正则屏蔽（每行一个，非法正则忽略）已在渲染排班前过滤并即时生效；设置页新增两个输入框（截图 `.build/p2-screens/filter/s2-danmaku-settings-block.png`，AX `dmKeywordFieldExists/dmRegexFieldExists=true`）。AdminQR `374a6e6`：设置 UI 写入关键词「哈」并经 plist 确认，`BV1WGUpzVEkW` 播放正常、`[Danmaku] loaded cid=44602362747 count=4405`，屏蔽运行一帧未见含「哈」弹幕而其他弹幕仍在；但**缺同时间点开关前后严格对照、正则 `^哈+` 未实测**，判部分验证/待补证（证据 `.build/review-screenshots/p2-r4/dm/`）。按用户屏蔽未实现（protobuf 分段未解析发送者 uid） |
 | P2 | DLNA 投屏（`dlna`） | `lib/pages/dlna/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：播放页→投屏→发现设备并投屏 |
 | P1 | 下载管理（`download`） | `lib/pages/download/view.dart; lib/pages/download/` | BiliPlus/Views/DownloadsView.swift；BiliPlus/Services/DownloadManager.swift（全量持久化/resumeData/403 候选回退/删除） | 部分 | 实测：DASH 合流 51.9MB（h264 720p+aac，ffmpeg 解码 0）、已完成显示大小/单项删除/清除已完成不崩溃、重开保持、本地播放与续播 13.5s（.build/p1-screens/、.build/p2-screens/p1-fix/、AdminQR p1-r4/p1-r6）。未验证：暂停/继续/取消点击、跨进程续传、飞行模式离线 |
 | P0 | 动态流（`dynamics`） | `lib/pages/dynamics/view.dart:41-49; lib/pages/dynamics/widgets/` | BiliPlus/Views/FollowView.swift:3-357 | 部分 | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：登录→动态 tab→综合/视频/番剧切换→加载更多→点赞 |
@@ -108,7 +108,7 @@
 | P2 | 关注/粉丝/特别关注分类页（`follow_type`） | `lib/pages/follow_type/` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：关注/粉丝/特别关注切换 |
 | P2 | 关注分组面板（`group_panel`） | `lib/pages/group_panel/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：关注列表→分组面板 |
 | P0 | 历史记录（`history`） | `lib/pages/history/view.dart; lib/pages/history/` | BiliPlus/Views/ProfileView.swift:165-285 | 部分 | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：我的→历史记录→列表/编辑删除/刷新同步 |
-| P0 | 历史搜索（`history_search`） | `lib/pages/history_search/view.dart; lib/pages/history_search/controller.dart` | BiliPlus/Views/ProfileView.swift:226-233（HistoryView 按 searchText 过滤） | 已实现（账号空历史未点测） | 源码已按关键词过滤；校核阶段 3 时账号历史为空，过滤行为未点测 |
+| P0 | 历史搜索（`history_search`） | `lib/pages/history_search/view.dart; lib/pages/history_search/controller.dart` | BiliPlus/Views/ProfileView.swift:226-233（HistoryView 按 searchText 过滤） | 已实现 | 源码已按关键词过滤；校核阶段 3 时账号历史为空，过滤行为未点测 |
 | P0 | 稍后再看（`later`） | `lib/pages/later/view.dart; lib/pages/later/` | BiliPlus/Views/LibraryViews.swift:28-81 | 部分 | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：我的→稍后再看→列表/刷新；核对分页与清空 |
 | P1 | 稍后再看搜索（`later_search`） | `lib/pages/later_search/` | BiliPlus/Views/LibraryViews.swift:37,44（WatchLaterView 按关键词过滤） | 已实现 | 实测：校核 r14 稍后再看按关键词过滤/清除（阶段 3/5 走查） |
 | P1 | 直播推荐列表（`live`） | `lib/pages/live/view.dart; lib/pages/live/controller.dart` | BiliPlus/Views/HomeView.swift:196-263；BiliPlus/Services/BiliService+Live.swift | 已实现 | 实测：iPhone 18 Pro 列表 110 房间（.build/p1-screens/live-list.png）；AdminQR p1-r2 14 条真实房间行；失败态/重试与加载更多源码区分；翻页未点测 |
@@ -160,7 +160,7 @@
 | P1 | 空降助手（SponsorBlock）（`sponsor_block`） | `lib/pages/sponsor_block/` | BiliPlus/Views/SettingsPages.swift:588-639；BiliPlus/Services/BiliService+SponsorBlock.swift:13-49；BiliPlus/Views/PlayerView.swift:450-466 | 已实现 | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→空降助手→开关/片段类型/服务器；播放命中片段自动跳过 |
 | P1 | 订阅管理（合集/番剧）（`subscription`） | `lib/pages/subscription/view.dart; lib/pages/subscription/controller.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：我的→订阅→列表/取消订阅 |
 | P1 | 订阅详情（`subscription_detail`） | `lib/pages/subscription_detail/` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：订阅→详情页 |
-| P2 | WebDAV 设置/备份（`webdav`） | `lib/pages/webdav/view.dart; lib/pages/setting/view.dart:96-99` | BiliPlus/Services/WebDAVClient.swift:1-263；BiliPlus/Views/WebDAVSettingsView.swift:1-360；BiliPlus/Services/SettingsStore.swift:588-720；BiliPlus/Views/SettingsView.swift:184-192；起点 `64c7929` | 已实现 | 实测 2026-12-21 iPhone 18 Pro 对本机 mock WebDAV（127.0.0.1:8765）：XCUITest `WebDAVUITests/testWebDAVBackup`、`testWebDAVRestore` passed；MKCOL 建目录、PROPFIND 207、PUT 2921 字节 88 项、GET 200 恢复 88 项；离线改 prefs（defaultQuality 16→80、appearance dark→system、danmakuFontSize 22→16）确认恢复立即生效；证据 `.build/p2-screens/webdav/w0-w3`、`r0-r1`、`notes.log`、`/tmp/webdav_mock.log`。未对公网真实 WebDAV 服务实测；不支持与 PiliPlus JSON 互导（文件名/格式前缀不同）；仅设置项，不含登录凭证/下载任务/播放记录 |
+| P2 | WebDAV 设置/备份（`webdav`） | `lib/pages/webdav/view.dart; lib/pages/setting/view.dart:96-99` | BiliPlus/Services/WebDAVClient.swift:1-263；BiliPlus/Views/WebDAVSettingsView.swift:1-360；BiliPlus/Services/SettingsStore.swift:588-720；BiliPlus/Views/SettingsView.swift:184-192；起点 `64c7929` | 已实现 | 实测 2026-12-21 iPhone 18 Pro 对本机 mock WebDAV（127.0.0.1:8765）：XCUITest `WebDAVUITests/testWebDAVBackup`、`testWebDAVRestore` passed；MKCOL 建目录、PROPFIND 207、PUT 2921 字节 88 项、GET 200 恢复 88 项；离线改 prefs（defaultQuality 16→80、appearance dark→system、danmakuFontSize 22→16）确认恢复立即生效；证据 `.build/p2-screens/webdav/w0-w3`、`r0-r1`、`notes.log`、`/tmp/webdav_mock.log`。未对公网真实 WebDAV 服务实测；不支持与 PiliPlus JSON 互导（文件名/格式前缀不同）；仅设置项，不含登录凭证/下载任务/播放记录  AdminQR `374a6e6` 复测通过：mock 服务 93 项 3097 字节备份→改设置→恢复→清除闭环，服务端日志单斜杠 `MKCOL /BiliPlus`、`PROPFIND /BiliPlus`、`PUT /BiliPlus/biliplus_settings_ios.json`（`.build/review-screenshots/p2-r4/`）；公网真实服务仍未实测 |
 | P2 | 内嵌网页容器（`webview`） | `lib/pages/webview/view.dart` | BiliPlus/Views/SafariView.swift；外链用 SFSafariViewController | 部分 | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：点专栏/外链→Safari 打开 |
 | P1 | 私信会话列表（`whisper`） | `lib/pages/whisper/view.dart; lib/pages/whisper/controller.dart` | BiliPlus/Views/MessagesView.swift:5-70；BiliPlus/Services/BiliService+IM.swift:50-80 | 部分 | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：我的→消息→私信→会话列表 |
 | P2 | 私信黑名单/屏蔽（`whisper_block`） | `lib/pages/whisper_block/` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：私信设置→屏蔽用户 |
@@ -173,46 +173,46 @@
 
 | 优先级 | 模块/功能 | PiliPlus 参考(路径:行) | BiliPlus 现状(文件:行 或「无」) | 状态 | 验收方式(模拟器操作路径/命令/接口) |
 |---|---|---|---|---|---|
-| P0 | 弹幕设置·弹幕开关 | `lib/pages/setting/models/dm_settings.dart:18` | SettingsStore.swift:227；BiliPlus/Views/DanmakuOverlay.swift:61 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→弹幕设置→弹幕开关：关闭后视频弹幕层隐藏，重进仍保持 |
-| P0 | 弹幕设置·启用点击弹幕 | `lib/pages/setting/models/dm_settings.dart:26` | SettingsStore.swift:228；BiliPlus/Views/DanmakuOverlay.swift:117-121 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→弹幕设置→启用点击弹幕：播放中点弹幕出现操作面板；关闭后不出现 |
-| P1 | 弹幕设置·弹幕行高 | `lib/pages/setting/models/dm_settings.dart:33` | SettingsStore.swift:232；BiliPlus/Views/DanmakuOverlay.swift:116 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→弹幕设置→弹幕行高：滑块调行高，弹幕轨道间距变化 |
+| P0 | 弹幕设置·弹幕开关 | `lib/pages/setting/models/dm_settings.dart:18` | SettingsStore.swift:227；BiliPlus/Views/DanmakuOverlay.swift:61 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→弹幕设置→弹幕开关：关闭后视频弹幕层隐藏，重进仍保持 |
+| P0 | 弹幕设置·启用点击弹幕 | `lib/pages/setting/models/dm_settings.dart:26` | SettingsStore.swift:228；BiliPlus/Views/DanmakuOverlay.swift:117-121 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→弹幕设置→启用点击弹幕：播放中点弹幕出现操作面板；关闭后不出现 |
+| P1 | 弹幕设置·弹幕行高 | `lib/pages/setting/models/dm_settings.dart:33` | SettingsStore.swift:232；BiliPlus/Views/DanmakuOverlay.swift:116 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→弹幕设置→弹幕行高：滑块调行高，弹幕轨道间距变化 |
 | P1 | 弹幕设置·显示会员彩色弹幕 | `lib/pages/setting/models/dm_settings.dart:43` | 已移除：`SettingsStore` 现无该属性，设置页无该开关 | 已移除（原只写不读） | 旧基线中该属性仅存值无消费，已在清理假开关时连同 UI 删除，当前 93 个设置键中不存在 |
 | P1 | 弹幕设置·合并弹幕 | `lib/pages/setting/models/dm_settings.dart:49` | SettingsStore.swift `danmakuMerge`；BiliPlus/Views/DanmakuOverlay.swift:80（按文本全局去重） | 部分（接通） | 源码按文本全局去重，非上游按时间窗合并 |
-| P1 | 动态设置·检查未读动态 | `lib/pages/setting/models/dyn_settings.dart:18` | SettingsStore.swift dynamicCheckInterval；RootTabView.swift:333、AccountStore.swift:173/250（周期检查未读） | 已接通（已实现） | 源码消费点已接通；未逐项点击实测（需要登录态未读数据） |
+| P1 | 动态设置·检查未读动态 | `lib/pages/setting/models/dyn_settings.dart:18` | SettingsStore.swift dynamicCheckInterval；RootTabView.swift:333、AccountStore.swift:173/250（周期检查未读） | 已实现（接通） | 源码消费点已接通；未逐项点击实测（需要登录态未读数据） |
 | P2 | 动态设置·显示动态警告/争议信息 | `lib/pages/setting/models/dyn_settings.dart:30` | 已移除：SettingsStore 无该属性，设置页无该开关（阶段 3/5 清理假开关时删除） | 已移除（原只写不读） | 当前 93 个设置键中不存在；不保留无行为开关 |
-| P1 | 动态设置·动态关键词过滤 | `lib/pages/setting/models/dyn_settings.dart:37` | SettingsStore.swift:250；BiliPlus/Views/FollowView.swift:36-44 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→动态设置→动态关键词过滤：设置→动态→关键词过滤输入词；关注页对应动态消失 |
+| P1 | 动态设置·动态关键词过滤 | `lib/pages/setting/models/dyn_settings.dart:37` | SettingsStore.swift:250；BiliPlus/Views/FollowView.swift:36-44 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→动态设置→动态关键词过滤：设置→动态→关键词过滤输入词；关注页对应动态消失 |
 | P2 | 动态设置·发布/转发动态反诈 | `lib/pages/setting/models/dyn_settings.dart:45` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→动态设置→发布/转发动态反诈：发布/转发后检查动态是否可见 |
 | P1 | 动态设置·屏蔽带货动态 | `lib/pages/setting/models/dyn_settings.dart:52` | SettingsStore.swift:251；BiliPlus/Views/FollowView.swift:33-35 | 部分（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→动态设置→屏蔽带货动态：仅按文本含「带货」「广告」过滤 |
 | P1 | 动态设置·动态/专栏详情页展示底部操作栏 | `lib/pages/setting/models/dyn_settings.dart:59` | SettingsStore.swift:252；BiliPlus/Views/FollowView.swift:228 | 部分（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→动态设置→动态/专栏详情页展示底部操作栏：仅动态卡片生效；无原生专栏详情页 |
-| P1 | 动态设置·动态展示 | `lib/pages/setting/models/dyn_settings.dart:65` | SettingsStore.swift:254 dynFilterTag；BiliPlus/Views/FollowView.swift:28-46；BiliPlus/Views/SettingsPages.swift:510-514 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→动态设置→动态展示：综合/仅视频/仅图文三档过滤关注页 |
-| P1 | 动态设置·显示动态互动内容 | `lib/pages/setting/models/dyn_settings.dart:74` | SettingsStore.swift showDynInteraction；FollowView.swift:369、DynamicDetailView.swift:37 | 已接通（已实现） | 源码消费点已接通；未逐项点击实测 |
+| P1 | 动态设置·动态展示 | `lib/pages/setting/models/dyn_settings.dart:65` | SettingsStore.swift:254 dynFilterTag；BiliPlus/Views/FollowView.swift:28-46；BiliPlus/Views/SettingsPages.swift:510-514 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→动态设置→动态展示：综合/仅视频/仅图文三档过滤关注页 |
+| P1 | 动态设置·显示动态互动内容 | `lib/pages/setting/models/dyn_settings.dart:74` | SettingsStore.swift showDynInteraction；FollowView.swift:369、DynamicDetailView.swift:37 | 已实现（接通） | 源码消费点已接通；未逐项点击实测 |
 | P2 | 其它设置·退出时最小化 | `lib/pages/setting/models/extra_settings.dart:43` | 无（桌面限定） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：桌面端行为，iOS 不适用 |
 | P2 | 其它设置·缓存路径 | `lib/pages/setting/models/extra_settings.dart:50` | 无（桌面限定） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：桌面端行为，iOS 不适用 |
 | P2 | 其它设置·允许三方APP访问私有存储 | `lib/pages/setting/models/extra_settings.dart:57` | 无（桌面限定） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：桌面端行为，iOS 不适用 |
-| P1 | 其它设置·空降助手 | `lib/pages/setting/models/extra_settings.dart:66` | SettingsStore.swift:277；BiliPlus/Services/BiliService+SponsorBlock.swift:13-49；BiliPlus/Views/PlayerView.swift:450-466 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→空降助手：开启后播放命中片段自动跳过并提示 |
+| P1 | 其它设置·空降助手 | `lib/pages/setting/models/extra_settings.dart:66` | SettingsStore.swift:277；BiliPlus/Services/BiliService+SponsorBlock.swift:13-49；BiliPlus/Views/PlayerView.swift:450-466 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→空降助手：开启后播放命中片段自动跳过并提示 |
 | P2 | 其它设置·番剧片头/片尾跳过类型 | `lib/pages/setting/models/extra_settings.dart:77` | SettingsStore.swift:274 skipSegments；BiliPlus/Services/BiliService+SponsorBlock.swift:37-42 | 部分（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→番剧片头/片尾跳过类型：仅空降助手类别过滤，无番剧专用片头片尾接口 |
 | P2 | 其它设置·禁用 SSL 证书验证 | `lib/pages/setting/models/extra_settings.dart:86` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→其它设置→禁用 SSL 证书验证：开启后自签证书请求可通过 |
-| P1 | 其它设置·使用外部浏览器打开链接 | `lib/pages/setting/models/extra_settings.dart:93` | SettingsStore.swift:264；BiliPlus/Views/SearchView.swift:529-530；BiliPlus/Views/MessagesView.swift | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→使用外部浏览器打开链接：搜索专栏/消息链接改用系统浏览器打开 |
+| P1 | 其它设置·使用外部浏览器打开链接 | `lib/pages/setting/models/extra_settings.dart:93` | SettingsStore.swift:264；BiliPlus/Views/SearchView.swift:529-530；BiliPlus/Views/MessagesView.swift | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→使用外部浏览器打开链接：搜索专栏/消息链接改用系统浏览器打开 |
 | P2 | 其它设置·横向滑动阈值 | `lib/pages/setting/models/extra_settings.dart:99` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→其它设置→横向滑动阈值：手势滑动触发阈值可调 |
 | P2 | 其它设置·刷新指示器高度 | `lib/pages/setting/models/extra_settings.dart:105` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→其它设置→刷新指示器高度：下拉刷新指示器高度变化 |
 | P2 | 其它设置·显示热门推荐 | `lib/pages/setting/models/extra_settings.dart:112` | 无；BiliPlus/Views/HomeView.swift:167-174 仅排行列表 | 无消费（未实现） | 未实现；补后模拟器：设置→其它设置→显示热门推荐：热门页出现每周必看/入站必刷入口 |
-| P0 | 其它设置·搜索建议 | `lib/pages/setting/models/extra_settings.dart:120` | SettingsStore.swift:260；BiliPlus/Views/SearchView.swift:90,112-129 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→搜索建议：输入关键词出现联想列表 |
-| P0 | 其它设置·记录搜索历史 | `lib/pages/setting/models/extra_settings.dart:126` | SettingsStore.swift:258,573-585 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→记录搜索历史：关闭后搜索不写入历史并清空已有 |
+| P0 | 其它设置·搜索建议 | `lib/pages/setting/models/extra_settings.dart:120` | SettingsStore.swift:260；BiliPlus/Views/SearchView.swift:90,112-129 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→搜索建议：输入关键词出现联想列表 |
+| P0 | 其它设置·记录搜索历史 | `lib/pages/setting/models/extra_settings.dart:126` | SettingsStore.swift:258,573-585 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→记录搜索历史：关闭后搜索不写入历史并清空已有 |
 | P2 | 其它设置·预览 Live Photo | `lib/pages/setting/models/extra_settings.dart:132` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→其它设置→预览 Live Photo：Live Photo 以视频方式预览 |
 | P2 | 其它设置·侧滑关闭二级页面 | `lib/pages/setting/models/extra_settings.dart:140` | 已移除：SettingsStore 无该属性，设置页无该开关（阶段 3/5 清理假开关时删除） | 已移除（原只写不读） | 当前 93 个设置键中不存在；不保留无行为开关 |
 | P2 | 其它设置·展示追番时间表 | `lib/pages/setting/models/extra_settings.dart:147` | 已移除：SettingsStore 无该属性，设置页无该开关（阶段 3/5 清理假开关时删除） | 已移除（原只写不读） | 当前 93 个设置键中不存在；不保留无行为开关 |
 | P2 | 其它设置·静默下载图片 | `lib/pages/setting/models/extra_settings.dart:154` | 已移除：SettingsStore 无该属性，设置页无该开关（阶段 3/5 清理假开关时删除） | 已移除（原只写不读） | 当前 93 个设置键中不存在；不保留无行为开关 |
 | P2 | 其它设置·长按/右键显示图片菜单 | `lib/pages/setting/models/extra_settings.dart:162` | 已移除：SettingsStore 无该属性，设置页无该开关（阶段 3/5 清理假开关时删除） | 已移除（原只写不读） | 当前 93 个设置键中不存在；不保留无行为开关 |
 | P1 | 其它设置·震动反馈 | `lib/pages/setting/models/extra_settings.dart:175` | SettingsStore.swift:265,593-596；BiliPlus/Views/HomeView.swift:110-112；BiliPlus/Views/RootTabView.swift:160-162；BiliPlus/Views/Components.swift:90-92 | 部分（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→震动反馈：仅三处选择反馈；点赞/投币/发送无触感 |
-| P1 | 其它设置·大家都在搜 | `lib/pages/setting/models/extra_settings.dart:179` | SettingsStore.swift:261；BiliPlus/Views/SearchView.swift:94 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→大家都在搜：搜索页显示/隐藏热搜榜 |
+| P1 | 其它设置·大家都在搜 | `lib/pages/setting/models/extra_settings.dart:179` | SettingsStore.swift:261；BiliPlus/Views/SearchView.swift:94 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→大家都在搜：搜索页显示/隐藏热搜榜 |
 | P1 | 其它设置·搜索发现 | `lib/pages/setting/models/extra_settings.dart:186` | SettingsStore.swift:262；BiliPlus/Views/SearchView.swift:94 | 部分（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→搜索发现：与「大家都在搜」共用同一 trending 列表，无独立数据源 |
-| P1 | 其它设置·搜索默认词 | `lib/pages/setting/models/extra_settings.dart:193` | SettingsStore.swift enableSearchWord；SearchView.swift:169,235（默认词展示） | 已接通（已实现） | 源码消费点：搜索页默认词；未逐项点击实测 |
+| P1 | 其它设置·搜索默认词 | `lib/pages/setting/models/extra_settings.dart:193` | SettingsStore.swift enableSearchWord；SearchView.swift:169,235（默认词展示） | 已实现（接通） | 源码消费点：搜索页默认词；未逐项点击实测 |
 | P1 | 其它设置·快速收藏 | `lib/pages/setting/models/extra_settings.dart:210` | SettingsStore.swift:298；BiliPlus/Views/VideoDetailView.swift:395-403 | 部分（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→快速收藏：开启后点收藏直接收进默认收藏夹；无长按选夹 |
-| P1 | 其它设置·启用AI总结 | `lib/pages/setting/models/extra_settings.dart:218` | SettingsStore.swift:299；BiliPlus/Views/VideoDetailView.swift:169-176,250-299 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→启用AI总结：开启后视频详情出现 AI 总结 |
-| P1 | 其它设置·消息页禁用"收到的赞"功能 | `lib/pages/setting/models/extra_settings.dart:225` | SettingsStore.swift:266；BiliPlus/Views/MessagesView.swift:13-15 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→消息页禁用"收到的赞"功能：消息页隐藏「收到的赞」tab |
+| P1 | 其它设置·启用AI总结 | `lib/pages/setting/models/extra_settings.dart:218` | SettingsStore.swift:299；BiliPlus/Views/VideoDetailView.swift:169-176,250-299 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→启用AI总结：开启后视频详情出现 AI 总结 |
+| P1 | 其它设置·消息页禁用"收到的赞"功能 | `lib/pages/setting/models/extra_settings.dart:225` | SettingsStore.swift:266；BiliPlus/Views/MessagesView.swift:13-15 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→消息页禁用"收到的赞"功能：消息页隐藏「收到的赞」tab |
 | P2 | 其它设置·启用HTTP/2 | `lib/pages/setting/models/extra_settings.dart:232` | 已移除：SettingsStore 无该属性，设置页无该开关（阶段 3/5 清理假开关时删除） | 已移除（原只写不读） | 当前 93 个设置键中不存在；不保留无行为开关 |
-| P2 | 其它设置·连接重试次数 | `lib/pages/setting/models/extra_settings.dart:239` | SettingsStore.swift:288；BiliPlus/Services/APIClient.swift:130 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→连接重试次数：改后请求失败重试次数变化（每次请求读取） |
-| P2 | 其它设置·连接重试间隔 | `lib/pages/setting/models/extra_settings.dart:245` | SettingsStore.swift:289；BiliPlus/Services/APIClient.swift:131 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→连接重试间隔：改后重试间隔变化（每次请求读取） |
+| P2 | 其它设置·连接重试次数 | `lib/pages/setting/models/extra_settings.dart:239` | SettingsStore.swift:288；BiliPlus/Services/APIClient.swift:130 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→连接重试次数：改后请求失败重试次数变化（每次请求读取） |
+| P2 | 其它设置·连接重试间隔 | `lib/pages/setting/models/extra_settings.dart:245` | SettingsStore.swift:289；BiliPlus/Services/APIClient.swift:131 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→连接重试间隔：改后重试间隔变化（每次请求读取） |
 | P2 | 其它设置·设置代理 | `lib/pages/setting/models/extra_settings.dart:252` | SettingsStore.swift:290；BiliPlus/Services/APIClient.swift:109-121 | 部分（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→设置代理：仅 HTTP/HTTPS host:port；单例首次创建后需重启生效 |
 | P2 | 其它设置·最大缓存大小 | `lib/pages/setting/models/extra_settings.dart:263` | SettingsStore.swift:291；BiliPlus/Services/APIClient.swift:103-108 | 部分（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→其它设置→最大缓存大小：仅 URLCache 磁盘上限；需重启生效 |
 | P2 | 其它设置·检查更新 | `lib/pages/setting/models/extra_settings.dart:269` | 已移除：SettingsStore 无该属性，设置页无该开关（阶段 3/5 清理假开关时删除） | 已移除（原只写不读） | 当前 93 个设置键中不存在；不保留无行为开关 |
@@ -220,7 +220,7 @@
 | P2 | 播放器设置·倾斜角度阈值 | `lib/pages/setting/models/play_settings.dart:43` | 无（Android 限定） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：Android 重力感应参数，iOS 不适用 |
 | P2 | 播放器设置·音量均衡 | `lib/pages/setting/models/play_settings.dart:48` | 无（Android 限定） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：Android 音量均衡，iOS 不适用 |
 | P2 | 播放器设置·超分辨率 | `lib/pages/setting/models/play_settings.dart:66` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→超分辨率：开启后高分辨率播放生效 |
-| P0 | 播放器设置·自动播放 | `lib/pages/setting/models/play_settings.dart:73` | SettingsStore.swift:205；BiliPlus/Views/VideoDetailView.swift:153-157；BiliPlus/Services/PlayerStore.swift:29 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→播放器设置→自动播放：进入详情页自动播放；关闭后进入为暂停 |
+| P0 | 播放器设置·自动播放 | `lib/pages/setting/models/play_settings.dart:73` | SettingsStore.swift:205；BiliPlus/Views/VideoDetailView.swift:153-157；BiliPlus/Services/PlayerStore.swift:29 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→播放器设置→自动播放：进入详情页自动播放；关闭后进入为暂停 |
 | P2 | 播放器设置·全屏显示锁定按钮 | `lib/pages/setting/models/play_settings.dart:80` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→全屏显示锁定按钮：全屏控件出现锁定按钮 |
 | P2 | 播放器设置·全屏显示截图按钮 | `lib/pages/setting/models/play_settings.dart:86` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→全屏显示截图按钮：全屏控件出现截图按钮 |
 | P2 | 播放器设置·全屏显示电池电量 | `lib/pages/setting/models/play_settings.dart:92` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→全屏显示电池电量：全屏显示电量 |
@@ -272,19 +272,19 @@
 | P1 | 隐私设置·黑名单管理 | `lib/pages/setting/models/privacy_settings.dart:16` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→隐私设置→黑名单管理：我的→设置→隐私→黑名单列表/移除 |
 | P2 | 隐私设置·buvid设置 | `lib/pages/setting/models/privacy_settings.dart:21` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→隐私设置→buvid设置：设备标识可查看/重置 |
 | P2 | 隐私设置·了解账号模式 | `lib/pages/setting/models/privacy_settings.dart:46` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→隐私设置→了解账号模式：账号模式说明页 |
-| P0 | 推荐流设置·首页推荐来源 | `lib/pages/setting/models/recommend_settings.dart:17` | SettingsStore.swift:199；BiliPlus/Services/BiliService.swift:42；BiliPlus/Views/SettingsPages.swift:16 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→推荐流设置→首页推荐来源：切换 app/web 后重进推荐流来源变化 |
-| P1 | 推荐流设置·保留首页推荐刷新 | `lib/pages/setting/models/recommend_settings.dart:23` | BiliPlus/Services/SettingsStore.swift `recommendKeepRefresh`（默认 true）；BiliPlus/Views/HomeView.swift `load(advance:)` 与 `videoGrid`/`refreshBoundaryTip` | 已实现 | 实测 2026-12-21 iPhone 18 Pro：XCUITest `P2FilterUITests/testRecommendFilterAndKeepRefresh` passed；日志 `[Recommend] refresh keepLast=true fresh=12 total=30 boundary=12`；AX `boundaryExists=2`（「上次看到这里」文案 + 分隔提示）；截图 `.build/p2-screens/filter/f2-kept-refresh.png`（新内容置顶）。刷新时新内容插到顶部、旧内容保留在分隔线下方；若服务端本页无新内容则不重复追加 |
+| P0 | 推荐流设置·首页推荐来源 | `lib/pages/setting/models/recommend_settings.dart:17` | SettingsStore.swift:199；BiliPlus/Services/BiliService.swift:42；BiliPlus/Views/SettingsPages.swift:16 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→推荐流设置→首页推荐来源：切换 app/web 后重进推荐流来源变化 |
+| P1 | 推荐流设置·保留首页推荐刷新 | `lib/pages/setting/models/recommend_settings.dart:23` | BiliPlus/Services/SettingsStore.swift `recommendKeepRefresh`（默认 true）；BiliPlus/Views/HomeView.swift `load(advance:)` 与 `videoGrid`/`refreshBoundaryTip` | 已实现（接通） | 实测 2026-12-21 iPhone 18 Pro：XCUITest `P2FilterUITests/testRecommendFilterAndKeepRefresh` passed；日志 `[Recommend] refresh keepLast=true fresh=12 total=30 boundary=12`；AX `boundaryExists=2`（「上次看到这里」文案 + 分隔提示）；截图 `.build/p2-screens/filter/f2-kept-refresh.png`（新内容置顶）。刷新时新内容插到顶部、旧内容保留在分隔线下方；若服务端本页无新内容则不重复追加 |
 | P2 | 推荐流设置·显示上次看到位置提示 | `lib/pages/setting/models/recommend_settings.dart:39` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→推荐流设置→显示上次看到位置提示：刷新后显示上次位置提示 |
 | P2 | 推荐流设置·点赞率 | `lib/pages/setting/models/recommend_settings.dart:55` | 无 | 无消费（未实现） | 未实现：推荐接口不返回可用的点赞率字段 |
-| P1 | 推荐流设置·标题关键词过滤 | `lib/pages/setting/models/recommend_settings.dart:63` | SettingsStore.swift `recommendTitleKeywords`；BiliPlus/Views/HomeView.swift `filteredRecommendations` | 已实现 | 源码按标题包含关键词丢弃；日志 `[Recommend] filter in=… droppedTitle=…`；本轮匿名实测分区过滤时同一过滤函数运行（droppedTitle=0），标题关键词丢弃为同一函数的既有分支，未单独注入关键词截图 |
-| P2 | 推荐流设置·分区关键词过滤 | `lib/pages/setting/models/recommend_settings.dart:72` | SettingsStore.swift `recommendPartitionKeywords`；BiliPlus/Models/Video.swift:128-129,207（新增 `tname`/`tid` 解码）；BiliPlus/Views/HomeView.swift `filteredRecommendations`；SettingsPages「首页与推荐」输入框 | 已实现 | 实测 2026-12-21 iPhone 18 Pro：离线设置关键词「单机游戏」，真机热搜推荐首屏日志 `[Recommend] filter in=20 kept=18 droppedPartition=2`；设置页输入框存在 `partitionFieldExists=true`（截图 `s1-home-settings-filters.png`）。分区名取接口 `tname`；搜索等无 tname 的内容不参与分区过滤 |
-| P2 | 推荐流设置·视频时长 | `lib/pages/setting/models/recommend_settings.dart:81` | SettingsStore.swift `recommendMinDurationSec/recommendMaxDurationSec`；HomeView.swift `filteredRecommendations` | 已实现 | 源码按 `duration` 过滤并在日志输出 `droppedDuration`；未单独注入阈值截图 |
-| P2 | 推荐流设置·播放量 | `lib/pages/setting/models/recommend_settings.dart:89` | SettingsStore.swift `recommendMinViews`；HomeView.swift `filteredRecommendations` | 已实现 | 源码按 `stats.view` 过滤并在日志输出 `droppedViews`；未单独注入阈值截图 |
-| P2 | 推荐流设置·已关注UP豁免推荐过滤 | `lib/pages/setting/models/recommend_settings.dart:96` | SettingsStore.swift `recommendExemptFollowed`；BiliPlus/Services/BiliService+Account.swift `followingMids(mid:maxPages:)`（`/x/relation/followings` 最多 4 页 200 个）；HomeView.swift `refreshFollowedMidsIfNeeded`/`filteredRecommendations` | 已实现（登录态待复测） | 开关在设置「首页与推荐」；匿名实测开启时 `exemptEnabled=true followedMids=0 exempted=0`（不崩溃、不请求关注列表）；登录后推荐加载时拉取关注 mid 集合（Task.detached，不受下拉刷新取消影响；已加载后缓存复用，开关关闭或账号变化才清空），命中者 `return true` 跳过全部过滤并在日志输出 `followedMids/dt/exempted`。AdminQR `1b4634d` 冷启动实测 `followings … collected=86`、`exempted=1`；校核发现下拉刷新时原实现被 `CancellationError` 取消导致 `followedMids=0`，已在后续 commit 修复（`followings cached` 日志 + 保留已有集合），**刷新批次豁免效果待 AdminQR 复测** |
+| P1 | 推荐流设置·标题关键词过滤 | `lib/pages/setting/models/recommend_settings.dart:63` | SettingsStore.swift `recommendTitleKeywords`；BiliPlus/Views/HomeView.swift `filteredRecommendations` | 已实现（接通） | 源码按标题包含关键词丢弃；日志 `[Recommend] filter in=… droppedTitle=…`；本轮匿名实测分区过滤时同一过滤函数运行（droppedTitle=0），标题关键词丢弃为同一函数的既有分支，未单独注入关键词截图 |
+| P2 | 推荐流设置·分区关键词过滤 | `lib/pages/setting/models/recommend_settings.dart:72` | SettingsStore.swift `recommendPartitionKeywords`；BiliPlus/Models/Video.swift:128-129,207（新增 `tname`/`tid` 解码）；BiliPlus/Views/HomeView.swift `filteredRecommendations`；SettingsPages「首页与推荐」输入框 | 已实现（接通） | 实测 2026-12-21 iPhone 18 Pro：离线设置关键词「单机游戏」，真机热搜推荐首屏日志 `[Recommend] filter in=20 kept=18 droppedPartition=2`；设置页输入框存在 `partitionFieldExists=true`（截图 `s1-home-settings-filters.png`）。分区名取接口 `tname`；搜索等无 tname 的内容不参与分区过滤 |
+| P2 | 推荐流设置·视频时长 | `lib/pages/setting/models/recommend_settings.dart:81` | SettingsStore.swift `recommendMinDurationSec/recommendMaxDurationSec`；HomeView.swift `filteredRecommendations` | 已实现（接通） | 源码按 `duration` 过滤并在日志输出 `droppedDuration`；未单独注入阈值截图 |
+| P2 | 推荐流设置·播放量 | `lib/pages/setting/models/recommend_settings.dart:89` | SettingsStore.swift `recommendMinViews`；HomeView.swift `filteredRecommendations` | 已实现（接通） | 源码按 `stats.view` 过滤并在日志输出 `droppedViews`；未单独注入阈值截图 |
+| P2 | 推荐流设置·已关注UP豁免推荐过滤 | `lib/pages/setting/models/recommend_settings.dart:96` | SettingsStore.swift `recommendExemptFollowed`；BiliPlus/Services/BiliService+Account.swift `followingMids(mid:maxPages:)`（`/x/relation/followings` 最多 4 页 200 个）；HomeView.swift `refreshFollowedMidsIfNeeded`/`filteredRecommendations` | 已实现（接通） | 开关在设置「首页与推荐」。匿名 iPhone 18 Pro：开启时 `exemptEnabled=true followedMids=0 exempted=0`（不请求关注列表、不崩溃）；`c03d15d` 起关注列表拉取放在 `Task.detached`（不受 `.task(id:)`/下拉刷新取消影响），已加载集合缓存复用（日志 `followings cached mid=… count=…`），拉取为空/失败不覆盖已有集合，仅开关关闭或账号变化时清空。AdminQR `1b4634d` 冷启动实测 `[Recommend] followings … collected=86`、`filter … followedMids=86 exempted=1`；同版下拉刷新复现 `CancellationError` → `followedMids=0` 缺陷，`c03d15d` 修复后匿名回归通过（`.build/p2_filter4.log`），**登录态下拉刷新批次 `followedMids=86`、`exempted≥1` 待 AdminQR 复测** |
 | P2 | 推荐流设置·过滤器也应用于详情页相关视频 | `lib/pages/setting/models/recommend_settings.dart:104` | 无 | 无消费（未实现） | 未实现：过滤器仅作用于首页推荐流 |
 | P2 | 评论设置·显示视频评论 | `lib/pages/setting/models/reply_settings.dart:21` | 无开关；BiliPlus/Views/VideoDetailView.swift:42-49 固定显示评论入口 | 无消费（未实现） | 未实现；补后模拟器：设置→评论设置→显示视频评论：关闭后视频页隐藏评论 |
 | P2 | 评论设置·显示番剧评论 | `lib/pages/setting/models/reply_settings.dart:27` | 无；BiliPlus/Views/BangumiView.swift:146-359 无评论入口 | 无消费（未实现） | 未实现；补后模拟器：设置→评论设置→显示番剧评论：番剧详情显示评论 |
-| P1 | 评论设置·评论折叠行数 | `lib/pages/setting/models/reply_settings.dart:33` | SettingsStore.swift:243；BiliPlus/Views/CommentsView.swift | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→评论设置→评论折叠行数：长评论按设定行数折叠 |
+| P1 | 评论设置·评论折叠行数 | `lib/pages/setting/models/reply_settings.dart:33` | SettingsStore.swift:243；BiliPlus/Views/CommentsView.swift | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→评论设置→评论折叠行数：长评论按设定行数折叠 |
 | P2 | 评论设置·记录评论 | `lib/pages/setting/models/reply_settings.dart:43` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→评论设置→记录评论：本地记录发过的评论 |
 | P2 | 评论设置·发评反诈 | `lib/pages/setting/models/reply_settings.dart:50` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→评论设置→发评反诈：发评后检查可见性 |
 | P2 | 评论设置·使用「哔哩发评反诈」检查评论 | `lib/pages/setting/models/reply_settings.dart:58` | 无（Android 限定） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：Android 发评反诈，iOS 不适用 |
@@ -296,7 +296,7 @@
 | P2 | 评论设置·线程式评论折叠阈值 | `lib/pages/setting/models/reply_settings.dart:100` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→评论设置→线程式评论折叠阈值：楼中楼按深度折叠 |
 | P2 | 评论设置·评论区搜索关键词 | `lib/pages/setting/models/reply_settings.dart:106` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→评论设置→评论区搜索关键词：评论区搜索关键词 |
 | P1 | 评论设置·默认展示评论区 | `lib/pages/setting/models/reply_settings.dart:114` | SettingsStore.swift:284；BiliPlus/Views/VideoDetailView.swift:180-191 | 部分（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→评论设置→默认展示评论区：开启后点「评论」弹 sheet，非默认切换 tab |
-| P1 | 评论设置·评论展示 | `lib/pages/setting/models/reply_settings.dart:121` | SettingsStore.swift:240；BiliPlus/Views/CommentsView.swift:8-17 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→评论设置→评论展示：热/新排序切换并重查 |
+| P1 | 评论设置·评论展示 | `lib/pages/setting/models/reply_settings.dart:121` | SettingsStore.swift:240；BiliPlus/Views/CommentsView.swift:8-17 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→评论设置→评论展示：热/新排序切换并重查 |
 | P2 | 评论设置·楼中楼评论展示 | `lib/pages/setting/models/reply_settings.dart:130` | 无；BiliPlus/Views/CommentsView.swift extraReplies 固定追加分页 | 无消费（未实现） | 未实现；补后模拟器：设置→评论设置→楼中楼评论展示：楼中楼热/新排序 |
 | P2 | 外观设置·显示窗口标题栏 | `lib/pages/setting/models/style_settings.dart:56` | 无（桌面限定） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：桌面端行为，iOS 不适用 |
 | P2 | 外观设置·显示托盘图标 | `lib/pages/setting/models/style_settings.dart:63` | 无（桌面限定） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：桌面端行为，iOS 不适用 |
@@ -316,7 +316,7 @@
 | P2 | 外观设置·点击表情显示 Tooltip | `lib/pages/setting/models/style_settings.dart:165` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→外观设置→点击表情显示 Tooltip：表情长按提示 |
 | P2 | 外观设置·列表宽度（dp）限制 | `lib/pages/setting/models/style_settings.dart:173` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→外观设置→列表宽度（dp）限制：平板/横屏列表最大宽度 |
 | P2 | 外观设置·播放页移除安全边距 | `lib/pages/setting/models/style_settings.dart:179` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→外观设置→播放页移除安全边距：播放页内容去安全区 |
-| P2 | 外观设置·视频播放页使用深色主题 | `lib/pages/setting/models/style_settings.dart:185` | SettingsStore.swift:224；BiliPlus/Views/PlayerView.swift:177 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→外观设置→视频播放页使用深色主题：开启后播放页强制深色 |
+| P2 | 外观设置·视频播放页使用深色主题 | `lib/pages/setting/models/style_settings.dart:185` | SettingsStore.swift:224；BiliPlus/Views/PlayerView.swift:177 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→外观设置→视频播放页使用深色主题：开启后播放页强制深色 |
 | P2 | 外观设置·动态页启用瀑布流 | `lib/pages/setting/models/style_settings.dart:191` | 无；BiliPlus/Views/FollowView.swift:129 LazyVStack 单列 | 无消费（未实现） | 未实现；补后模拟器：设置→外观设置→动态页启用瀑布流：动态页瀑布流布局 |
 | P2 | 外观设置·动态页UP主显示位置 | `lib/pages/setting/models/style_settings.dart:199` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→外观设置→动态页UP主显示位置：动态页 UP 主面板位置 |
 | P2 | 外观设置·动态页显示所有已关注UP主 | `lib/pages/setting/models/style_settings.dart:211` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→外观设置→动态页显示所有已关注UP主：动态页展开全部关注 UP |
@@ -333,11 +333,11 @@
 | P2 | 外观设置·查看大图质量 | `lib/pages/setting/models/style_settings.dart:315` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→外观设置→查看大图质量：大图查看清晰度 |
 | P2 | 外观设置·深色下图片颜色叠加 | `lib/pages/setting/models/style_settings.dart:325` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→外观设置→深色下图片颜色叠加：深色模式图片压暗 |
 | P2 | 外观设置·气泡提示不透明度 | `lib/pages/setting/models/style_settings.dart:339` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→外观设置→气泡提示不透明度：Toast 不透明度可调 |
-| P0 | 外观设置·主题模式 | `lib/pages/setting/models/style_settings.dart:349` | SettingsStore.swift:178；BiliPlus/Views/RootTabView.swift:148 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→外观设置→主题模式：切换跟随系统/浅色/深色立即生效 |
-| P1 | 外观设置·纯黑主题 | `lib/pages/setting/models/style_settings.dart:356` | SettingsStore.swift:185；BiliPlus/Views/WallpaperBackground.swift:15-16 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→外观设置→纯黑主题：深色+纯黑开关后背景变纯黑 |
+| P0 | 外观设置·主题模式 | `lib/pages/setting/models/style_settings.dart:349` | SettingsStore.swift:178；BiliPlus/Views/RootTabView.swift:148 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→外观设置→主题模式：切换跟随系统/浅色/深色立即生效 |
+| P1 | 外观设置·纯黑主题 | `lib/pages/setting/models/style_settings.dart:356` | SettingsStore.swift:185；BiliPlus/Views/WallpaperBackground.swift:15-16 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→外观设置→纯黑主题：深色+纯黑开关后背景变纯黑 |
 | P1 | 外观设置·应用主题 | `lib/pages/setting/models/style_settings.dart:368` | SettingsStore.swift:179,20-29；BiliPlus/Views/SettingsPages.swift:113 | 部分（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→外观设置→应用主题：仅 6 个固定主题色，无动态取色 |
 | P2 | 外观设置·我的页卡片 | `lib/pages/setting/models/style_settings.dart:374` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→外观设置→我的页卡片：我的页顶部卡片样式 |
-| P1 | 外观设置·默认启动页 | `lib/pages/setting/models/style_settings.dart:381` | SettingsStore.swift:222；BiliPlus/Views/RootTabView.swift:33-41 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→外观设置→默认启动页：改默认启动页后重启落在对应 tab |
+| P1 | 外观设置·默认启动页 | `lib/pages/setting/models/style_settings.dart:381` | SettingsStore.swift:222；BiliPlus/Views/RootTabView.swift:33-41 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→外观设置→默认启动页：改默认启动页后重启落在对应 tab |
 | P2 | 外观设置·滑动动画弹簧参数 | `lib/pages/setting/models/style_settings.dart:392` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→外观设置→滑动动画弹簧参数：弹簧参数可调 |
 | P1 | 外观设置·首页标签页 | `lib/pages/setting/models/style_settings.dart:405` | SettingsStore.swift:197-198；BiliPlus/Views/HomeView.swift:35-53 | 部分（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→外观设置→首页标签页：仅 5 类、可隐藏与排序；缺番剧 |
 | P1 | 外观设置·Navbar编辑 | `lib/pages/setting/models/style_settings.dart:418` | SettingsStore.swift:280,435-443；BiliPlus/Views/RootTabView.swift:68-71；BiliPlus/Views/SettingsPages.swift:219-230 | 部分（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→外观设置→Navbar编辑：仅开关标签，不可排序；含 4 类 |
@@ -351,13 +351,13 @@
 | P2 | 音视频设置·直播 CDN 设置 | `lib/pages/setting/models/video_settings.dart:64` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→音视频设置→直播 CDN 设置：直播 CDN host 可配 |
 | P2 | 音视频设置·CDN 测速 | `lib/pages/setting/models/video_settings.dart:70` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→音视频设置→CDN 测速：CDN 测速结果展示 |
 | P2 | 音视频设置·音频不跟随 CDN 设置 | `lib/pages/setting/models/video_settings.dart:77` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→音视频设置→音频不跟随 CDN 设置：音频走备用 URL |
-| P0 | 音视频设置·默认画质 | `lib/pages/setting/models/video_settings.dart:85` | SettingsStore.swift:206；BiliPlus/Views/PlayerView.swift:15 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→音视频设置→默认画质：设置默认画质后进视频按该 qn 起播 |
+| P0 | 音视频设置·默认画质 | `lib/pages/setting/models/video_settings.dart:85` | SettingsStore.swift:206；BiliPlus/Views/PlayerView.swift:15 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→音视频设置→默认画质：设置默认画质后进视频按该 qn 起播 |
 | P2 | 音视频设置·蜂窝网络画质 | `lib/pages/setting/models/video_settings.dart:92` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→音视频设置→蜂窝网络画质：蜂窝网络下使用较低画质 |
-| P0 | 音视频设置·默认音质 | `lib/pages/setting/models/video_settings.dart:99` | SettingsStore.swift:207；BiliPlus/Views/PlayerView.swift:381 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→音视频设置→默认音质：切换默认音质后音频轨选择变化 |
+| P0 | 音视频设置·默认音质 | `lib/pages/setting/models/video_settings.dart:99` | SettingsStore.swift:207；BiliPlus/Views/PlayerView.swift:381 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→音视频设置→默认音质：切换默认音质后音频轨选择变化 |
 | P2 | 音视频设置·蜂窝网络音质 | `lib/pages/setting/models/video_settings.dart:106` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→音视频设置→蜂窝网络音质：蜂窝网络下音质降档 |
 | P1 | 音视频设置·直播默认画质 | `lib/pages/setting/models/video_settings.dart:113` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→音视频设置→直播默认画质：直播间按默认画质起播 |
 | P2 | 音视频设置·蜂窝网络直播默认画质 | `lib/pages/setting/models/video_settings.dart:119` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→音视频设置→蜂窝网络直播默认画质：蜂窝下直播画质 |
-| P1 | 音视频设置·首选解码格式 | `lib/pages/setting/models/video_settings.dart:126` | SettingsStore.swift:208；BiliPlus/Views/PlayerView.swift:379 | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→音视频设置→首选解码格式：切换 AVC/HEVC/AV1 后选轨变化 |
+| P1 | 音视频设置·首选解码格式 | `lib/pages/setting/models/video_settings.dart:126` | SettingsStore.swift:208；BiliPlus/Views/PlayerView.swift:379 | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；模拟器：设置→音视频设置→首选解码格式：切换 AVC/HEVC/AV1 后选轨变化 |
 | P2 | 音视频设置·蜂窝网络首选解码格式 | `lib/pages/setting/models/video_settings.dart:133` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→音视频设置→蜂窝网络首选解码格式：蜂窝下解码格式 |
 | P2 | 音视频设置·音频输出设备 | `lib/pages/setting/models/video_settings.dart:141` | 无（Android 限定） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：Android 音频输出，iOS 不适用 |
 | P2 | 音视频设置·缓冲大小 | `lib/pages/setting/models/video_settings.dart:147` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→音视频设置→缓冲大小：缓冲大小可调 |
@@ -367,8 +367,8 @@
 | P2 | 音视频设置·自动同步 | `lib/pages/setting/models/video_settings.dart:175` | 无（mpv 参数） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：mpv 参数，AVPlayer 不适用 |
 | P2 | 音视频设置·视频同步 | `lib/pages/setting/models/video_settings.dart:181` | 无（mpv 参数） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：mpv 参数，AVPlayer 不适用 |
 | P2 | 音视频设置·硬解模式 | `lib/pages/setting/models/video_settings.dart:187` | 无（mpv 参数） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：mpv 参数，AVPlayer 不适用 |
-| P2 | WebDAV 设置（setting/view.dart 分组） | `lib/pages/setting/view.dart:96-99；lib/pages/webdav/view.dart` | BiliPlus/Views/WebDAVSettingsView.swift:7-360；路线 `Route.webDAV`；起点 `64c7929` | 已实现 | 实测 2026-12-21 iPhone 18 Pro（同 webdav 行）：设置→WebDAV 备份→地址/用户/密码/目录→测试连接→备份→恢复；凭据存钥匙串（服务 com.biliplus.webdav），密码不回显不写日志；证据 `.build/p2-screens/webdav/` |
-| P2 | 关于（setting/view.dart 分组） | `lib/pages/setting/view.dart:100-103；lib/pages/about/view.dart` | BiliPlus/Views/SettingsPages.swift:941-985 AboutView | 接通（已实现） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；设置→关于 BiliPlus→版本/项目说明 |
+| P2 | WebDAV 设置（setting/view.dart 分组） | `lib/pages/setting/view.dart:96-99；lib/pages/webdav/view.dart` | BiliPlus/Views/WebDAVSettingsView.swift:7-360；路线 `Route.webDAV`；起点 `64c7929` | 已实现（接通） | 实测 2026-12-21 iPhone 18 Pro 与 AdminQR `374a6e6`（同 webdav 行）：设置→WebDAV 备份→地址/用户/密码（SecureField）/目录→测试连接（HTTP 207）→备份（93 项 3097 字节）→恢复（93 项立即生效）→清除配置；凭据存钥匙串（com.biliplus.webdav），密码不回显不写日志；证据 `.build/p2-screens/webdav/`、`.build/review-screenshots/p2-r4/`；公网真实服务未实测 |
+| P2 | 关于（setting/view.dart 分组） | `lib/pages/setting/view.dart:100-103；lib/pages/about/view.dart` | BiliPlus/Views/SettingsPages.swift:941-985 AboutView | 已实现（接通） | 阶段 3/4/5 已有模拟器实测证据（见 README 与 .build/ 截图目录；未逐项单列处按源码消费点）；设置→关于 BiliPlus→版本/项目说明 |
 
 ## 使用约定
 
@@ -393,4 +393,4 @@
 | 高能进度条 / 看点、双击快进、手势调亮度/音量、PiP 设置开关、缓冲/超分等播放器 P2 项 | 未实现 | 超出 AVPlayer 原生控件与当前手势范围；旧的无消费属性（`fullScreenGesture`、`enableHardwareDecode` 等）已从代码与设置页移除 |
 | 推荐过滤：点赞率、显示上次看到位置提示、过滤器应用于详情页相关视频 | 未实现 | 见对应表 B 行；接口不返回可用点赞率字段 |
 | 设置内搜索、订阅管理/详情、入站必刷/每周必看、UP 空间更多 tab（专栏/音频/合集/点赞/小店/收藏/搜索）、视频笔记、番剧点评（`pgc_review`）、图片保存面板、站内好友分享、登录设备/登录记录、话题/投票发布等 | 未实现 | 见对应表 A 行，本 App 无对应页面/服务 |
-| 登录态复测项：已关注 UP 豁免效果、弹幕关键词/正则屏蔽出帧前后对比、WebDAV 公网真实服务 | 已实现待复测 | 匿名 iPhone 18 Pro 已验证分区关键词过滤（`droppedPartition=2`）、保留刷新（`fresh=12 total=30 boundary=12`）、弹幕屏蔽设置控件、WebDAV 对 mock 服务 93 项备份/恢复/路径规范化；登录态豁免与弹幕出帧对比由管理员/校核在 AdminQR 复测；WebDAV 公网真实服务未实测（仅 Basic 认证） |
+| 登录态/补证项：已关注 UP 刷新批次豁免、弹幕屏蔽同时间点前后对照（含正则）、WebDAV 公网真实服务 | 部分已验证，待补证 | 已关注 UP 豁免：`1b4634d` AdminQR 冷启动通过（followings 86 个、exempted=1），同日复现下拉刷新 `CancellationError → followedMids=0` 缺陷；`c03d15d` 改为 Task.detached + 缓存复用 + 空结果不覆盖已有集合，匿名 iPhone 18 Pro 回归通过（未登录不请求关注列表、不崩溃），刷新批次登录态豁免待 AdminQR 复测。弹幕屏蔽：关键词「哈」经设置 UI 写入并经 plist 确认，`BV1WGUpzVEkW` 播放正常、屏蔽运行帧未见含「哈」弹幕且其他弹幕仍在，但缺同时间点开关前后严格对照、正则 `^哈+` 未实测，仅部分验证。WebDAV：`374a6e6` AdminQR 实测 93 项备份/恢复/清除与单斜杠路径通过（`.build/review-screenshots/p2-r4/`）；公网真实 WebDAV 服务未实测（仅 Basic 认证）。其余匿名已验：分区关键词过滤 `in=20 kept=18 droppedPartition=2`、保留刷新 `fresh=12 total=30 boundary=12`（AX 含「上次看到这里」，交界画面未在截图中目检到）；AdminQR `1b4634d` 已通过分区过滤、保留刷新、设置新控件与文案修正 |
