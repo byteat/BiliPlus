@@ -124,8 +124,22 @@ struct HomeView: View {
 
     /// 搜索入口统一放在底栏右侧独立圆形玻璃按钮（参考 ref_6232），首页顶栏不再重复放置
     private var header: some View {
-        tabs
-            .padding(.vertical, 2)
+        HStack(spacing: 8) {
+            tabs
+            NavigationLink(value: Route.search) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .hitArea44()
+            .appGlass(.circle)
+            .accessibilityLabel("搜索")
+            .accessibilityIdentifier("top-search-button")
+        }
+        .padding(.vertical, 2)
     }
 
     /// 普通字号：单行横向滚动分段；辅助功能大字号：两列流式换行，六个标签全部可达、不截断。

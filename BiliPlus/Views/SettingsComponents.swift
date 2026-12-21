@@ -96,15 +96,23 @@ struct SettingsFooterText: View {
 
 struct SettingsGroup<Content: View>: View {
     @ViewBuilder let content: () -> Content
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         VStack(spacing: 0) {
             content()
         }
-        .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
+        .background {
+            if reduceTransparency {
+                shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+            } else {
+                ZStack {
+                    shape.fill(Color(uiColor: .systemBackground).opacity(0.42))
+                    shape.glassEffect(Glass.regular, in: shape)
+                }
+            }
+        }
         .appSurfaceBorder(cornerRadius: 14)
     }
 }

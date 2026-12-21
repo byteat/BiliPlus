@@ -26,6 +26,23 @@ struct ProfileView: View {
     var body: some View {
         ScrollView {
             VStack(spacing: 18) {
+                HStack {
+                    Spacer(minLength: 0)
+                    NavigationLink(value: Route.search) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(Color.primary)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .hitArea44()
+                    .appGlass(.circle)
+                    .accessibilityLabel("搜索")
+                    .accessibilityIdentifier("top-search-button")
+                }
+                .padding(.horizontal, 4)
+
                 if AccountStore.shared.isSignedIn {
                     profileCard
                 } else {

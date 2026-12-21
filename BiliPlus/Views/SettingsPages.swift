@@ -1036,7 +1036,8 @@ struct AboutView: View {
             SectionHeader(title: L10n.t("项目说明", "About"))
             SettingsGroup {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("BiliPlus 是学习用途的独立实现，界面与功能设计参考 PiliPlus（GPL-3.0）与 Apple Human Interface Guidelines。")
+                    Text("BiliPlus 是学习用途的独立实现，功能与信息架构参考 PiliPlus（GPL-3.0），部分交互与视觉参考 MiniBili 公开资料与 Apple Human Interface Guidelines。")
+                    Text("本项目借助 DeepSeek Harness 完成开发与测试。")
                     Text("• 所有请求直接发送到 B 站公开接口，没有自有服务器\n• 登录凭证只保存在系统钥匙串\n• 不包含广告、跟踪器或内购")
                 }
                 .font(.footnote)
@@ -1049,6 +1050,8 @@ struct AboutView: View {
             SettingsGroup {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("PiliPlus / PiliPala 社区")
+                    Text("MiniBili 公开资料")
+                    Text("DeepSeek Harness")
                     Text("Apple SwiftUI · Liquid Glass · AVFoundation")
                     Text("bilibili-API-collect 接口文档")
                 }

@@ -101,19 +101,28 @@ struct GlassCard<Content: View>: View {
     }
 
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         content
-            .background(
-                Color(uiColor: .secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-            )
+            .background {
+                if reduceTransparency {
+                    // Reduce Transparency：不透明系统底色，保证文字可读
+                    shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+                } else {
+                    // 阶段 6：全 App 卡片统一真液态玻璃；半透明 tint 保证深浅色文字可读
+                    ZStack {
+                        shape.fill(Color(uiColor: .systemBackground).opacity(0.42))
+                        shape.glassEffect(Glass.regular, in: shape)
+                    }
+                }
+            }
             .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(
-                        Color(uiColor: .separator),
-                        lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.5
-                    )
+                shape.stroke(
+                    Color(uiColor: .separator),
+                    lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.5
+                )
             )
             .shadow(color: .black.opacity(colorSchemeContrast == .increased ? 0 : 0.04), radius: 10, x: 0, y: 2)
     }
@@ -320,5 +329,25 @@ struct PillLabel: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+    }
+}
+
+/// 阶段 6：顶部最右侧搜索按钮（底栏搜索钮移除后，各主 tab 通用入口）
+struct TopSearchButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 16, weight: .semibold))
+                .foregroundStyle(Color.primary)
+                .frame(width: 36, height: 36)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .hitArea44()
+        .appGlass(.circle)
+        .accessibilityLabel("搜索")
+        .accessibilityIdentifier("top-search-button")
     }
 }

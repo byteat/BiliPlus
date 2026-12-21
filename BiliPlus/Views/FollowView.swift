@@ -222,6 +222,19 @@ struct FollowView: View {
 
             Spacer(minLength: 0)
 
+            NavigationLink(value: Route.search) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 36, height: 36)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .hitArea44()
+            .appGlass(.circle)
+            .accessibilityLabel("搜索")
+            .accessibilityIdentifier("top-search-button")
+
             Button {
                 showPublish = true
             } label: {

@@ -19,7 +19,7 @@ enum AppTab: Int, Identifiable, CaseIterable {
         case .category: return L10n.t("分区", "Categories", traditional: "分區")
         case .mine: return L10n.t("我的", "Me", traditional: "我的")
         case .search: return L10n.t("搜索", "Search", traditional: "搜尋")
-        case .favorites: return L10n.t("收藏", "Favorites", traditional: "收藏")
+        case .favorites: return L10n.t("稍后再看", "Watch Later", traditional: "稍後再看")
         }
     }
     var symbol: String {
@@ -29,7 +29,7 @@ enum AppTab: Int, Identifiable, CaseIterable {
         case .category: return "square.grid.2x2.fill"
         case .mine: return "person.crop.circle.fill"
         case .search: return "magnifyingglass"
-        case .favorites: return "heart.fill"
+        case .favorites: return "clock.arrow.circlepath"
         }
     }
 }
@@ -180,7 +180,7 @@ struct RootTabView: View {
         case .category: CategoryView()
         case .mine: ProfileView()
         case .search: SearchView()
-        case .favorites: FavoritesView()
+        case .favorites: WatchLaterView()
         }
     }
 
@@ -394,28 +394,33 @@ struct RootTabView: View {
                                             .accessibilityHidden(true)
                                     }
                                 }
-                                Text(tab.title)
-                                    .font(.caption.weight(selection == tab ? .semibold : .regular))
-                                    .foregroundStyle(Color.primary)
+                                if tab != .favorites {
+                                    Text(tab.title)
+                                        .font(.caption.weight(selection == tab ? .semibold : .regular))
+                                        .foregroundStyle(Color.primary)
+                                }
                             }
                             .frame(maxWidth: .infinity)
                             .frame(minHeight: 44)
-                            .padding(.vertical, 4)
                             .background {
                                 if selection == tab {
-                                    if reduceMotion {
-                                        Capsule().fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
-                                    } else {
-                                        Capsule()
-                                            .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
-                                            .matchedGeometryEffect(id: "dockSelection", in: dockNamespace)
+                                    // 选中印记与底栏外容器同曲率：满高的 Capsule 切片，弧度贴合边缘
+                                    Group {
+                                        if reduceMotion {
+                                            Capsule().fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
+                                        } else {
+                                            Capsule()
+                                                .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
+                                                .matchedGeometryEffect(id: "dockSelection", in: dockNamespace)
+                                        }
                                     }
+                                    .padding(.vertical, 0)
                                 }
                             }
                             .contentShape(Capsule())
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(dockBadge(for: tab).map { "\(tab.title)，\($0 == "•" ? "有新动态" : "\($0) 条未读")" } ?? tab.title)
+                        .accessibilityLabel(tab == .favorites ? "稍后再看" : (dockBadge(for: tab).map { "\(tab.title)，\($0 == "•" ? "有新动态" : "\($0) 条未读")" } ?? tab.title))
                         .accessibilityAddTraits(selection == tab ? .isSelected : [])
                     }
                 }
@@ -425,22 +430,7 @@ struct RootTabView: View {
                 .appGlass(.capsule)
                 // 底栏属于导航 chrome：限制最大字号档位，避免 AX 字号下图标/文字溢出胶囊
                 .dynamicTypeSize(.large ... .xxLarge)
-                if !SettingsStore.shared.isTabEnabled(.search) {
-                    Button {
-                        path.append(Route.search)
-                    } label: {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 17, weight: .semibold))
-                            .foregroundStyle(Color.primary)
-                            .frame(width: 46, height: 46)
-                            .background(Color(uiColor: .systemBackground).opacity(0.78), in: Circle())
-                            .appGlass(.circle)
-                            .hitArea44()
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("搜索")
-                    .padding(.leading, 6)
-                }
+                // 搜索入口已移到各主 tab 顶栏最右（底栏不再放独立搜索钮）
                 Spacer(minLength: 0)
             }
             .frame(width: proxy.size.width)
