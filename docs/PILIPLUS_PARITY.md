@@ -160,7 +160,7 @@
 | P1 | 空降助手（SponsorBlock）（`sponsor_block`） | `lib/pages/sponsor_block/` | BiliPlus/Views/SettingsPages.swift:588-639；BiliPlus/Services/BiliService+SponsorBlock.swift:13-49；BiliPlus/Views/PlayerView.swift:450-466 | 已实现 | 源码存在，未运行验证；模拟器：设置→空降助手→开关/片段类型/服务器；播放命中片段自动跳过 |
 | P1 | 订阅管理（合集/番剧）（`subscription`） | `lib/pages/subscription/view.dart; lib/pages/subscription/controller.dart` | 无 | 未实现 | 未实现；待实现后模拟器：我的→订阅→列表/取消订阅 |
 | P1 | 订阅详情（`subscription_detail`） | `lib/pages/subscription_detail/` | 无 | 未实现 | 未实现；待实现后模拟器：订阅→详情页 |
-| P2 | WebDAV 设置/备份（`webdav`） | `lib/pages/webdav/view.dart; lib/pages/setting/view.dart:96-99` | 无 | 未实现 | 未实现；待实现后模拟器：设置→WebDAV 设置→配置→备份/恢复 |
+| P2 | WebDAV 设置/备份（`webdav`） | `lib/pages/webdav/view.dart; lib/pages/setting/view.dart:96-99` | BiliPlus/Services/WebDAVClient.swift:1-263；BiliPlus/Views/WebDAVSettingsView.swift:1-360；BiliPlus/Services/SettingsStore.swift:588-720；BiliPlus/Views/SettingsView.swift:184-192；起点 `64c7929` | 已实现 | 实测 2026-12-21 iPhone 18 Pro 对本机 mock WebDAV（127.0.0.1:8765）：XCUITest `WebDAVUITests/testWebDAVBackup`、`testWebDAVRestore` passed；MKCOL 建目录、PROPFIND 207、PUT 2921 字节 88 项、GET 200 恢复 88 项；离线改 prefs（defaultQuality 16→80、appearance dark→system、danmakuFontSize 22→16）确认恢复立即生效；证据 `.build/p2-screens/webdav/w0-w3`、`r0-r1`、`notes.log`、`/tmp/webdav_mock.log`。未对公网真实 WebDAV 服务实测；不支持与 PiliPlus JSON 互导（文件名/格式前缀不同）；仅设置项，不含登录凭证/下载任务/播放记录 |
 | P2 | 内嵌网页容器（`webview`） | `lib/pages/webview/view.dart` | BiliPlus/Views/SafariView.swift；外链用 SFSafariViewController | 部分 | 源码存在，未运行验证；模拟器：点专栏/外链→Safari 打开 |
 | P1 | 私信会话列表（`whisper`） | `lib/pages/whisper/view.dart; lib/pages/whisper/controller.dart` | BiliPlus/Views/MessagesView.swift:5-70；BiliPlus/Services/BiliService+IM.swift:50-80 | 部分 | 源码存在，未运行验证；模拟器：我的→消息→私信→会话列表 |
 | P2 | 私信黑名单/屏蔽（`whisper_block`） | `lib/pages/whisper_block/` | 无 | 未实现 | 未实现；待实现后模拟器：私信设置→屏蔽用户 |
@@ -367,7 +367,7 @@
 | P2 | 音视频设置·自动同步 | `lib/pages/setting/models/video_settings.dart:175` | 无（mpv 参数） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：mpv 参数，AVPlayer 不适用 |
 | P2 | 音视频设置·视频同步 | `lib/pages/setting/models/video_settings.dart:181` | 无（mpv 参数） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：mpv 参数，AVPlayer 不适用 |
 | P2 | 音视频设置·硬解模式 | `lib/pages/setting/models/video_settings.dart:187` | 无（mpv 参数） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：mpv 参数，AVPlayer 不适用 |
-| P2 | WebDAV 设置（setting/view.dart 分组） | `lib/pages/setting/view.dart:96-99；lib/pages/webdav/view.dart` | 无 | 无消费（未实现） | 未实现；设置→WebDAV→配置服务器→备份/恢复 |
+| P2 | WebDAV 设置（setting/view.dart 分组） | `lib/pages/setting/view.dart:96-99；lib/pages/webdav/view.dart` | BiliPlus/Views/WebDAVSettingsView.swift:7-360；路线 `Route.webDAV`；起点 `64c7929` | 已实现 | 实测 2026-12-21 iPhone 18 Pro（同 webdav 行）：设置→WebDAV 备份→地址/用户/密码/目录→测试连接→备份→恢复；凭据存钥匙串（服务 com.biliplus.webdav），密码不回显不写日志；证据 `.build/p2-screens/webdav/` |
 | P2 | 关于（setting/view.dart 分组） | `lib/pages/setting/view.dart:100-103；lib/pages/about/view.dart` | BiliPlus/Views/SettingsPages.swift:941-985 AboutView | 接通（已实现） | 源码存在，未运行验证；设置→关于 BiliPlus→版本/项目说明 |
 
 ## 使用约定
