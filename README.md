@@ -110,6 +110,7 @@ xcodebuild -project BiliPlus.xcodeproj -scheme BiliPlus -configuration Debug \
 - **下载断点续传跨重启**：同一次运行内暂停/继续使用 URLSession `resumeData` 续传；进行中/暂停/失败任务会持久化（重开 App 队列仍在，恢复为「已暂停」并可点继续），但跨进程复用 resumeData 的续传未在真机实测；暂停后直接重试会从 0 重新下载。
 - **离线播放**：下载完成后播放器优先读取本地 mp4（实测重开 App 从本地文件播放并续播 13.5s）；模拟器未单独切换飞行模式/断网验证。
 - **推荐流过滤**：标题关键词、分区关键词（按接口 `tname`）、最短/最长时长、最低播放量由 `HomeView.filteredRecommendations` 在客户端过滤，接口单页返回条数会随之减少；「已关注 UP 豁免」需登录并拉取关注列表（最多 4 页 200 个），匿名仅验证开关与不崩溃，豁免效果待登录态复测；点赞率、上次看到位置提示、详情页相关视频过滤未实现。
-- **弹幕屏蔽**：仅支持内容关键词与正则（每行一个），在 `DanmakuOverlay` 排班前过滤；发送者 uid 未从 protobuf 分段接口解析，按用户屏蔽、高能进度条未实现。
+- **弹幕屏蔽**：仅支持内容关键词与正则（每行一个），在 `DanmakuOverlay` 排班前过滤；发送者 uid 未从 protobuf 分段接口解析，按用户屏蔽、高能进度条未实现。匿名只验证了设置页输入框存在，播放出帧前后对比待登录态复测。
+- **DLNA 投屏**：未实现，仅有系统 AirPlay 路由按钮；没有 SSDP 发现或 UPnP AVTransport 推送，也未做 DLNA mock 设备实测。
 - **P2 长尾未实现清单**：DLNA 投屏（仅系统 AirPlay）、音乐/热歌榜、课程（cheese）/漫画（comic）、粉丝勋章/粉丝列表/关注列表/黑名单/硬币/经验记录、评论搜索/发图/官方表情、直播增强（分区、开播提醒、弹幕屏蔽、SuperChat/贡献榜/舰长、清晰度切换）、设置内搜索、UP 空间更多 tab、番剧点评等，详见 `docs/PILIPLUS_PARITY.md`。
 - **WebDAV 备份/恢复**：地址/用户/目录存本机，密码存钥匙串（`com.biliplus.webdav`），不写日志。备份文件 `biliplus_settings_ios.json` 含 93 项设置（`biliplus.settings.v1`），不含登录凭证、下载任务、播放记录与搜索历史以外的本机数据。2026-12-21 在 iPhone 18 Pro 对模拟器内自建的本机 WebDAV mock 服务实测 MKCOL/PROPFIND/PUT/GET 与恢复生效；**公网真实 WebDAV 服务（坚果云等）未实测**，仅支持 Basic 认证（不支持 Digest/OAuth），备份格式与 PiliPlus 的设置文件不互通。

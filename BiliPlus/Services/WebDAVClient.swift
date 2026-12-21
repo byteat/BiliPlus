@@ -153,6 +153,9 @@ struct WebDAVClient {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
         var path = components?.path ?? ""
         if !path.hasPrefix("/") { path = "/" + path }
+        // 规范化：去掉尾部斜杠（base URL 以 "/" 结尾时曾拼出 //BiliPlus），空路径视为根
+        while path.count > 1 && path.hasSuffix("/") { path.removeLast() }
+        if path == "/" { path = "" }
         if dir != nil || fileName != nil {
             let segments = dir ?? config.normalizedDirectory
             for segment in segments.split(separator: "/") {
