@@ -122,19 +122,19 @@ struct HomeView: View {
 
     // MARK: - 顶栏（PiliPlus 布局：搜索框 + 头像 + 下划线标签）
 
-    /// 搜索入口统一放在底栏右侧独立圆形玻璃按钮（参考 ref_6232），首页顶栏不再重复放置
+    /// 顶栏最右搜索按钮（阶段 6：直径与 tabs 胶囊同高 40pt）
     private var header: some View {
         HStack(spacing: 8) {
             tabs
             NavigationLink(value: Route.search) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color.primary)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 40, height: 40)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
-            .hitArea44()
+            .frame(width: 40, height: 40)
             .appGlass(.circle)
             .accessibilityLabel("搜索")
             .accessibilityIdentifier("top-search-button")
@@ -171,11 +171,12 @@ struct HomeView: View {
                         tabButton(item, fixedWidth: true)
                     }
                 }
-                .padding(4)
+                .padding(3)
+                .frame(height: 40)
                 .appGlass(.capsule)
             }
             .scrollClipDisabled()
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 40, alignment: .leading)
         }
     }
 
@@ -186,26 +187,31 @@ struct HomeView: View {
             }
         } label: {
             Text(item.title)
-                .font(.subheadline.weight(feed == item ? .semibold : .regular))
+                .font(.footnote.weight(feed == item ? .semibold : .regular))
                 .foregroundStyle(feed == item ? .white : .primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .fixedSize(horizontal: fixedWidth, vertical: false)
                 .padding(.horizontal, fixedWidth ? 8 : 10)
                 .frame(maxWidth: fixedWidth ? nil : .infinity)
-                .frame(minHeight: 44)
+                // 视觉高度 34pt（缩小），命中区仍 ≥44pt
+                .frame(height: 34)
                 .background {
                     if feed == item {
-                        if reduceMotion {
-                            Capsule().fill(SettingsStore.shared.accent.fillColor)
-                        } else {
-                            Capsule()
-                                .fill(SettingsStore.shared.accent.fillColor)
-                                .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
+                        Group {
+                            if reduceMotion {
+                                Capsule().fill(SettingsStore.shared.accent.fillColor)
+                            } else {
+                                Capsule()
+                                    .fill(SettingsStore.shared.accent.fillColor)
+                                    .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
+                            }
                         }
                     }
                 }
                 .contentShape(Capsule())
+                .frame(height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(feed == item ? .isSelected : [])

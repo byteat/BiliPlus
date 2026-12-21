@@ -367,21 +367,46 @@ struct RootTabView: View {
         GeometryReader { proxy in
             let horizontalInset: CGFloat = 16
             let available = max(proxy.size.width - horizontalInset * 2, 0)
-            let preferred = CGFloat(visibleTabs.count) * 70 + 12
-            let dockWidth = min(available, max(preferred, 216))
+            let dockHeight = min(self.dockHeight, 84)
+            let slotCount = max(visibleTabs.count, 1)
+            // 四个纯图标入口：每槽 60pt 足够容纳 44pt 命中区；底栏宽度按槽位数计算
+            let preferred = CGFloat(slotCount) * 60
+            let dockWidth = min(available, max(preferred, 232))
+            let slotWidth = dockWidth / CGFloat(slotCount)
+            let selectedIndex = max(0, visibleTabs.firstIndex(of: selection) ?? 0)
+
             HStack {
                 Spacer(minLength: 0)
-                HStack(spacing: 0) {
-                    ForEach(visibleTabs) { tab in
-                        Button {
-                            withAnimation(reduceMotion ? nil : MotionToken.selection) {
-                                selection = tab
-                            }
-                        } label: {
-                            VStack(spacing: 3) {
+                // 选中印记放在容器层级：与外容器同高 dockHeight → 半径同为 dockHeight/2，曲率/同心一致
+                ZStack(alignment: .leading) {
+                    // 选中印记：满高 Capsule，水平居中于选中槽位
+                    Group {
+                        if reduceMotion {
+                            Capsule()
+                                .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
+                                .frame(width: slotWidth, height: dockHeight)
+                                .offset(x: CGFloat(selectedIndex) * slotWidth)
+                        } else {
+                            Capsule()
+                                .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
+                                .frame(width: slotWidth, height: dockHeight)
+                                .offset(x: CGFloat(selectedIndex) * slotWidth)
+                                .matchedGeometryEffect(id: "dockSelection", in: dockNamespace)
+                        }
+                    }
+                    .allowsHitTesting(false)
+
+                    // 图标行：全部仅图标无文字，每槽命中区 ≥44×44
+                    HStack(spacing: 0) {
+                        ForEach(visibleTabs) { tab in
+                            Button {
+                                withAnimation(reduceMotion ? nil : MotionToken.selection) {
+                                    selection = tab
+                                }
+                            } label: {
                                 ZStack(alignment: .topTrailing) {
                                     Image(systemName: tab.symbol)
-                                        .font(.title3.weight(selection == tab ? .semibold : .regular))
+                                        .font(.system(size: 23, weight: selection == tab ? .semibold : .regular))
                                         .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : Color.primary)
                                     if let badge = dockBadge(for: tab) {
                                         Text(badge)
@@ -390,52 +415,30 @@ struct RootTabView: View {
                                             .padding(.horizontal, badge == "•" ? 3 : 4)
                                             .frame(minWidth: badge == "•" ? 12 : 16, minHeight: 16)
                                             .background(Color.red, in: Capsule())
-                                            .offset(x: 10, y: -5)
+                                            .offset(x: 10, y: -4)
                                             .accessibilityHidden(true)
                                     }
                                 }
-                                if tab != .favorites {
-                                    Text(tab.title)
-                                        .font(.caption.weight(selection == tab ? .semibold : .regular))
-                                        .foregroundStyle(Color.primary)
-                                }
+                                .frame(maxWidth: .infinity)
+                                .frame(height: dockHeight)
+                                .contentShape(Rectangle())
                             }
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 44)
-                            .background {
-                                if selection == tab {
-                                    // 选中印记与底栏外容器同曲率：满高的 Capsule 切片，弧度贴合边缘
-                                    Group {
-                                        if reduceMotion {
-                                            Capsule().fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
-                                        } else {
-                                            Capsule()
-                                                .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
-                                                .matchedGeometryEffect(id: "dockSelection", in: dockNamespace)
-                                        }
-                                    }
-                                    .padding(.vertical, 0)
-                                }
-                            }
-                            .contentShape(Capsule())
+                            .buttonStyle(.plain)
+                            .accessibilityLabel(tab == .favorites ? "稍后再看" : (dockBadge(for: tab).map { "\(tab.title)，\($0 == "•" ? "有新动态" : "\($0) 条未读")" } ?? tab.title))
+                            .accessibilityAddTraits(selection == tab ? .isSelected : [])
                         }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel(tab == .favorites ? "稍后再看" : (dockBadge(for: tab).map { "\(tab.title)，\($0 == "•" ? "有新动态" : "\($0) 条未读")" } ?? tab.title))
-                        .accessibilityAddTraits(selection == tab ? .isSelected : [])
                     }
                 }
-                .padding(.horizontal, 6)
-                .frame(width: dockWidth)
+                .frame(width: dockWidth, height: dockHeight)
                 .background(Color(uiColor: .systemBackground).opacity(0.78), in: Capsule())
                 .appGlass(.capsule)
-                // 底栏属于导航 chrome：限制最大字号档位，避免 AX 字号下图标/文字溢出胶囊
+                // 底栏属于导航 chrome：限制最大字号档位，避免 AX 字号下图标/角标溢出胶囊
                 .dynamicTypeSize(.large ... .xxLarge)
-                // 搜索入口已移到各主 tab 顶栏最右（底栏不再放独立搜索钮）
                 Spacer(minLength: 0)
             }
             .frame(width: proxy.size.width)
         }
-        .frame(height: min(dockHeight, 84))
+        .frame(height: min(dockHeight, 84) + 8)
         .padding(.bottom, 8)
     }
 

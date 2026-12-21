@@ -224,9 +224,9 @@ struct FollowView: View {
 
             NavigationLink(value: Route.search) {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color.primary)
-                    .frame(width: 36, height: 36)
+                    .frame(width: 40, height: 40)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
