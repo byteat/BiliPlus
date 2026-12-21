@@ -100,7 +100,10 @@ struct RootTabView: View {
         if let index = args.firstIndex(of: "--screenshot-bangumi"), args.indices.contains(index + 1) {
             bangumiID = Int(args[index + 1])
         }
-        if args.contains("--screenshot-settings") {
+        if args.contains("--screenshot-webdav") {
+            initialPath.append(Route.settings)
+            initialPath.append(Route.webDAV)
+        } else if args.contains("--screenshot-settings") {
             initialPath.append(Route.settings)
         } else if args.contains("--screenshot-video") {
             initialPath.append(Route.video(DemoData.videos[0]))
@@ -455,6 +458,8 @@ struct RootTabView: View {
             SearchView()
         case .settings:
             SettingsView()
+        case .webDAV:
+            WebDAVSettingsView()
         case .downloads:
             DownloadsView()
         case .live(let room):

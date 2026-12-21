@@ -161,6 +161,17 @@ struct SettingsView: View {
                     ) { AdvancedSettingsView() }
                 }
 
+                SectionHeader(title: L10n.t("备份与同步", "Backup & Sync"))
+                SettingsGroup {
+                    SettingsLinkRow(
+                        title: L10n.t("WebDAV 备份", "WebDAV Backup"),
+                        subtitle: "把设置备份到 WebDAV，或从备份恢复",
+                        value: WebDAVConfigStore.current.isConfigured ? "已配置" : nil,
+                        symbol: "externaldrive.badge.icloud",
+                        tint: .blue
+                    ) { WebDAVSettingsView() }
+                }
+
                 SectionHeader(title: L10n.t("关于", "About"))
                 SettingsGroup {
                     SettingsLinkRow(

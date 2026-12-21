@@ -483,6 +483,8 @@ final class SettingsStore {
     }
 
     private func save() {
+        // 恢复备份时正在批量重载属性：逐个赋值的 didSet 若立即 save() 会把尚未重载的旧内存值写回，必须跳过
+        if isReloading { return }
         defaults.set(appearance.rawValue, forKey: "appearance")
         defaults.set(accent.rawValue, forKey: "accent")
         defaults.set(glassStyle.rawValue, forKey: "glassStyle")
@@ -582,6 +584,204 @@ final class SettingsStore {
         defaults.set(maxCacheSizeMB, forKey: "maxCacheSizeMB")
         defaults.set(enableQuickFav, forKey: "enableQuickFav")
         defaults.set(enableAI, forKey: "enableAI")
+    }
+
+    /// 备份包含的设置键（与 save() 写入的键一一对应；不包含凭证、下载任务、播放记录）
+    static let backupKeys: [String] = [
+        "appearance", "accent", "glassStyle", "lightWallpaper", "darkWallpaper", "cardStyle", "language", "pureBlackTheme",
+        "showUploaderName", "showFollowStatus", "showVideoStat", "showDanmakuCount", "showViewCount",
+        "homeDefaultTab", "homeFeedOrder", "homeFeedDisabled", "recommendSource", "showLiveOnHome", "refreshOnLaunch",
+        "recommendTitleKeywords", "recommendMinDurationSec", "recommendMaxDurationSec", "recommendMinViews",
+        "playerMode", "autoPlayOnEnter", "defaultQuality", "defaultAudioQuality", "defaultCodec", "defaultSpeed", "longPressSpeed",
+        "autoPlayNext", "autoSaveDownloadedProgress", "rememberPosition", "subtitleEnabled", "subtitleSize", "defaultLaunchTab",
+        "userProfileDefaultTab", "darkPlayer",
+        "danmakuEnabled", "danmakuTapEnabled", "danmakuFontSize", "danmakuOpacity", "danmakuSpeed", "danmakuLineHeight",
+        "danmakuArea", "danmakuColorHex", "danmakuMerge", "danmakuBold",
+        "replyDefaultSort", "replyShowLocation", "replyShowIP", "replyFoldLines", "replyKeywordFilter", "replyAtHideThreshold",
+        "replyShowImages", "replyShowEmote",
+        "dynamicCheckInterval", "dynKeywordFilter", "antiGoodsDyn", "showDynActionBar", "showDynInteraction", "dynFilterTag",
+        "incognito", "rememberSearchHistory", "searchHistory", "searchSuggestion", "enableHotKey", "enableSearchRcmd",
+        "enableSearchWord", "openInBrowser", "vibrationFeedback", "hideLikeMessage",
+        "downloadQuality", "downloadAudioQuality", "downloadPathLabel",
+        "skipSegments", "customCDN", "skipServer", "enableSponsorBlock",
+        "enabledTabs", "glassNavBar", "commentSheet",
+        "retryCount", "retryInterval", "proxyHost", "maxCacheSizeMB", "enableQuickFav", "enableAI"
+    ]
+
+    /// 导出设置备份（JSON，格式 biliplus.settings.v1）。只含设置键，不含登录凭证/下载任务/播放记录。
+    func exportSettingsBackup() -> Data? {
+        // 先把内存中的全部设置写入 UserDefaults（新安装时部分键只有内存默认值），保证 88 项都能导出
+        save()
+        var dict: [String: Any] = [:]
+        for key in Self.backupKeys {
+            if let value = defaults.object(forKey: key) { dict[key] = value }
+        }
+        let payload: [String: Any] = [
+            "format": WebDAVClient.backupFormat,
+            "exportedAt": ISO8601DateFormatter().string(from: Date()),
+            "settings": dict,
+        ]
+        return try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+    }
+
+    /// 从备份恢复设置：只应用白名单内、类型合法的键，忽略其它未知字段；应用后立即重载内存中的设置。
+    @discardableResult
+    func importSettingsBackup(_ data: Data) throws -> Int {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let format = root["format"] as? String, format == WebDAVClient.backupFormat,
+              let settings = root["settings"] as? [String: Any] else {
+            throw SettingsBackupError.invalidFormat
+        }
+        var applied = 0
+        let allowed = Set(Self.backupKeys)
+        for (key, value) in settings where allowed.contains(key) {
+            if value is String || value is NSNumber || value is [Any] {
+                defaults.set(value, forKey: key)
+                applied += 1
+            }
+        }
+        reloadFromStore()
+        NSLog("%@", "[WebDAV] settings imported keys=\(applied)")
+        return applied
+    }
+
+    @ObservationIgnored private var isReloading = false
+
+    /// 从 UserDefaults 重新载入全部设置（恢复备份后调用，使内存中的 @Observable 属性立即生效）。
+    func reloadFromStore() {
+        isReloading = true
+        defer {
+            isReloading = false
+            save()
+        }
+        let store = UserDefaults.standard
+        func string(_ key: String) -> String { store.string(forKey: key) ?? "" }
+        func bool(_ key: String, _ fallback: Bool) -> Bool {
+            store.object(forKey: key) as? Bool ?? fallback
+        }
+        func int(_ key: String, _ fallback: Int) -> Int {
+            store.object(forKey: key) as? Int ?? fallback
+        }
+        func double(_ key: String, _ fallback: Double) -> Double {
+            store.object(forKey: key) as? Double ?? fallback
+        }
+
+        appearance = AppearanceMode(rawValue: string("appearance")) ?? .system
+        accent = AccentTheme(rawValue: string("accent")) ?? .pink
+        glassStyle = GlassStyle(rawValue: string("glassStyle")) ?? .regular
+        lightWallpaper = WallpaperStyle(rawValue: string("lightWallpaper")) ?? .soft
+        darkWallpaper = WallpaperStyle(rawValue: string("darkWallpaper")) ?? .soft
+        cardStyle = VideoCardStyle(rawValue: string("cardStyle")) ?? .double
+        language = AppLanguage(rawValue: string("language")) ?? .simplified
+        pureBlackTheme = bool("pureBlackTheme", false)
+
+        showUploaderName = bool("showUploaderName", true)
+        showFollowStatus = bool("showFollowStatus", true)
+        showVideoStat = bool("showVideoStat", true)
+        showDanmakuCount = bool("showDanmakuCount", true)
+        showViewCount = bool("showViewCount", true)
+
+        let storedDefaultTab = string("homeDefaultTab")
+        homeDefaultTab = storedDefaultTab.isEmpty
+            ? "推荐"
+            : storedDefaultTab.replacingOccurrences(of: "排行", with: "分区")
+        let storedOrder = string("homeFeedOrder")
+        if storedOrder.isEmpty || storedOrder == "推荐,热门,排行,直播,影视" {
+            homeFeedOrder = "直播,推荐,热门,分区,番剧,影视"
+        } else {
+            homeFeedOrder = storedOrder.replacingOccurrences(of: "排行", with: "分区")
+        }
+        homeFeedDisabled = string("homeFeedDisabled").replacingOccurrences(of: "排行", with: "分区")
+        recommendSource = string("recommendSource").isEmpty ? "app" : string("recommendSource")
+        showLiveOnHome = bool("showLiveOnHome", true)
+        refreshOnLaunch = bool("refreshOnLaunch", false)
+        recommendTitleKeywords = string("recommendTitleKeywords")
+        recommendMinDurationSec = int("recommendMinDurationSec", 0)
+        recommendMaxDurationSec = int("recommendMaxDurationSec", 0)
+        recommendMinViews = int("recommendMinViews", 0)
+
+        playerMode = PlayerMode(rawValue: string("playerMode")) ?? .mini
+        autoPlayOnEnter = bool("autoPlayOnEnter", true)
+        defaultQuality = int("defaultQuality", 80)
+        defaultAudioQuality = string("defaultAudioQuality").isEmpty ? "highest" : string("defaultAudioQuality")
+        defaultCodec = int("defaultCodec", 0)
+        defaultSpeed = double("defaultSpeed", 1.0)
+        longPressSpeed = double("longPressSpeed", 2.0)
+        autoPlayNext = bool("autoPlayNext", true)
+        autoSaveDownloadedProgress = bool("autoSaveDownloadedProgress", true)
+        rememberPosition = bool("rememberPosition", true)
+        subtitleEnabled = bool("subtitleEnabled", true)
+        subtitleSize = double("subtitleSize", 16)
+        defaultLaunchTab = string("defaultLaunchTab").isEmpty ? "home" : string("defaultLaunchTab")
+        userProfileDefaultTab = string("userProfileDefaultTab").isEmpty ? "uploads" : string("userProfileDefaultTab")
+        darkPlayer = bool("darkPlayer", false)
+
+        danmakuEnabled = bool("danmakuEnabled", true)
+        danmakuTapEnabled = bool("danmakuTapEnabled", true)
+        danmakuFontSize = double("danmakuFontSize", 16)
+        danmakuOpacity = double("danmakuOpacity", 0.9)
+        danmakuSpeed = double("danmakuSpeed", 1.0)
+        danmakuLineHeight = double("danmakuLineHeight", 1.6)
+        danmakuArea = DanmakuArea(rawValue: string("danmakuArea")) ?? .full
+        danmakuColorHex = string("danmakuColorHex").isEmpty ? "#FFFFFF" : string("danmakuColorHex")
+        danmakuMerge = bool("danmakuMerge", false)
+        danmakuBold = bool("danmakuBold", true)
+
+        replyDefaultSort = string("replyDefaultSort").isEmpty ? "hot" : string("replyDefaultSort")
+        replyShowLocation = bool("replyShowLocation", true)
+        replyShowIP = bool("replyShowIP", true)
+        replyFoldLines = int("replyFoldLines", 8)
+        replyShowImages = bool("replyShowImages", true)
+        replyShowEmote = bool("replyShowEmote", true)
+        replyKeywordFilter = string("replyKeywordFilter")
+        replyAtHideThreshold = int("replyAtHideThreshold", 0)
+
+        dynamicCheckInterval = int("dynamicCheckInterval", 5)
+        dynKeywordFilter = string("dynKeywordFilter")
+        antiGoodsDyn = bool("antiGoodsDyn", false)
+        showDynActionBar = bool("showDynActionBar", true)
+        showDynInteraction = bool("showDynInteraction", true)
+        dynFilterTag = string("dynFilterTag").isEmpty ? "all" : string("dynFilterTag")
+
+        incognito = bool("incognito", false)
+        rememberSearchHistory = bool("rememberSearchHistory", true)
+        searchHistory = store.stringArray(forKey: "searchHistory") ?? ["影视飓风", "iPhone 评测", "原神"]
+        searchSuggestion = bool("searchSuggestion", true)
+        enableHotKey = bool("enableHotKey", true)
+        enableSearchRcmd = bool("enableSearchRcmd", true)
+        enableSearchWord = bool("enableSearchWord", true)
+        openInBrowser = bool("openInBrowser", false)
+        vibrationFeedback = bool("vibrationFeedback", true)
+        hideLikeMessage = bool("hideLikeMessage", false)
+
+        downloadQuality = string("downloadQuality").isEmpty ? "720P" : string("downloadQuality")
+        downloadAudioQuality = string("downloadAudioQuality").isEmpty ? "highest" : string("downloadAudioQuality")
+        downloadPathLabel = string("downloadPathLabel").isEmpty ? "App 文稿 / Downloads" : string("downloadPathLabel")
+
+        skipSegments = Set(store.stringArray(forKey: "skipSegments") ?? [SkipSegment.sponsor.rawValue])
+        customCDN = string("customCDN")
+        skipServer = string("skipServer")
+        enableSponsorBlock = bool("enableSponsorBlock", true)
+
+        let savedTabs = store.stringArray(forKey: "enabledTabs") ?? []
+        let legacyDefaultTabs: Set<String> = ["0", "1", "2", "3"]
+        let savedSet = Set(savedTabs)
+        // 新默认：首页 / 动态 / 我的；旧默认（含分区）迁移一次，其余用户自定义保持不变。
+        // AppTab.follow 的 key 仍为 "1"，旧「关注」开关继续生效。
+        if savedSet.isEmpty || savedSet == legacyDefaultTabs {
+            enabledTabs = AppTab.defaultEnabledKeys
+        } else {
+            enabledTabs = savedSet
+        }
+        glassNavBar = bool("glassNavBar", true)
+        commentSheet = bool("commentSheet", false)
+
+        retryCount = int("retryCount", 2)
+        retryInterval = int("retryInterval", 1)
+        proxyHost = string("proxyHost")
+        maxCacheSizeMB = int("maxCacheSizeMB", 512)
+        enableQuickFav = bool("enableQuickFav", false)
+        enableAI = bool("enableAI", false)
     }
 
     /// 当前是否启用了液态玻璃材质（用于 Reduce Transparency 回退判断）
