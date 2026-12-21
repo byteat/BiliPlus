@@ -276,11 +276,16 @@ struct SettingsView: View {
                     .frame(width: 52, height: 52)
                 }
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(AccountStore.shared.isSignedIn ? AccountStore.shared.profile.name : L10n.t("未登录", "Not signed in"))
-                        .font(.headline)
-                        .foregroundStyle(.primary)
+                    HStack(spacing: 6) {
+                        Text(AccountStore.shared.isSignedIn ? AccountStore.shared.profile.name : L10n.t("未登录", "Not signed in"))
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        if AccountStore.shared.isSignedIn {
+                            LevelBadge(level: AccountStore.shared.profile.level, isVip: AccountStore.shared.profile.isVip)
+                        }
+                    }
                     Text(AccountStore.shared.isSignedIn
-                         ? "UID \(AccountStore.shared.profile.mid) · LV\(AccountStore.shared.profile.level)"
+                         ? "UID \(AccountStore.shared.profile.mid)"
                          : "点击扫码登录，同步历史、收藏与动态")
                         .font(.caption)
                         .foregroundStyle(.secondary)

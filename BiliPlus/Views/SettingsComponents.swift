@@ -223,6 +223,7 @@ struct PlainSliderRow: View {
     let value: Binding<Double>
     let range: ClosedRange<Double>
     var step: Double = 0.1
+    var identifier: String? = nil
     var valueText: (Double) -> String
 
     var body: some View {
@@ -237,6 +238,8 @@ struct PlainSliderRow: View {
             }
             Slider(value: value, in: range, step: step)
                 .tint(SettingsStore.shared.accent.color)
+                .accessibilityLabel(title)
+                .accessibilityIdentifier(identifier ?? title)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

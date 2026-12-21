@@ -179,6 +179,18 @@ struct ThemeSettingsView: View {
             }
             SettingsFooterText(text: "液态玻璃用于底部标签栏、播放器控件、弹窗与浮动按钮；内容卡片保持系统分组背景以保证可读性。")
 
+            SectionHeader(title: "详情页玻璃")
+            SettingsGroup {
+                PlainSliderRow(
+                    title: "卡片玻璃透明度",
+                    value: settingsBinding(\.detailCardGlassOpacity),
+                    range: 0...1,
+                    step: 0.05,
+                    identifier: "detail-glass-opacity-setting"
+                ) { "\(Int($0 * 100))%" }
+            }
+            SettingsFooterText(text: "仅作用于视频详情页的玻璃卡片：数值越高，封面背景透出越多。")
+
             SectionHeader(title: L10n.t("浅色壁纸", "Light Wallpaper"))
             SettingsGroup {
                 PlainPickerRow(

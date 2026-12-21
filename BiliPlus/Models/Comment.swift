@@ -6,6 +6,8 @@ struct Comment: Identifiable, Hashable, Decodable {
     let authorMid: Int
     let avatar: String
     let level: Int
+    /// 评论者是否大会员（member.vip.vipStatus / vipType），用于显示「大」标识
+    let isVip: Bool
     var isUploader: Bool
     var isPinned: Bool
     let content: String
@@ -25,6 +27,11 @@ struct Comment: Identifiable, Hashable, Decodable {
     private enum MemberKeys: String, CodingKey {
         case mid, name = "uname", avatar, level
         case levelInfo = "level_info"
+        case vip
+    }
+
+    private enum VipKeys: String, CodingKey {
+        case vipStatus, vipType, status, type
     }
 
     private enum LevelKeys: String, CodingKey {
@@ -66,6 +73,13 @@ struct Comment: Identifiable, Hashable, Decodable {
             levelValue = try info.decodeIfPresent(Int.self, forKey: .currentLevel) ?? 0
         }
         level = levelValue
+        var vipFlag = false
+        if let vip = try? member?.nestedContainer(keyedBy: VipKeys.self, forKey: .vip) {
+            let status = (try? vip.decodeIfPresent(Int.self, forKey: .vipStatus)) ?? (try? vip.decodeIfPresent(Int.self, forKey: .status)) ?? 0
+            let type = (try? vip.decodeIfPresent(Int.self, forKey: .vipType)) ?? (try? vip.decodeIfPresent(Int.self, forKey: .type)) ?? 0
+            vipFlag = status == 1 || type > 0
+        }
+        isVip = vipFlag
 
         let body = try? c.nestedContainer(keyedBy: ContentKeys.self, forKey: .content)
         content = (try? body?.decodeIfPresent(String.self, forKey: .message)) ?? ""
@@ -106,6 +120,7 @@ struct Comment: Identifiable, Hashable, Decodable {
         authorMid: Int = 0,
         avatar: String = "",
         level: Int = 5,
+        isVip: Bool = false,
         isUploader: Bool = false,
         isPinned: Bool = false,
         content: String,
@@ -120,6 +135,7 @@ struct Comment: Identifiable, Hashable, Decodable {
         self.authorMid = authorMid
         self.avatar = avatar
         self.level = level
+        self.isVip = isVip
         self.isUploader = isUploader
         self.isPinned = isPinned
         self.content = content

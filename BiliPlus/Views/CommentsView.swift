@@ -294,12 +294,7 @@ struct CommentsView: View {
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.primary)
                             .lineLimit(1)
-                        Text("LV\(comment.level)")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(accent)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(accent.opacity(0.14), in: Capsule())
+                        LevelBadge(level: comment.level, isVip: comment.isVip)
                         if comment.isUploader {
                             Text("UP")
                                 .font(.caption2.weight(.bold))
@@ -477,6 +472,7 @@ struct CommentsView: View {
                 HStack(spacing: 4) {
                     Text(reply.author)
                         .font(.caption2.weight(.semibold))
+                    LevelBadge(level: reply.level, isVip: reply.isVip)
                     if reply.isUploader {
                         PillLabel("UP", symbol: "crown.fill")
                     }

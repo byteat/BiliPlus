@@ -79,7 +79,30 @@ private struct QRPollData: Decodable {
 private struct NavProfileData: Decodable {
     struct LevelInfo: Decodable {
         let currentLevel: Int?
-        private enum CodingKeys: String, CodingKey { case currentLevel = "current_level" }
+        let currentExp: Int?
+        let nextExp: Int?
+        private enum CodingKeys: String, CodingKey {
+            case currentLevel = "current_level"
+            case currentExp = "current_exp"
+            case nextExp = "next_exp"
+        }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            currentLevel = (try? c.decodeIfPresent(Int.self, forKey: .currentLevel)) ?? 0
+            currentExp = (try? c.decodeIfPresent(Int.self, forKey: .currentExp)) ?? 0
+            // LV6 的 next_exp 是字符串 "--"，按数值解析失败时置空（展示为 exp/exp 满进度）
+            if let value = try? c.decodeIfPresent(Int.self, forKey: .nextExp) {
+                nextExp = value
+            } else if let text = try? c.decodeIfPresent(String.self, forKey: .nextExp) {
+                nextExp = Int(text)
+            } else {
+                nextExp = nil
+            }
+        }
+    }
+    struct Vip: Decodable {
+        let status: Int?
+        let type: Int?
     }
     let isLogin: Bool?
     let mid: Int?
@@ -87,8 +110,12 @@ private struct NavProfileData: Decodable {
     let face: String?
     let money: Double?
     let levelInfo: LevelInfo?
+    let vipStatus: Int?
+    let vipType: Int?
+    let vip: Vip?
     private enum CodingKeys: String, CodingKey {
-        case isLogin, mid, uname, face, money, levelInfo
+        case isLogin, mid, uname, face, money, vipStatus, vipType, vip
+        case levelInfo = "level_info"
     }
 }
 
@@ -175,6 +202,13 @@ private struct FavResourceData: Decodable {
 
 private struct HistoryData: Decodable {
     struct Item: Decodable {
+        /// 历史游标接口把 bvid / cid / oid 放在嵌套的 history 对象里
+        struct Ref: Decodable {
+            let oid: Int?
+            let bvid: String?
+            let cid: Int?
+            let business: String?
+        }
         let title: String?
         let cover: String?
         let bvid: String?
@@ -186,8 +220,9 @@ private struct HistoryData: Decodable {
         let authorName: String?
         let authorMid: Int?
         let authorFace: String?
+        let history: Ref?
         private enum CodingKeys: String, CodingKey {
-            case title, cover, bvid, aid, cid, progress, duration
+            case title, cover, bvid, aid, cid, progress, duration, history
             case viewAt = "view_at"
             case authorName = "author_name"
             case authorMid = "author_mid"
@@ -369,6 +404,9 @@ extension BiliService {
         var avatar = ""
         var level = 0
         var coins = 0
+        var exp = 0
+        var nextExp = 0
+        var isVip = false
 
         do {
             let nav = try await APIClient.shared.envelope(
@@ -381,9 +419,15 @@ extension BiliService {
                 avatar = data.face ?? ""
                 level = data.levelInfo?.currentLevel ?? 0
                 coins = Int(data.money ?? 0)
+                exp = data.levelInfo?.currentExp ?? 0
+                nextExp = data.levelInfo?.nextExp ?? 0
+                isVip = (data.vipStatus ?? 0) == 1 || (data.vipType ?? 0) > 0
+                    || (data.vip?.status ?? 0) == 1 || (data.vip?.type ?? 0) > 0
+                NSLog("%@", "[Account] nav mid=\(mid) level=\(level) exp=\(exp)/\(nextExp) vipStatus=\(data.vipStatus ?? -1) vipType=\(data.vipType ?? -1) isVip=\(isVip)")
             }
         } catch {
             // 保留凭证里的基础信息
+            NSLog("%@", "[Account] nav error=\(error.localizedDescription)")
         }
 
         var followers = 0
@@ -410,7 +454,10 @@ extension BiliService {
             level: level,
             coins: coins,
             followers: followers,
-            following: following
+            following: following,
+            exp: exp,
+            nextExp: nextExp,
+            isVip: isVip
         )
     }
 
@@ -574,34 +621,44 @@ extension BiliService {
         ]
 
         var data: HistoryData?
-        if let envelope = try? await APIClient.shared.envelope(
-            "/x/web-interface/history/cursor",
-            query: query,
-            signed: true,
-            as: HistoryData.self
-        ), envelope.code == 0 {
-            data = envelope.data
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/history/cursor",
+                query: query,
+                signed: true,
+                as: HistoryData.self
+            )
+            NSLog("%@", "[History] cursor signed code=\(envelope.code) list=\(envelope.data?.list?.count ?? -1) message=\(envelope.message ?? "")")
+            if envelope.code == 0 { data = envelope.data }
+        } catch {
+            NSLog("%@", "[History] cursor signed error=\(error.localizedDescription)")
         }
-        if data == nil,
-           let envelope = try? await APIClient.shared.envelope(
-            "/x/web-interface/history/cursor",
-            query: query,
-            as: HistoryData.self
-           ), envelope.code == 0 {
-            data = envelope.data
+        if data == nil {
+            do {
+                let envelope = try await APIClient.shared.envelope(
+                    "/x/web-interface/history/cursor",
+                    query: query,
+                    as: HistoryData.self
+                )
+                NSLog("%@", "[History] cursor plain code=\(envelope.code) list=\(envelope.data?.list?.count ?? -1) message=\(envelope.message ?? "")")
+                if envelope.code == 0 { data = envelope.data }
+            } catch {
+                NSLog("%@", "[History] cursor plain error=\(error.localizedDescription)")
+            }
         }
         guard let data, let list = data.list else {
             return HistoryPage(entries: [], max: 0, viewAt: 0, hasMore: false)
         }
 
         let entries: [HistoryEntry] = list.compactMap { item -> HistoryEntry? in
-            guard let bvid = item.bvid, !bvid.isEmpty else { return nil }
+            let resolvedBVID = (item.bvid?.isEmpty == false) ? item.bvid : item.history?.bvid
+            guard let bvid = resolvedBVID, !bvid.isEmpty else { return nil }
             let duration = Swift.max(item.duration ?? 0, 1)
             let progress = Swift.max(0, Swift.min(item.progress ?? 0, duration))
             let video = Video(
                 bvid: bvid,
-                aid: item.aid ?? 0,
-                cid: item.cid ?? 0,
+                aid: item.aid ?? item.history?.oid ?? 0,
+                cid: item.cid ?? item.history?.cid ?? 0,
                 title: (item.title ?? "未命名视频").strippingBiliHTML,
                 coverURL: item.cover ?? "",
                 duration: duration,
@@ -622,6 +679,7 @@ extension BiliService {
         let cursorMax = data.cursor?.max ?? 0
         let cursorViewAt = data.cursor?.viewAt ?? 0
         let hasMore = entries.count >= 20 && (cursorMax != 0 || cursorViewAt != 0)
+        NSLog("%@", "[History] parsed entries=\(entries.count) raw=\(list.count) firstBvid=\(list.first?.bvid ?? "-")")
         return HistoryPage(entries: entries, max: cursorMax, viewAt: cursorViewAt, hasMore: hasMore)
     }
 

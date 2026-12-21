@@ -125,6 +125,19 @@ struct PlayerView: View {
                         .onEnded { _ in toggleControls() })
             )
 
+            // 2.7 高能进度条：参考 IMG_6251 贴在视频画面底边的细线波峰，高能区半透明粉色填充。
+            // 位于控件层之下：控件自动隐藏后常驻可见，不拦截点击/拖动。
+            if SettingsStore.shared.showViewPoints, !viewPoints.isEmpty {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    ViewPointWave(points: viewPoints, duration: PlayerStore.shared.duration)
+                        .frame(height: 24)
+                        .frame(maxWidth: .infinity)
+                }
+                .allowsHitTesting(false)
+                .accessibilityIdentifier("viewpoint-wave")
+            }
+
             // 3. 加载 / 失败状态
             if isLoadingStream {
                 HStack(spacing: 8) {
@@ -663,23 +676,6 @@ struct PlayerView: View {
                 )
                 .tint(.white)
                 .accessibilityLabel("播放进度")
-                // 高能进度条：按 from/to 比例叠加高亮，不拦截拖动
-                if SettingsStore.shared.showViewPoints, !viewPoints.isEmpty {
-                    GeometryReader { geo in
-                        let total = max(PlayerStore.shared.duration, 1)
-                        ForEach(viewPoints) { vp in
-                            let x = geo.size.width * CGFloat(vp.from / total)
-                            let w = max(2, geo.size.width * CGFloat((vp.to - vp.from) / total))
-                            Capsule()
-                                .fill(SettingsStore.shared.accent.color.opacity(0.9))
-                                .frame(width: w, height: 4)
-                                .position(x: x + w / 2, y: geo.size.height / 2 + 8)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                    .allowsHitTesting(false)
-                    .accessibilityIdentifier("viewpoint-highlights")
-                }
             }
             Text("-" + timeText(Int(max(PlayerStore.shared.duration - displayedPosition, 0))))
                 .font(.caption2.monospacedDigit())

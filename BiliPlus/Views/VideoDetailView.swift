@@ -1068,8 +1068,7 @@ struct VideoDetailView: View {
 
     private var detailSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            // 阶段 6：卡片透明度调节控件（可逆可测），改变玻璃卡片背后封面的透出程度
-            glassOpacityControl
+            // 卡片玻璃透明度已移至 设置 → 主题与外观 → 详情页玻璃（用户要求不在详情页调）
             titleCard
             if displayed.pages.count > 1 {
                 collectionCard
@@ -1095,29 +1094,6 @@ struct VideoDetailView: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
-    }
-
-    /// 玻璃卡片透明度调节：0 = 更实（封面透出少），1 = 更透（封面透出多）
-    private var glassOpacityControl: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Label("卡片玻璃透明度", systemImage: "square.on.circle")
-                    .font(.caption.weight(.semibold))
-                Spacer()
-                Text("\(Int(SettingsStore.shared.detailCardGlassOpacity * 100))%")
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-            }
-            Slider(value: Binding(
-                get: { SettingsStore.shared.detailCardGlassOpacity },
-                set: { SettingsStore.shared.detailCardGlassOpacity = $0 }
-            ), in: 0...1, step: 0.05)
-            .tint(SettingsStore.shared.accent.color)
-            .accessibilityLabel("卡片玻璃透明度")
-        }
-        .padding(12)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .accessibilityIdentifier("detail-glass-opacity")
     }
 
     /// 标题卡：标题、统计行、UP 行 + 已关注按钮（参考 ref_6235）

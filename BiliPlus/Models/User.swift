@@ -55,12 +55,49 @@ struct AccountProfile: Identifiable, Hashable, Codable {
     let coins: Int
     let followers: Int
     let following: Int
+    /// 当前经验值与升级所需经验（/x/web-interface/nav 的 level_info.current_exp / next_exp）
+    var exp: Int = 0
+    var nextExp: Int = 0
+    /// 大会员（/x/web-interface/nav 的 vipStatus / vipType）
+    var isVip: Bool = false
 
     var id: Int { mid }
 
+    init(mid: Int, name: String, avatar: String, level: Int, coins: Int, followers: Int, following: Int, exp: Int = 0, nextExp: Int = 0, isVip: Bool = false) {
+        self.mid = mid
+        self.name = name
+        self.avatar = avatar
+        self.level = level
+        self.coins = coins
+        self.followers = followers
+        self.following = following
+        self.exp = exp
+        self.nextExp = nextExp
+        self.isVip = isVip
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case mid, name, avatar, level, coins, followers, following, exp, nextExp, isVip
+    }
+
+    /// 兼容旧缓存：缺少 isVip 字段时按 false 处理
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        mid = try c.decodeIfPresent(Int.self, forKey: .mid) ?? 0
+        name = try c.decodeIfPresent(String.self, forKey: .name) ?? "未登录"
+        avatar = try c.decodeIfPresent(String.self, forKey: .avatar) ?? ""
+        level = try c.decodeIfPresent(Int.self, forKey: .level) ?? 0
+        coins = try c.decodeIfPresent(Int.self, forKey: .coins) ?? 0
+        followers = try c.decodeIfPresent(Int.self, forKey: .followers) ?? 0
+        following = try c.decodeIfPresent(Int.self, forKey: .following) ?? 0
+        exp = try c.decodeIfPresent(Int.self, forKey: .exp) ?? 0
+        nextExp = try c.decodeIfPresent(Int.self, forKey: .nextExp) ?? 0
+        isVip = try c.decodeIfPresent(Bool.self, forKey: .isVip) ?? false
+    }
+
     static let guest = AccountProfile(
         mid: 0, name: "未登录", avatar: "", level: 0,
-        coins: 0, followers: 0, following: 0
+        coins: 0, followers: 0, following: 0, exp: 0, nextExp: 0, isVip: false
     )
 }
 

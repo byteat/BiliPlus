@@ -212,9 +212,8 @@ final class AccountStore {
     /// App 启动 / 进入我的页时调用
     func bootstrap() async {
         guard isSignedIn else { return }
-        if profile.mid == 0 || profile.name.isEmpty || profile.name == "B 站用户" {
-            await refreshProfile()
-        }
+        // 每次进入「我的」都刷新资料：等级、经验、大会员状态与硬币以服务端为准
+        await refreshProfile()
         await refreshHistory()
     }
 

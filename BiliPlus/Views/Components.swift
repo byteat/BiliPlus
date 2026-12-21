@@ -332,6 +332,56 @@ struct PillLabel: View {
     }
 }
 
+/// 用户等级徽标：LV0–LV6，颜色随等级由浅到深，LV6 为 B 站粉 #FB7299；大会员在右侧显示「大」标识。
+struct LevelBadge: View {
+    let level: Int
+    var isVip: Bool = false
+
+    /// 等级配色：LV0 中性灰，LV1→LV5 由浅粉逐级加深，LV6 为 B 站粉 #FB7299（不要太扎眼但要能分辨）
+    static func tint(for level: Int) -> Color {
+        switch max(0, min(level, 6)) {
+        case 0: return Color(red: 0.62, green: 0.62, blue: 0.67)   // #9E9EAB
+        case 1: return Color(red: 0.80, green: 0.68, blue: 0.73)   // #CCADBA
+        case 2: return Color(red: 0.84, green: 0.62, blue: 0.70)   // #D69EB3
+        case 3: return Color(red: 0.88, green: 0.57, blue: 0.66)   // #E091A8
+        case 4: return Color(red: 0.92, green: 0.52, blue: 0.63)   // #EB84A1
+        case 5: return Color(red: 0.95, green: 0.49, blue: 0.61)   // #F27D9C
+        default: return Color(red: 0.984, green: 0.447, blue: 0.600) // #FB7299 B 站粉
+        }
+    }
+
+    var body: some View {
+        let lv = max(0, level)
+        let tint = Self.tint(for: lv)
+        HStack(spacing: 3) {
+            Text("LV\(lv)")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(tint)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1.5)
+                .background(tint.opacity(lv >= 6 ? 0.20 : 0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            if isVip {
+                Text("大")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .frame(width: 16, height: 16)
+                    .background(
+                        LinearGradient(
+                            colors: [Color(red: 1.0, green: 0.56, blue: 0.72), Color(red: 0.984, green: 0.447, blue: 0.600)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        in: RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    )
+                    .accessibilityHidden(true)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(isVip ? "等级 LV\(lv)，大会员" : "等级 LV\(lv)")
+        .accessibilityIdentifier("user-level-badge")
+    }
+}
+
 /// 阶段 6：顶部最右侧搜索按钮（底栏搜索钮移除后，各主 tab 通用入口）
 struct TopSearchButton: View {
     let action: () -> Void

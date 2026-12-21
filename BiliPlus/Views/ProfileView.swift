@@ -1,51 +1,35 @@
 import SwiftUI
 
-/// 个人页：登录状态、功能宫格、隐身模式与退出登录
+/// 个人页：参考 IMG_6252 的设计逻辑——顶部图标快捷入口、头像 + 昵称 + 等级徽标、
+/// 硬币/经验与经验进度条、数据行、四宫格入口、稍后再看与观看记录预览；
+/// 材质保留真实的 Liquid Glass（顶部圆形玻璃按钮、玻璃资料卡与入口卡）。
 struct ProfileView: View {
-    private struct ActionItem: Identifiable {
-        let id = UUID()
-        let title: String
-        let subtitle: String
-        let symbol: String
-        let tint: Color
-        let route: Route
+    @State private var showLogin = false
+    @State private var watchLaterPreview: [Video] = []
+    @State private var watchLaterTotal = 0
+    @State private var isLoadingWatchLater = false
+
+    private var profile: AccountProfile { AccountStore.shared.profile }
+    private var accent: Color { SettingsStore.shared.accent.color }
+
+    private var expText: String {
+        if profile.nextExp > 0 { return "\(profile.exp)/\(profile.nextExp)" }
+        if profile.exp > 0 { return "\(profile.exp)/\(profile.exp)" }
+        return "—"
     }
 
-    @State private var showLogin = false
-
-    private let actions: [ActionItem] = [
-        ActionItem(title: L10n.t("消息", "Messages", traditional: "訊息"), subtitle: L10n.t("私信会话与聊天", "Private chats", traditional: "私訊會話與聊天"), symbol: "message.fill", tint: .blue, route: .messages),
-        ActionItem(title: L10n.t("历史记录", "History", traditional: "歷史記錄"), subtitle: L10n.t("同步观看进度与记录", "Watch history & progress", traditional: "同步觀看進度與記錄"), symbol: "clock.arrow.circlepath", tint: .orange, route: .history),
-        ActionItem(title: L10n.t("稍后再看", "Watch Later", traditional: "稍後再看"), subtitle: L10n.t("收藏想稍后观看的视频", "Saved for later", traditional: "收藏想稍後觀看的影片"), symbol: "bookmark.fill", tint: .purple, route: .watchLater),
-        ActionItem(title: L10n.t("我的收藏", "Favorites", traditional: "我的收藏"), subtitle: L10n.t("收藏夹与收藏视频", "Folders & saved videos", traditional: "收藏夾與收藏影片"), symbol: "star.fill", tint: .pink, route: .favorites),
-        ActionItem(title: L10n.t("我的追番", "Following Anime"), subtitle: L10n.t("追番与追剧列表", "Followed seasons", traditional: "追番與追劇列表"), symbol: "tv.fill", tint: .purple, route: .followingPGC),
-        ActionItem(title: L10n.t("下载管理", "Downloads", traditional: "下載管理"), subtitle: L10n.t("已下载视频与离线播放", "Offline videos", traditional: "已下載影片與離線播放"), symbol: "arrow.down.circle.fill", tint: .green, route: .downloads),
-        ActionItem(title: L10n.t("设置", "Settings", traditional: "設定"), subtitle: L10n.t("播放、弹幕、主题与隐私", "Playback, danmaku, theme & privacy", traditional: "播放、彈幕、主題與隱私"), symbol: "gearshape.fill", tint: .gray, route: .settings),
-    ]
+    private var expProgress: Double {
+        if profile.nextExp > 0 { return min(max(Double(profile.exp) / Double(profile.nextExp), 0), 1) }
+        return profile.exp > 0 ? 1 : 0
+    }
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 18) {
-                HStack {
-                    Spacer(minLength: 0)
-                    NavigationLink(value: Route.search) {
-                        Image(systemName: "magnifyingglass")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Color.primary)
-                            .frame(width: 40, height: 40)
-                            .contentShape(Circle())
-                            .contentShape(Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .hitArea44()
-                    .appGlass(.circle)
-                    .accessibilityLabel("搜索")
-                    .accessibilityIdentifier("top-search-button")
-                }
-                .padding(.horizontal, 4)
+            VStack(spacing: 16) {
+                topBar
 
                 if AccountStore.shared.isSignedIn {
-                    profileCard
+                    profileSection
                 } else {
                     guestCard
                 }
@@ -62,95 +46,16 @@ struct ProfileView: View {
                     .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                 }
 
-                SectionHeader(title: L10n.t("媒体库", "Library", traditional: "媒體庫"))
-                VStack(spacing: 0) {
-                    ForEach(Array(actions.enumerated()), id: \.element.id) { index, item in
-                        NavigationLink(value: item.route) {
-                            actionRow(item)
-                        }
-                        .buttonStyle(PressableButtonStyle())
-                        if index < actions.count - 1 {
-                            Divider().padding(.leading, 56)
-                        }
-                    }
-                }
-                .background(
-                    Color(uiColor: .secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                )
-                .appSurfaceBorder(cornerRadius: 14)
+                quickEntries
 
                 if AccountStore.shared.isSignedIn {
-                    SectionHeader(title: "账号")
-                    VStack(spacing: 0) {
-                        ForEach(AccountStore.shared.savedAccounts, id: \.mid) { account in
-                            Button {
-                                guard account.mid != AccountStore.shared.profile.mid else { return }
-                                Task { _ = await AccountStore.shared.switchAccount(mid: account.mid) }
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: "person.crop.circle.fill")
-                                        .font(.title3)
-                                        .foregroundStyle(SettingsStore.shared.accent.color)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(account.name.isEmpty ? "B 站用户" : account.name)
-                                            .font(.body)
-                                            .foregroundStyle(.primary)
-                                            .lineLimit(1)
-                                        Text("UID \(account.mid)")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    if account.mid == AccountStore.shared.profile.mid {
-                                        Text("当前")
-                                            .font(.caption2.weight(.semibold))
-                                            .foregroundStyle(SettingsStore.shared.accent.color)
-                                    }
-                                }
-                                .padding(.horizontal, 14)
-                                .padding(.vertical, 11)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PressableButtonStyle())
-                            .accessibilityLabel("切换到 \(account.name.isEmpty ? "B 站用户" : account.name)")
-                            RowDivider()
-                        }
-                        Button {
-                            showLogin = true
-                        } label: {
-                            HStack(spacing: 12) {
-                                Image(systemName: "person.badge.plus")
-                                    .font(.title3)
-                                    .foregroundStyle(SettingsStore.shared.accent.color)
-                                Text("添加账号")
-                                    .font(.body)
-                                    .foregroundStyle(.primary)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 11)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PressableButtonStyle())
-                    }
-                    .background(
-                        Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    )
-                    .appSurfaceBorder(cornerRadius: 14)
-
-                    Button(role: .destructive) {
-                        AccountStore.shared.signOut()
-                    } label: {
-                        Text("退出当前账号")
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                    }
-                    .buttonStyle(.bordered)
+                    watchLaterSection
+                    historySection
+                    accountSection
                 }
             }
-            .padding(16)
+            .padding(.horizontal, 14)
+            .padding(.top, 4)
             .padding(.bottom, 30)
         }
         .background(WallpaperBackground())
@@ -159,39 +64,170 @@ struct ProfileView: View {
             LoginView()
         }
         .task {
-            await AccountStore.shared.bootstrap()
+            await reload()
+        }
+        .refreshable {
+            await reload()
         }
     }
 
-    private var profileCard: some View {
-        GlassCard(cornerRadius: 20) {
-            VStack(spacing: 14) {
-                HStack(spacing: 14) {
-                    AsyncAvatar(url: AccountStore.shared.profile.avatar, size: 64)
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(AccountStore.shared.profile.name)
-                            .font(.title3.bold())
-                        PillLabel("LV\(AccountStore.shared.profile.level)", symbol: "diamond.fill")
+    // MARK: - 顶部快捷图标行（参考图：纯图标快捷入口，右侧保留搜索）
+
+    private var topBar: some View {
+        HStack(spacing: 8) {
+            NavigationLink(value: Route.messages) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "bubble.left.and.bubble.right.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 38, height: 38)
+                        .contentShape(Circle())
+                    if AccountStore.shared.messageUnread > 0 {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 8, height: 8)
+                            .offset(x: -3, y: 3)
                     }
-                    Spacer()
+                }
+            }
+            .buttonStyle(.plain)
+            .hitArea44()
+            .appGlass(.circle)
+            .accessibilityLabel("消息")
+
+            NavigationLink(value: Route.downloads) {
+                Image(systemName: "arrow.down.to.line")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 38, height: 38)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .hitArea44()
+            .appGlass(.circle)
+            .accessibilityLabel("离线缓存")
+
+            NavigationLink(value: Route.followingPGC) {
+                Image(systemName: "tv.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 38, height: 38)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .hitArea44()
+            .appGlass(.circle)
+            .accessibilityLabel("我的追番")
+
+            NavigationLink {
+                ThemeSettingsView()
+            } label: {
+                Image(systemName: "paintbrush.fill")
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 38, height: 38)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .hitArea44()
+            .appGlass(.circle)
+            .accessibilityLabel("主题与外观")
+
+            NavigationLink(value: Route.settings) {
+                Image(systemName: "gearshape.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 38, height: 38)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .hitArea44()
+            .appGlass(.circle)
+            .accessibilityLabel("设置")
+
+            Spacer(minLength: 0)
+
+            NavigationLink(value: Route.search) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.primary)
+                    .frame(width: 40, height: 40)
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .hitArea44()
+            .appGlass(.circle)
+            .accessibilityLabel("搜索")
+            .accessibilityIdentifier("top-search-button")
+        }
+    }
+
+    // MARK: - 资料卡（头像、昵称 + 等级徽标、硬币/经验与进度条、数据行）
+
+    private var profileSection: some View {
+        GlassCard(cornerRadius: 22) {
+            VStack(spacing: 16) {
+                HStack(alignment: .center, spacing: 14) {
+                    AsyncAvatar(url: profile.avatar, size: 64)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(spacing: 6) {
+                            Text(profile.name)
+                                .font(.title3.bold())
+                                .lineLimit(1)
+                            LevelBadge(level: profile.level, isVip: profile.isVip)
+                        }
+                        HStack(spacing: 14) {
+                            Text("硬币 \(profile.coins)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text("经验 \(expText)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.primary.opacity(0.10))
+                                Capsule()
+                                    .fill(accent.opacity(0.88))
+                                    .frame(width: max(3, geo.size.width * CGFloat(expProgress)))
+                            }
+                        }
+                        .frame(height: 3)
+                        .accessibilityHidden(true)
+                    }
+                    Spacer(minLength: 0)
                 }
 
-                HStack {
-                    stat("硬币", "\(AccountStore.shared.profile.coins)")
-                    stat("关注", "\(AccountStore.shared.profile.following)")
-                    stat("粉丝", compactNumber(AccountStore.shared.profile.followers))
+                HStack(spacing: 0) {
+                    stat("关注", "\(profile.following)")
+                    stat("粉丝", compactNumber(profile.followers))
+                    stat("硬币", "\(profile.coins)")
                 }
             }
             .padding(16)
         }
+        .accessibilityIdentifier("profile-header-card")
+    }
+
+    private func stat(_ title: String, _ value: String) -> some View {
+        VStack(spacing: 3) {
+            Text(value)
+                .font(.headline)
+                .monospacedDigit()
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var guestCard: some View {
-        GlassCard(cornerRadius: 20) {
+        GlassCard(cornerRadius: 22) {
             VStack(spacing: 12) {
                 Image(systemName: "person.crop.circle.fill")
                     .font(.system(size: 52))
-                    .foregroundStyle(SettingsStore.shared.accent.color.opacity(0.8))
+                    .foregroundStyle(accent.opacity(0.8))
                 Text("登录后同步历史、收藏与下载")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -204,34 +240,306 @@ struct ProfileView: View {
         }
     }
 
-    private func stat(_ title: String, _ value: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(.headline)
-            Text(title).font(.caption2).foregroundStyle(.secondary)
+    // MARK: - 四宫格快捷入口（离线缓存 / 观看记录 / 我的收藏 / 稍后再看）
+
+    private var quickEntries: some View {
+        GlassCard(cornerRadius: 20) {
+            HStack(spacing: 0) {
+                quickEntry("离线缓存", "arrow.down.circle.fill", .downloads)
+                quickEntry("观看记录", "clock.arrow.circlepath", .history)
+                quickEntry("我的收藏", "star.fill", .favorites)
+                quickEntry("稍后再看", "clock.fill", .watchLater)
+            }
+            .padding(.vertical, 12)
+            .padding(.horizontal, 4)
         }
-        .frame(maxWidth: .infinity)
     }
 
-    private func actionRow(_ item: ActionItem) -> some View {
-        HStack(spacing: 12) {
-            SettingsIconBadge(symbol: item.symbol, tint: item.tint)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(item.title)
-                    .font(.body)
+    private func quickEntry(_ title: String, _ symbol: String, _ route: Route) -> some View {
+        NavigationLink(value: route) {
+            VStack(spacing: 7) {
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(accent)
+                    .frame(height: 24)
+                Text(title)
+                    .font(.caption)
                     .foregroundStyle(.primary)
-                Text(item.subtitle)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 52)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .accessibilityLabel(title)
+    }
+
+    // MARK: - 稍后再看预览
+
+    private var watchLaterSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                NavigationLink(value: Route.watchLater) {
+                    HStack(spacing: 6) {
+                        Text("稍后再看")
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        Text("\(watchLaterTotal > 0 ? watchLaterTotal : watchLaterPreview.count)")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("稍后再看")
+                Spacer(minLength: 0)
+                Button {
+                    Task { await loadWatchLater() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("刷新稍后再看")
+            }
+
+            if isLoadingWatchLater && watchLaterPreview.isEmpty {
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 24)
+            } else if watchLaterPreview.isEmpty {
+                Text("暂无稍后再看")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .padding(.vertical, 10)
+            } else {
+                LazyVGrid(columns: previewColumns, alignment: .leading, spacing: 12) {
+                    ForEach(Array(watchLaterPreview.prefix(2))) { video in
+                        previewCard(video: video, badge: video.durationLabel, progress: nil)
+                    }
+                }
             }
-            Spacer(minLength: 8)
-            Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Color(uiColor: .tertiaryLabel))
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 11)
-        .contentShape(Rectangle())
+        .accessibilityIdentifier("profile-watchlater-section")
+    }
+
+    // MARK: - 观看记录预览
+
+    private var historySection: some View {
+        let entries = Array(AccountStore.shared.history.prefix(2))
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                NavigationLink(value: Route.history) {
+                    HStack(spacing: 6) {
+                        Text("观看记录")
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                        if AccountStore.shared.history.count > 0 {
+                            Text("\(AccountStore.shared.history.count)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("观看记录")
+                Spacer(minLength: 0)
+                Button {
+                    Task { await AccountStore.shared.refreshHistory() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("刷新观看记录")
+            }
+
+            if entries.isEmpty {
+                Text("暂无观看记录")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.vertical, 10)
+            } else {
+                LazyVGrid(columns: previewColumns, alignment: .leading, spacing: 12) {
+                    ForEach(entries) { entry in
+                        let badge = entry.progress >= 0.98
+                            ? "已看完"
+                            : "\(timeText(Int(entry.duration * entry.progress)))/\(timeText(Int(entry.duration)))"
+                        previewCard(video: entry.video, badge: badge, progress: entry.progress)
+                    }
+                }
+            }
+        }
+        .accessibilityIdentifier("profile-history-section")
+    }
+
+    private var previewColumns: [GridItem] {
+        [GridItem(.flexible(), spacing: 10, alignment: .top), GridItem(.flexible(), spacing: 10, alignment: .top)]
+    }
+
+    /// 参考图右半部分的卡片：封面（右下角时长/进度胶囊，观看记录带底部进度线）+ 两行标题
+    private func previewCard(video: Video, badge: String, progress: Double?) -> some View {
+        NavigationLink(value: Route.video(video)) {
+            VStack(alignment: .leading, spacing: 6) {
+                ZStack(alignment: .bottomTrailing) {
+                    Color.clear
+                        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                        .overlay(
+                            CoverImage(url: video.coverURL, cornerRadius: 12, expand: false)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(alignment: .bottom) {
+                            if let progress {
+                                GeometryReader { geo in
+                                    ZStack(alignment: .leading) {
+                                        Rectangle().fill(Color.white.opacity(0.28))
+                                        Rectangle()
+                                            .fill(accent)
+                                            .frame(width: geo.size.width * CGFloat(min(max(progress, 0), 1)))
+                                    }
+                                }
+                                .frame(height: 2)
+                                .padding(.horizontal, 8)
+                                .padding(.bottom, 4)
+                            }
+                        }
+                    if !badge.isEmpty {
+                        Text(badge)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .padding(6)
+                    }
+                }
+                Text(video.title)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .accessibilityLabel(video.title)
+    }
+
+    // MARK: - 账号（多账号切换 / 添加账号 / 退出）
+
+    private var accountSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionHeader(title: "账号")
+            VStack(spacing: 0) {
+                ForEach(AccountStore.shared.savedAccounts, id: \.mid) { account in
+                    Button {
+                        guard account.mid != AccountStore.shared.profile.mid else { return }
+                        Task { _ = await AccountStore.shared.switchAccount(mid: account.mid) }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.crop.circle.fill")
+                                .font(.title3)
+                                .foregroundStyle(accent)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(account.name.isEmpty ? "B 站用户" : account.name)
+                                    .font(.body)
+                                    .foregroundStyle(.primary)
+                                    .lineLimit(1)
+                                Text("UID \(account.mid)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            if account.mid == AccountStore.shared.profile.mid {
+                                Text("当前")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(accent)
+                            }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityLabel("切换到 \(account.name.isEmpty ? "B 站用户" : account.name)")
+                    RowDivider()
+                }
+                Button {
+                    showLogin = true
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "person.badge.plus")
+                            .font(.title3)
+                            .foregroundStyle(accent)
+                        Text("添加账号")
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableButtonStyle())
+            }
+            .background(
+                Color(uiColor: .secondarySystemGroupedBackground),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
+            .appSurfaceBorder(cornerRadius: 14)
+
+            Button(role: .destructive) {
+                AccountStore.shared.signOut()
+            } label: {
+                Text("退出当前账号")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+            }
+            .buttonStyle(.bordered)
+        }
+    }
+
+    // MARK: - 数据加载
+
+    @MainActor
+    private func reload() async {
+        guard AccountStore.shared.isSignedIn else {
+            watchLaterPreview = []
+            watchLaterTotal = 0
+            return
+        }
+        await AccountStore.shared.bootstrap()
+        await loadWatchLater()
+    }
+
+    @MainActor
+    private func loadWatchLater() async {
+        guard AccountStore.shared.isSignedIn, !isLoadingWatchLater else { return }
+        isLoadingWatchLater = true
+        defer { isLoadingWatchLater = false }
+        let page = await BiliService.shared.watchLaterPage(page: 1, keyword: "", pageSize: 4)
+        watchLaterPreview = page.videos
+        watchLaterTotal = page.total
+        NSLog("%@", "[Profile] watchLater preview count=\(page.videos.count) total=\(page.total)")
     }
 }
 
