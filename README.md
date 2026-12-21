@@ -114,4 +114,5 @@ xcodebuild -project BiliPlus.xcodeproj -scheme BiliPlus -configuration Debug \
 - **DLNA 投屏**：未实现，仅有系统 AirPlay 路由按钮；没有 SSDP 发现或 UPnP AVTransport 推送，也未做 DLNA mock 设备实测。
 - **P2 长尾未实现清单**：DLNA 投屏（仅系统 AirPlay）、音乐/热歌榜、课程（cheese）/漫画（comic）、粉丝勋章/粉丝列表/关注列表/黑名单/硬币/经验记录、评论搜索/发图/官方表情、直播增强（分区、开播提醒、弹幕屏蔽、SuperChat/贡献榜/舰长、清晰度切换）、设置内搜索、UP 空间更多 tab、番剧点评等，详见 `docs/PILIPLUS_PARITY.md`。
 - **阶段 6 UI 打磨**：播放器按钮视觉缩小（命中区仍 ≥44pt）、播放器横向铺到屏幕左右边缘、倍速收进「…」更多菜单、进度条行更紧凑；详情页卡片真玻璃材质、背后封面图透出且透明度可调（详情页滑块 0–100%，Reduce Transparency 降级为不透明）；简介标签改流式换行、不再横向滚动溢出；App 图标更新为 1024×1024 简洁小电视+播放符号。
+- **倍速入口**：更多面板内「播放速度 / 清晰度 / 音质」使用面板内自绘展开列表（嵌套系统 Menu 在自定义浮层里点选不触发），点选后真实改速并打日志 `[Player] speed set from more menu value=…`；XCUITest 已验证 1.0x→1.5x 生效且进度继续前进。
 - **WebDAV 备份/恢复**：地址/用户/目录存本机，密码存钥匙串（`com.biliplus.webdav`），不写日志。备份文件 `biliplus_settings_ios.json` 含 94 项设置（阶段 6 起新增 `detailCardGlassOpacity`）（`biliplus.settings.v1`），不含登录凭证、下载任务、播放记录与搜索历史以外的本机数据。2026-12-21 在 iPhone 18 Pro 对模拟器内自建的本机 WebDAV mock 服务实测 MKCOL/PROPFIND/PUT/GET 与恢复生效；**公网真实 WebDAV 服务（坚果云等）未实测**，仅支持 Basic 认证（不支持 Digest/OAuth），备份格式与 PiliPlus 的设置文件不互通。

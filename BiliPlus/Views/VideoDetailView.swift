@@ -46,6 +46,8 @@ struct VideoDetailView: View {
     @State private var commentSortLabel = "最热"
     @Environment(\.colorScheme) private var colorScheme
     @State private var showReport = false
+    /// 更多面板内自绘展开行（阶段 6：系统 Menu 嵌套在浮层里点选不生效，改为自绘）
+    @State private var expandedRow: String? = nil
     @State private var reportReason = 6
     @State private var reportDetail = ""
     @Environment(\.dismiss) private var dismiss
@@ -599,59 +601,49 @@ struct VideoDetailView: View {
 
             menuDivider
 
-            Menu {
-                ForEach(PlayerStore.shared.playerQualityOptions) { option in
-                    Button {
-                        PlayerStore.shared.playerSelectQuality?(option.qn)
-                    } label: {
-                        if option.qn == PlayerStore.shared.playerQualityQN {
-                            Label(option.label, systemImage: "checkmark")
-                        } else {
-                            Text(option.label)
-                        }
-                    }
+            // 阶段 6：清晰度/倍速/音质改为面板内自绘展开列表。
+            // 系统 Menu 嵌套在该自定义浮层（含全屏背景点击层）里时，选项 action 不触发（AdminQR 实测点 1.5x 仍 1.0x）。
+            selfDrawnRow(
+                id: "quality", symbol: "rectangle.on.rectangle.angled", title: "清晰度",
+                detail: PlayerStore.shared.playerQualityOptions.first { $0.qn == PlayerStore.shared.playerQualityQN }?.label,
+                options: PlayerStore.shared.playerQualityOptions.map { ($0.label, $0.qn as Any) },
+                isSelected: { qn in
+                    guard let q = qn as? Int else { return false }
+                    return q == PlayerStore.shared.playerQualityQN
                 }
-            } label: {
-                menuRow(symbol: "rectangle.on.rectangle.angled", title: "清晰度", detail: nil, chevron: true)
+            ) { qn in
+                PlayerStore.shared.playerSelectQuality?(qn as? Int ?? 0)
             }
-            .buttonStyle(.plain)
 
-            // 阶段 6：倍速按钮从进度条收进「…」更多面板
-            Menu {
-                ForEach([0.5, 0.75, 1.0, 1.25, 1.5, 2.0], id: \.self) { value in
-                    Button {
-                        PlayerStore.shared.setSpeed(value)
-                        toast = "播放速度 \(speedLabel(value))"
-                    } label: {
-                        if abs(PlayerStore.shared.speed - value) < 0.01 {
-                            Label(speedLabel(value), systemImage: "checkmark")
-                        } else {
-                            Text(speedLabel(value))
-                        }
-                    }
+            selfDrawnRow(
+                id: "speed", symbol: "speedometer", title: "播放速度",
+                detail: speedLabel(PlayerStore.shared.speed),
+                options: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0].map { (speedLabel($0), $0) },
+                isSelected: { value in
+                    guard let v = value as? Double else { return false }
+                    return abs(PlayerStore.shared.speed - v) < 0.01
                 }
-            } label: {
-                menuRow(symbol: "speedometer", title: "播放速度", detail: speedLabel(PlayerStore.shared.speed), chevron: true)
+            ) { value in
+                guard let v = value as? Double else { return }
+                PlayerStore.shared.setSpeed(v)
+                NSLog("%@", "[Player] speed set from more menu value=\(v)")
+                toast = "播放速度 \(speedLabel(v))"
             }
-            .buttonStyle(.plain)
             .accessibilityLabel("播放倍速")
 
-            Menu {
-                ForEach([("highest", "自动（最高）"), ("192", "高 192K"), ("132", "中 132K"), ("64", "低 64K")], id: \.0) { option in
-                    Button {
-                        PlayerStore.shared.playerSelectAudioQuality?(option.0)
-                    } label: {
-                        if option.0 == PlayerStore.shared.playerAudioQuality {
-                            Label(option.1, systemImage: "checkmark")
-                        } else {
-                            Text(option.1)
-                        }
-                    }
+            selfDrawnRow(
+                id: "audio", symbol: "speaker.wave.2", title: "音质",
+                detail: [("highest", "自动（最高）"), ("192", "高 192K"), ("132", "中 132K"), ("64", "低 64K")]
+                    .first { $0.0 == PlayerStore.shared.playerAudioQuality }?.1,
+                options: [("highest", "自动（最高）"), ("192", "高 192K"), ("132", "中 132K"), ("64", "低 64K")]
+                    .map { ($0.1, $0.0) },
+                isSelected: { key in
+                    guard let k = key as? String else { return false }
+                    return k == PlayerStore.shared.playerAudioQuality
                 }
-            } label: {
-                menuRow(symbol: "speaker.wave.2", title: "音质", detail: nil, chevron: true)
+            ) { key in
+                PlayerStore.shared.playerSelectAudioQuality?(key as? String ?? "highest")
             }
-            .buttonStyle(.plain)
 
             menuDivider
 
@@ -739,6 +731,56 @@ struct VideoDetailView: View {
         guard let deadline = PlayerStore.shared.sleepDeadline else { return nil }
         let remaining = max(Int(deadline.timeIntervalSinceNow / 60) + 1, 1)
         return "\(remaining) 分钟"
+    }
+
+    /// 自绘可展开行：点行展开选项，选中后回调并收起。泛型擦除为 Any 以统一 three rows。
+    @ViewBuilder
+    private func selfDrawnRow(
+        id: String,
+        symbol: String,
+        title: String,
+        detail: String?,
+        options: [(String, Any)],
+        isSelected: @escaping (Any) -> Bool,
+        onSelect: @escaping (Any) -> Void
+    ) -> some View {
+        Button {
+            withAnimation(reduceMotion ? nil : MotionToken.ui) {
+                expandedRow = expandedRow == id ? nil : id
+            }
+        } label: {
+            menuRow(symbol: symbol, title: title, detail: detail, chevron: expandedRow != id)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+
+        if expandedRow == id {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(options, id: \.0) { label, value in
+                    Button {
+                        onSelect(value)
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) { expandedRow = nil }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: isSelected(value) ? "checkmark" : "circle")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(isSelected(value) ? SettingsStore.shared.accent.color : .secondary)
+                                .frame(width: 20)
+                            Text(label)
+                                .font(.body)
+                                .foregroundStyle(.primary)
+                            Spacer(minLength: 8)
+                        }
+                        .padding(.horizontal, 16)
+                        .frame(minHeight: 44)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(label)
+                }
+            }
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .top)))
+        }
     }
 
     private var menuDivider: some View {
