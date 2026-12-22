@@ -122,10 +122,6 @@ struct HomeView: View {
                 .padding(.horizontal, 12)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
-                .background {
-                    ScrollEdgeBlur()
-                        .ignoresSafeArea(edges: .top)
-                }
         }
         .onAppear {
             if ProcessInfo.processInfo.arguments.contains("--screenshot-ranking") { feed = .ranking }
@@ -667,24 +663,3 @@ struct HomeView: View {
     }
 }
 
-
-/// 首页顶部滚动边缘效果：悬浮顶栏与状态栏后方的轻量材质模糊，底部渐隐，
-/// 让视频卡片从顶栏玻璃背后穿过，而不是在顶栏下方被硬切。
-private struct ScrollEdgeBlur: View {
-    var body: some View {
-        Rectangle()
-            .fill(.ultraThinMaterial)
-            .mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0),
-                        .init(color: .black, location: 0.86),
-                        .init(color: .clear, location: 1)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-            .allowsHitTesting(false)
-    }
-}

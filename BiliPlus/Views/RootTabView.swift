@@ -439,7 +439,8 @@ struct RootTabView: View {
                     }
                 }
                 .frame(width: dockWidth, height: dockHeight)
-                // 不再叠 0.78 白色底：直接用真实液态玻璃，让背后滚动的内容透过折射
+                // 真实液态玻璃 + 约 42% 自适应底色：既能透出背后卡片，又保证图标与选中态清晰
+                .background(Color(uiColor: .systemBackground).opacity(0.42), in: Capsule())
                 .appGlass(.capsule)
                 // 底栏属于导航 chrome：限制最大字号档位，避免 AX 字号下图标/角标溢出胶囊
                 .dynamicTypeSize(.large ... .xxLarge)

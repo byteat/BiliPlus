@@ -280,6 +280,7 @@ struct SettingsView: View {
                 showLogin = true
             }
         } label: {
+            GlassCard(cornerRadius: 16) {
             HStack(spacing: 12) {
                 if AccountStore.shared.isSignedIn {
                     AsyncAvatar(url: AccountStore.shared.profile.avatar, size: 52)
@@ -319,11 +320,7 @@ struct SettingsView: View {
                 }
             }
             .padding(14)
-            .background(
-                Color(uiColor: .secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-            )
-            .appSurfaceBorder(cornerRadius: 16)
+            }
         }
         .buttonStyle(PressableButtonStyle())
     }
