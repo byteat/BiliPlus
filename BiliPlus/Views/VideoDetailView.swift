@@ -92,7 +92,16 @@ struct VideoDetailView: View {
             .padding(.bottom, 40)
         }
         .ignoresSafeArea(.container, edges: .top)
-        .background(VideoAmbientBackground())
+        .background {
+            // 沉浸背景：视频实时取色 + 视频封面模糊铺底，详情与评论两个 tab 共用，切换无断层
+            VideoAmbientBackground()
+            CoverImage(url: displayed.coverURL, cornerRadius: 0)
+                .blur(radius: 24)
+                .opacity(0.45)
+                .overlay(Color(uiColor: .systemBackground).opacity(0.12))
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        }
         // 屏幕左缘向右滑返回上一页；纵向滑动仍交给 ScrollView 滚动，播放器区域内左右滑由播放器自己处理
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
@@ -460,32 +469,33 @@ struct VideoDetailView: View {
                         tab = item
                     }
                 } label: {
-                    Text(tabTitle(item))
-                        .font(.subheadline.weight(tab == item ? .semibold : .regular))
-                        .foregroundStyle(tab == item ? Color.primary : Color.primary.opacity(0.72))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 34)
-                        .background {
-                            if tab == item {
-                                if reduceMotion {
-                                    Capsule().fill(selectedPillFill)
-                                } else {
-                                    Capsule()
-                                        .fill(selectedPillFill)
-                                        .matchedGeometryEffect(id: "detailTabPill", in: detailTabNamespace)
-                                }
-                            }
+                    // 选中印记与文字在同一按钮 frame 内同心对齐，保证上下居中
+                    ZStack {
+                        if tab == item {
+                            Capsule()
+                                .fill(selectedPillFill)
+                                .matchedGeometryEffect(id: "detailTabPill", in: detailTabNamespace)
                         }
-                        .contentShape(Capsule())
+                        Text(tabTitle(item))
+                            .font(.subheadline.weight(tab == item ? .semibold : .regular))
+                            .foregroundStyle(tab == item ? Color.primary : Color.primary.opacity(0.72))
+                            .frame(maxWidth: .infinity, alignment: .center)
+                    }
+                    .frame(height: 34)
+                    .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(tab == item ? .isSelected : [])
             }
         }
+        .frame(height: 40)
         .padding(3)
-        // 与下方 DetailGlassCard 共用同一玻璃背景（同设置项、同材质），底色与卡片完全一致
+        // 沉浸玻璃底：降低遮挡层，让视频取色与封面透出；与详情卡片材质一致
         .background {
-            DetailGlassBackground(shape: AnyShape(Capsule()))
+            ZStack {
+                Capsule().fill(Color(uiColor: .systemBackground).opacity((1 - SettingsStore.shared.detailCardGlassOpacity) * 0.55))
+                Capsule().glassEffect(Glass.regular.interactive(true), in: Capsule())
+            }
         }
         .overlay {
             Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5)
@@ -521,7 +531,7 @@ struct VideoDetailView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(PressableButtonStyle())
-            .appGlass(.capsule)
+            .appGlass(.capsule, chrome: true)
             .accessibilityLabel("发弹幕")
 
             HStack(spacing: 0) {
@@ -540,10 +550,14 @@ struct VideoDetailView: View {
             }
             .padding(.horizontal, 4)
             .frame(height: 50)
-            .appGlass(.capsule)
+            .appGlass(.capsule, chrome: true)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
+        // 底部操作栏浮在沉浸背景之上，不带白底，透出视频取色
+        .background {
+            Capsule().fill(.clear)
+        }
     }
 
     private func barButton(_ system: String, count: Int, active: Bool, label: String, action: @escaping () -> Void) -> some View {
@@ -588,7 +602,7 @@ struct VideoDetailView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(PressableButtonStyle())
-            .appGlass(.capsule)
+            .appGlass(.capsule, chrome: true)
             .frame(maxWidth: .infinity)
             .accessibilityLabel("写评论")
 
@@ -1155,17 +1169,6 @@ struct VideoDetailView: View {
             if !related.isEmpty {
                 relatedSection
             }
-        }
-        .background(alignment: .top) {
-            // 背景图：视频封面铺在详情内容背后，透过玻璃卡片可见
-            CoverImage(url: displayed.coverURL, cornerRadius: 0)
-                .blur(radius: 24)
-                .opacity(0.55)
-                .overlay(Color(uiColor: .systemBackground).opacity(0.18))
-                .frame(height: 420)
-                .clipped()
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
         }
     }
 
