@@ -5,6 +5,10 @@ import CoreVideo
 /// 实时采样全局 AVPlayer 当前画面「上半部分」：
 /// 1. 生成一张低分辨率网格图（24×12），供标题栏做实时模糊背景；
 /// 2. 计算上半部分平均色与亮度，供自适应蒙层使用。
+///
+/// 像素格式使用视频原生 YUV420（而非 32BGRA），避免每次取帧触发 YUV→BGRA 转换
+/// 与 AVPlayerLayer 渲染竞争解码资源（用户曾反馈绿屏 / 闪烁 / 撕裂）。
+/// 采样频率 500ms：沉浸式取色只需大致色调，不需要逐帧刷新。
 @MainActor
 @Observable
 final class VideoTintSampler {
@@ -22,9 +26,10 @@ final class VideoTintSampler {
     private static let gridWidth = 24
     private static let gridHeight = 12
 
+    /// 视频原生 YUV420 双平面格式：avc1/hvc1 解码输出即此格式，取帧无像素格式转换。
     private let output: AVPlayerItemVideoOutput = {
         let attrs: [String: Any] = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
             kCVPixelBufferIOSurfacePropertiesKey as String: [String: Any]()
         ]
         return AVPlayerItemVideoOutput(pixelBufferAttributes: attrs)
@@ -42,7 +47,7 @@ final class VideoTintSampler {
         guard samplingTask == nil else { return }
         samplingTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(160))
+                try? await Task.sleep(for: .milliseconds(500))
                 if Task.isCancelled { return }
                 self?.onFrame()
             }
@@ -113,7 +118,7 @@ final class VideoTintSampler {
         isDarkTint = luminance < 0.5
 
         // 整帧环境底图：16×16 网格，供详情页整页背景做实时模糊取色
-        if var ambient = Self.sampleGrid(buffer, gw: 16, gh: 16, regionHeight: bufferHeight(buffer)) {
+        if var ambient = Self.sampleGrid(buffer, gw: 16, gh: 16, regionHeight: CVPixelBufferGetHeight(buffer)) {
             if let prev = smoothedAmbientGrid, prev.count == ambient.count {
                 for index in ambient.indices {
                     ambient[index] = prev[index] * 0.7 + ambient[index] * 0.3
@@ -124,24 +129,26 @@ final class VideoTintSampler {
         }
     }
 
-    private func bufferHeight(_ buffer: CVPixelBuffer) -> Int {
-        CVPixelBufferGetHeight(buffer)
-    }
-
-    /// 把视频帧上半部分划分为 24×12 网格，每格求平均色（32BGRA）。
+    /// 把视频帧上半部分划分为 24×12 网格，每格求平均色（YUV420）。
     private static func sampleTopHalfGrid(_ buffer: CVPixelBuffer) -> [Double]? {
         sampleGrid(buffer, gw: gridWidth, gh: gridHeight, regionHeight: max(1, CVPixelBufferGetHeight(buffer) / 2))
     }
 
-    /// 把视频帧指定高度区域划分为 gw×gh 网格，每格求平均色（32BGRA）。
+    /// 把视频帧指定高度区域划分为 gw×gh 网格，每格求平均色。
+    /// YUV420 双平面：plane 0 = Y（亮度，1 字节/像素），plane 1 = CbCr（色度，2 字节/像素，分辨率各半）。
     private static func sampleGrid(_ buffer: CVPixelBuffer, gw: Int, gh: Int, regionHeight: Int) -> [Double]? {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+        guard CVPixelBufferGetPlaneCount(buffer) >= 2,
+              let yBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
+              let cbcrBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1) else { return nil }
         let width = CVPixelBufferGetWidth(buffer)
-        let bytesPerRow = CVPixelBufferGetBytesPerRow(buffer)
-        let region = max(1, min(regionHeight, CVPixelBufferGetHeight(buffer)))
-        let ptr = base.assumingMemoryBound(to: UInt8.self)
+        let height = CVPixelBufferGetHeight(buffer)
+        let yBytesPerRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let cbcrBytesPerRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+        let region = max(1, min(regionHeight, height))
+        let yPtr = yBase.assumingMemoryBound(to: UInt8.self)
+        let cbcrPtr = cbcrBase.assumingMemoryBound(to: UInt8.self)
         var grid = [Double](repeating: 0, count: gw * gh * 3)
 
         for gy in 0..<gh {
@@ -158,13 +165,21 @@ final class VideoTintSampler {
                 var count = 0.0
                 var y = y0
                 while y < y1 {
-                    let row = ptr + y * bytesPerRow
+                    let yRow = yPtr + y * yBytesPerRow
+                    let chromaRow = cbcrPtr + (y / 2) * cbcrBytesPerRow
                     var x = x0
                     while x < x1 {
-                        let p = row + x * 4
-                        sumB += Double(p[0])
-                        sumG += Double(p[1])
-                        sumR += Double(p[2])
+                        let yy = Double(yRow[x])
+                        let chroma = chromaRow + (x / 2) * 2
+                        let cb = Double(chroma[0])
+                        let cr = Double(chroma[1])
+                        // BT.601 limited-range YUV → RGB，结果归一化到 0...1
+                        let yn = max(0, (yy - 16) / 219)
+                        let cbn = (cb - 128) / 224
+                        let crn = (cr - 128) / 224
+                        sumR += min(1, max(0, yn + 1.5748 * crn))
+                        sumG += min(1, max(0, yn - 0.1873 * cbn - 0.4681 * crn))
+                        sumB += min(1, max(0, yn + 1.8556 * cbn))
                         count += 1
                         x += stepX
                     }
@@ -172,9 +187,9 @@ final class VideoTintSampler {
                 }
                 guard count > 0 else { continue }
                 let idx = (gy * gw + gx) * 3
-                grid[idx] = sumR / count / 255.0
-                grid[idx + 1] = sumG / count / 255.0
-                grid[idx + 2] = sumB / count / 255.0
+                grid[idx] = sumR / count
+                grid[idx + 1] = sumG / count
+                grid[idx + 2] = sumB / count
             }
         }
         return grid
@@ -239,7 +254,6 @@ struct ImmersiveVideoTitleBackdrop: View {
         .allowsHitTesting(false)
     }
 }
-
 
 /// 详情页整页环境背景：优先显示当前视频整帧的实时模糊取色，未出帧时回退到壁纸。
 struct VideoAmbientBackground: View {

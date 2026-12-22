@@ -73,14 +73,18 @@ struct VideoDetailView: View {
                     }
                 }
                 tabPills
+                // 详情/评论切换跟随胶囊位置：详情在左、评论在右，
+                // 切到评论从右滑入、切回详情从左滑入，与胶囊高亮滑动方向一致。
                 Group {
                     if tab == .detail {
                         detailSection
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .leading)))
                     } else {
                         CommentsView(aid: displayed.aid, showsHeader: false)
+                            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .trailing)))
                     }
                 }
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
+                .animation(reduceMotion ? nil : MotionToken.ui, value: tab)
             }
             .padding(.horizontal, 14)
             .padding(.bottom, 40)

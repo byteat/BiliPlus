@@ -232,39 +232,33 @@ final class BiliService {
         return URL(string: text)
     }
 
-    /// 评论主接口（WBI 签名，支持热/新排序与翻页）。
+    /// 评论主接口：pagination_str 只带 offset（PiliPlus 同款），实测带 is_truncated/local_users
+    /// 会被 B 站只回 3 条；极简 pagination_str + main/wbi-main 每页稳定返回 20 条并给出 next 游标。
+    /// 匿名不带 buvid 设备 Cookie，登录态自动带登录 Cookie。
     func comments(aid: Int, sort: CommentSort, offset: String = "", type: Int = 1) async -> CommentPage {
         if type != 1 {
             return await legacyComments(oid: aid, type: type, sort: sort, page: Int(offset) ?? 1)
         }
-        let pagination = "{\"offset\":\"\(offset)\",\"is_truncated\":\"false\",\"local_users\":[]}"
-        var query: [String: String] = [
+        let paginationStr = "{\"offset\":\"\(offset)\"}"
+        let query: [String: String] = [
             "oid": "\(aid)",
             "type": "1",
             "mode": sort == .hot ? "3" : "2",
-            "plat": "1",
-            "web_location": "1315871",
-            "pagination_str": pagination,
-            "next": offset.isEmpty ? "0" : offset,
+            "pagination_str": paginationStr,
         ]
-
-        // 线路 1：wbi/main 签名接口
-        if let data = await fetchReplyMain(query, signed: true) {
-            let page = Self.commentPage(from: data, offset: offset)
-            if !page.comments.isEmpty { return page }
-        }
-
-        // 线路 2：不签名 main 接口（部分场景签名接口返回 -403）
         if let data = await fetchReplyMain(query, signed: false) {
             let page = Self.commentPage(from: data, offset: offset)
             if !page.comments.isEmpty { return page }
         }
-
-        // 线路 3：老分页接口 /x/v2/reply（pn/ps，无需特殊分页串）
+        // 签名接口兜底（登录态可返回更多）
+        if let data = await fetchReplyMain(query, signed: true) {
+            let page = Self.commentPage(from: data, offset: offset)
+            if !page.comments.isEmpty { return page }
+        }
+        // 老分页接口兜底
         let legacy = await legacyComments(oid: aid, type: 1, sort: sort, page: 1)
         if !legacy.comments.isEmpty { return legacy }
-
-        // 全部失败才回退演示数据
+        // 全部失败才回退演示数据（只在首屏）
         if offset.isEmpty {
             return CommentPage(comments: DemoData.comments, nextOffset: "", isEnd: true, total: DemoData.comments.count)
         }
@@ -277,6 +271,9 @@ final class BiliService {
                 signed ? "/x/v2/reply/wbi/main" : "/x/v2/reply/main",
                 query: query,
                 signed: signed,
+                // 评论接口：匿名时不带 buvid 设备 Cookie（实测带 buvid3/4/nut 只回 3 条，
+                // 空 Cookie 回 20 条）；登录态仍会由 APIClient 自动带登录 Cookie。
+                bootstrapDevice: false,
                 as: ReplyMainData.self
             )
             guard envelope.code == 0 else { return nil }
@@ -300,16 +297,13 @@ final class BiliService {
                 as: LegacyReplyPayload.self
             )
             guard envelope.code == 0, let data = envelope.data else {
-                NSLog("%@", "[Reply] legacy type=\(type) oid=\(oid) page=\(page) code=\(envelope.code) message=\(envelope.message ?? "")")
                 return CommentPage(comments: [], nextOffset: "", isEnd: true, total: 0)
             }
             let replies = data.replies ?? []
             let total = data.page?.count ?? replies.count
-            NSLog("%@", "[Reply] legacy type=\(type) oid=\(oid) page=\(page) code=0 replies=\(replies.count) total=\(total)")
             let next = replies.count >= 20 ? "\(page + 1)" : ""
             return CommentPage(comments: replies, nextOffset: next, isEnd: next.isEmpty, total: total)
         } catch {
-            NSLog("%@", "[Reply] legacy type=\(type) oid=\(oid) page=\(page) error=\(error.localizedDescription)")
             return CommentPage(comments: [], nextOffset: "", isEnd: true, total: 0)
         }
     }
