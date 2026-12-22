@@ -426,9 +426,8 @@ struct RootTabView: View {
 
             HStack {
                 Spacer(minLength: 0)
-                // 选中印记放在容器层级：与外容器同高 dockHeight → 半径同为 dockHeight/2，曲率/同心一致
                 ZStack(alignment: .leading) {
-                    // 选中印记：满高 Capsule，水平居中于选中槽位
+                    // 选中印记：满高 Capsule，水平居中于选中槽位（与外容器同高，曲率同心一致）
                     Group {
                         Capsule()
                             .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
@@ -474,8 +473,17 @@ struct RootTabView: View {
                     }
                 }
                 .frame(width: dockWidth, height: dockHeight)
-                // 导航 chrome：材质与底色由 appGlass(chrome:) 统一管理，图标清晰且透出下方内容
-                .appGlass(.capsule, chrome: true)
+                .background {
+                    // Dock 背景用系统材质：只模糊/折射下方滚动内容，不折射前景图标与选中态。
+                    // 玻璃高光由内描边模拟，保证图标始终清晰可读（HIG glass 只作用于背景功能层）。
+                    ZStack {
+                        Capsule().fill(.ultraThinMaterial)
+                        Capsule().fill(SettingsStore.shared.glassStyle.chromeFill(isDark: colorScheme == .dark))
+                        Capsule().stroke(Color.white.opacity(colorScheme == .dark ? 0.10 : 0.42), lineWidth: 0.8)
+                            .blur(radius: 0.3)
+                    }
+                    .compositingGroup()
+                }
                 // 底栏属于导航 chrome：限制最大字号档位，避免 AX 字号下图标/角标溢出胶囊
                 .dynamicTypeSize(.large ... .xxLarge)
                 Spacer(minLength: 0)

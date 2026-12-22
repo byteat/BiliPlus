@@ -26,7 +26,7 @@ struct AudioOnlyPlayerView: View {
     private var publishedText: String {
         guard let video, let date = video.publishedAt else { return "" }
         let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
         return "发布于 \(formatter.string(from: date))"
     }
 
@@ -142,10 +142,7 @@ struct AudioOnlyPlayerView: View {
                     Text("·")
                     Text(publishedText)
                 }
-                if !video.relativeDate.isEmpty {
-                    Text("·")
-                    Text(video.relativeDate)
-                }
+                // 已显示完整发布时间（含时分），不再重复显示 relativeDate
             }
             .font(.caption2)
             .foregroundStyle(.secondary)
@@ -227,25 +224,29 @@ struct AudioOnlyPlayerView: View {
             .foregroundStyle(.secondary)
             .monospacedDigit()
 
-            HStack(spacing: 10) {
+            // 主播放控件单独一行：后退 / 播放 / 前进
+            HStack(spacing: 36) {
                 circleButton("gobackward.10", label: "后退 10 秒") { seek(by: -10) }
 
                 circleButton(
                     PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill",
                     label: PlayerStore.shared.isPlaying ? "暂停" : "播放",
-                    size: 58
+                    size: 62
                 ) {
                     PlayerStore.shared.toggle()
                 }
 
                 circleButton("goforward.10", label: "前进 10 秒") { seek(by: 10) }
+            }
+            .frame(maxWidth: .infinity)
 
+            // 辅助控件单独一行：倍速 / 播放列表 / 定时退出
+            HStack(spacing: 40) {
                 speedButton
-
                 circleButton("list.bullet", label: "播放列表") { showPlaylist = true }
-
                 circleButton("moon.zzz", label: "定时退出") { showSleep = true }
             }
+            .frame(maxWidth: .infinity)
         }
     }
 
