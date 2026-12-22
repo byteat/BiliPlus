@@ -1075,9 +1075,16 @@ struct AboutView: View {
                             )
                         )
                         .frame(width: 84, height: 84)
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(.white)
+                    // 与实际 AppIcon 一致：电视轮廓 + 播放三角
+                    ZStack {
+                        Image(systemName: "tv.fill")
+                            .font(.system(size: 52, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 18, weight: .bold))
+                            .foregroundStyle(SettingsStore.shared.accent.color)
+                            .offset(y: 1)
+                    }
                 }
                 .shadow(color: SettingsStore.shared.accent.color.opacity(0.3), radius: 12, y: 6)
                 Text("BiliPlus")
