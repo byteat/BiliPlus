@@ -10,12 +10,28 @@ struct BilibiliCDN: Identifiable, Hashable {
 }
 
 enum CDNService {
+    /// 线路列表对齐 PiliPlus（lib/models/common/video/cdn_type.dart）：
+    /// 国内阿里云 / 腾讯云 / 华为云多线路 + 海外线路，名称与 host 一一对应。
     static let candidates: [BilibiliCDN] = [
-        BilibiliCDN(host: "upos-sz-mirrorcos.bilivideo.com", name: "腾讯云 COS", detail: "upos-sz-mirrorcos"),
-        BilibiliCDN(host: "upos-sz-mirrorali.bilivideo.com", name: "阿里云", detail: "upos-sz-mirrorali"),
-        BilibiliCDN(host: "upos-sz-mirrorhw.bilivideo.com", name: "华为云", detail: "upos-sz-mirrorhw"),
-        BilibiliCDN(host: "upos-sz-mirror08c.bilivideo.com", name: "备用线路 08C", detail: "upos-sz-mirror08c"),
-        BilibiliCDN(host: "upos-sz-mirroraliov.bilivideo.com", name: "阿里云（备用）", detail: "upos-sz-mirroraliov"),
+        BilibiliCDN(host: "upos-sz-mirrorali.bilivideo.com", name: "ali（阿里云）", detail: "upos-sz-mirrorali"),
+        BilibiliCDN(host: "upos-sz-mirroralib.bilivideo.com", name: "alib（阿里云）", detail: "upos-sz-mirroralib"),
+        BilibiliCDN(host: "upos-sz-mirroralio1.bilivideo.com", name: "alio1（阿里云）", detail: "upos-sz-mirroralio1"),
+        BilibiliCDN(host: "upos-sz-mirrorcos.bilivideo.com", name: "cos（腾讯云）", detail: "upos-sz-mirrorcos"),
+        BilibiliCDN(host: "upos-sz-mirrorcosb.bilivideo.com", name: "cosb（腾讯云 VOD）", detail: "upos-sz-mirrorcosb"),
+        BilibiliCDN(host: "upos-sz-mirrorcoso1.bilivideo.com", name: "coso1（腾讯云）", detail: "upos-sz-mirrorcoso1"),
+        BilibiliCDN(host: "upos-sz-mirrorhw.bilivideo.com", name: "hw（华为云）", detail: "upos-sz-mirrorhw"),
+        BilibiliCDN(host: "upos-sz-mirrorhwb.bilivideo.com", name: "hwb（华为云）", detail: "upos-sz-mirrorhwb"),
+        BilibiliCDN(host: "upos-sz-mirrorhwo1.bilivideo.com", name: "hwo1（华为云）", detail: "upos-sz-mirrorhwo1"),
+        BilibiliCDN(host: "upos-sz-mirror08c.bilivideo.com", name: "08c（华为云）", detail: "upos-sz-mirror08c"),
+        BilibiliCDN(host: "upos-sz-mirror08h.bilivideo.com", name: "08h（华为云）", detail: "upos-sz-mirror08h"),
+        BilibiliCDN(host: "upos-sz-mirror08ct.bilivideo.com", name: "08ct（华为云）", detail: "upos-sz-mirror08ct"),
+        BilibiliCDN(host: "upos-tf-all-hw.bilivideo.com", name: "tf_hw（华为云）", detail: "upos-tf-all-hw"),
+        BilibiliCDN(host: "upos-tf-all-tx.bilivideo.com", name: "tf_tx（腾讯云）", detail: "upos-tf-all-tx"),
+        BilibiliCDN(host: "upos-hz-mirrorakam.akamaized.net", name: "akamai（海外）", detail: "upos-hz-mirrorakam.akamaized.net"),
+        BilibiliCDN(host: "upos-sz-mirroraliov.bilivideo.com", name: "aliov（阿里云海外）", detail: "upos-sz-mirroraliov"),
+        BilibiliCDN(host: "upos-sz-mirrorcosov.bilivideo.com", name: "cosov（腾讯云海外）", detail: "upos-sz-mirrorcosov"),
+        BilibiliCDN(host: "upos-sz-mirrorhwov.bilivideo.com", name: "hwov（华为云海外）", detail: "upos-sz-mirrorhwov"),
+        BilibiliCDN(host: "cn-hk-eq-bcache-01.bilivideo.com", name: "hk_bcache（B站海外）", detail: "cn-hk-eq-bcache-01"),
     ]
 
     static func latency(host: String, timeout: TimeInterval = 4) async -> Double {

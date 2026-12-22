@@ -58,6 +58,7 @@ struct RootTabView: View {
     @State private var pendingUserMID: Int?
     @State private var showLoginCover = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
     @Namespace private var dockNamespace
     @State private var hasAppeared = false
     @ScaledMetric(relativeTo: .caption) private var dockHeight: CGFloat = 56
@@ -221,7 +222,8 @@ struct RootTabView: View {
                     }
                 }
                 }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            // 不用 .page：左右滑切换顶部 feed（由各 tab 内容处理），底部 Dock 只响应点击
+            .tabViewStyle(.automatic)
             // 内容延伸到底边，视频卡片可以滚到悬浮 Dock 与 Home 指示条下方（参考 MiniBili 首页）
             .ignoresSafeArea(.container, edges: .bottom)
             .animation(reduceMotion ? nil : MotionToken.ui, value: selection)
@@ -440,9 +442,8 @@ struct RootTabView: View {
                     }
                 }
                 .frame(width: dockWidth, height: dockHeight)
-                // 真实液态玻璃 + 约 42% 自适应底色：既能透出背后卡片，又保证图标与选中态清晰
-                .background(Color(uiColor: .systemBackground).opacity(0.42), in: Capsule())
-                .appGlass(.capsule)
+                // 导航 chrome：材质与底色由 appGlass(chrome:) 统一管理，图标清晰且透出下方内容
+                .appGlass(.capsule, chrome: true)
                 // 底栏属于导航 chrome：限制最大字号档位，避免 AX 字号下图标/角标溢出胶囊
                 .dynamicTypeSize(.large ... .xxLarge)
                 Spacer(minLength: 0)
@@ -450,8 +451,8 @@ struct RootTabView: View {
             .frame(width: proxy.size.width)
         }
         .frame(height: min(dockHeight, 84) + 6)
-        // 根标签页底部安全区已向下延伸，Dock 自己补回 Home 指示条的 34pt 间距
-        .padding(.bottom, 40)
+        // 根标签页底部安全区已向下延伸，Dock 贴近底边，仅留少量 Home 指示条间距
+        .padding(.bottom, 18)
     }
 
     @ViewBuilder

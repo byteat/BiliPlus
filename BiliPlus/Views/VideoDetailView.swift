@@ -473,7 +473,16 @@ struct VideoDetailView: View {
             }
         }
         .padding(3)
-        .appGlass(.capsule)
+        // 与下方 DetailGlassCard 用同一材质语言（regular 玻璃 + separator 描边），
+        // 避免「详情」选中时胶囊与卡片阴影/描边断开、不连续。
+        .background {
+            Capsule()
+                .fill(Color(uiColor: .systemBackground).opacity(colorScheme == .dark ? 0.16 : 0.24))
+                .glassEffect(Glass.regular.interactive(true), in: Capsule())
+        }
+        .overlay {
+            Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5)
+        }
     }
 
     private func tabTitle(_ item: DetailTab) -> String {

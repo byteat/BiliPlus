@@ -391,7 +391,7 @@
 | 影视 / 番剧评论与贴边 | `BangumiDetailView` 追加当前剧集 `CommentsView(aid:)`；播放器负边距贴边、按流宽高比 | XCUITest `testBangumiComments` passed；截图 `71-bangumi-detail.png`（播放画面全宽、评论 11,991 条） |
 | 直播列表布局 / 直播卡帧 | 直播改为双列沉浸式卡片；`livePlayInfo` 遍历全部 HLS 候选（优先 ts/avc）+ 直播 Referer；看门狗 2 周期不前进重取流 | XCUITest `testLiveListAndRoom` passed；日志首轮 stall 后自动 reload 不再触发；截图 `60-home-live-grid.png`、`61-live-room.png`（直播画面与弹幕正常） |
 | CDN 设置 | 新增 `CDNService`、`CDNSettingsView`；自动测速 HEAD 首包耗时；手动选腾讯云 COS / 阿里云 / 华为云 / 备用 08C / 阿里云备用 / 自定义；`PlayStream` 按选择替换域名 | XCUITest `testCDNSettings` passed；日志 `[CDN] speedtest ... 腾讯云 COS 312ms、阿里云备用 1234ms、其余不可达 best=upos-sz-mirrorcos.bilivideo.com`；播放日志 `host=upos-sz-mirrorcos.bilivideo.com`；截图 `31-cdn-after-speedtest.png` |
-| 图标 | 满版玫瑰粉渐变底、实心白色播放三角、半透明玻璃衬层，不描电视轮廓（规避 B 站标识观感） | `BiliPlus/Assets.xcassets/AppIcon.appiconset/appicon-1024.png` |
+| 图标 | 满版玫瑰粉渐变底、白色电视轮廓（带天线）+ 粉色播放三角，简化造型与系统圆角一致 | `BiliPlus/Assets.xcassets/AppIcon.appiconset/appicon-1024.png` |
 | 启动 / 切换 / 点击动画 | 启动淡入缩放、底栏弹簧位移与图标缩放、`PressableButtonStyle`（stiffness 300 / damping 24）；详情 / 评论切换跟随胶囊左右滑入；菜单弹出 scale 0.90 + opacity 弹簧 | 首页 / 底栏切换 XCUITest 与截图 |
 | 文章规范收敛 | 浅色底 #EFEFF4、纯白玻璃卡片；移除彩色渐变壁纸与卡片光晕；无图占位改中性系统填充；评论卡改真玻璃 + 0.5pt 描边；进度条拖动时轨道放大 1.75x 弹回；搜索清除按钮捏出 | 截图 `p7-screens/100-glass-home.png`、`101-glass-settings.png`；源码 `WallpaperBackground.swift`、`DesignSystem.swift`、`PlaybackProgressBar.swift`、`SettingsView.swift` |
 | 自定义壁纸 / 模糊 | `ThemeSettingsView` PhotosPicker 选图，存 App 文稿 `custom-wallpaper.jpg`；`wallpaperBlur` 0...1 映射 0...32pt 高斯模糊 + 中性蒙层；可移除 | 编译通过；设置页入口源码已接入（PhotosPicker 选图流程未做点击级实测） |

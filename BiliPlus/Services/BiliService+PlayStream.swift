@@ -409,6 +409,8 @@ extension BiliService {
         let rehost: (URL) -> URL = { url in
             guard let hostOnly = preferredHost, !hostOnly.isEmpty,
                   var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+            // PiliPlus 同款：Akamai 线路 URL 自带签名（hdnts），替换 host 会 403，保留原 URL。
+            if hostOnly.contains("akamaized.net") { return url }
             if URL(string: "https://" + hostOnly) != nil {
                 components.host = hostOnly
                 components.scheme = "https"

@@ -305,8 +305,8 @@ struct VideoCard: View {
                 }
             VStack(alignment: .leading, spacing: 7) {
                 Text(video.title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 if SettingsStore.shared.showUploaderName {

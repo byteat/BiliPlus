@@ -112,6 +112,27 @@ struct HomeView: View {
             .padding(.bottom, 104)
         }
         .ignoresSafeArea(.container, edges: .bottom)
+        // 左右滑切换顶部 feed（替代底部 Dock 的滑动分页）：
+        // 仅当水平位移明显大于垂直位移时触发，避免与纵向滚动冲突。
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 60)
+                .onEnded { value in
+                    guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
+                    let feeds = visibleFeeds
+                    guard let current = feeds.firstIndex(of: feed) else { return }
+                    let target: Int
+                    if value.translation.width < -40 {
+                        target = min(current + 1, feeds.count - 1)   // 左滑 → 下一个 tab
+                    } else {
+                        target = max(current - 1, 0)                 // 右滑 → 上一个 tab
+                    }
+                    if target != current {
+                        withAnimation(reduceMotion ? nil : MotionToken.selection) {
+                            feed = feeds[target]
+                        }
+                    }
+                }
+        )
         // 验证参数：启动即滚到底部，用于截图检查卡片是否从悬浮顶栏背后穿过
         .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("--screenshot-home-scrolled") ? .bottom : nil)
         .refreshable {
@@ -156,7 +177,7 @@ struct HomeView: View {
             }
             .buttonStyle(.plain)
             .frame(width: 48, height: 48)
-            .appGlass(.circle)
+            .appGlass(.circle, chrome: true)
             .accessibilityLabel("搜索")
             .accessibilityIdentifier("top-search-button")
         }
@@ -193,7 +214,7 @@ struct HomeView: View {
                 }
                 .padding(4)
                 .frame(height: 48)
-                .appGlass(.capsule)
+                .appGlass(.capsule, chrome: true)
             }
             .scrollClipDisabled()
             .frame(height: 48, alignment: .leading)

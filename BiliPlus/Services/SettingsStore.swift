@@ -113,12 +113,33 @@ enum GlassStyle: String, CaseIterable, Identifiable {
 
     func glass(accent: Color) -> Glass {
         switch self {
+        // 染色玻璃：降低 tint 强度（accent 0.55），避免颜色过艳、对比度过高
+        case .tinted: return .regular.tint(accent.opacity(0.55)).interactive(true)
+        // 清澈/标准：导航 chrome 走 clearGlassForChrome，这里保留材质本身
         case .regular: return .regular.interactive(true)
         case .clear: return .clear.interactive(true)
-        case .tinted: return .regular.tint(accent).interactive(true)
         case .identity: return .identity
         }
     }
+
+    /// 导航 chrome（顶部 tabs / 底部 Dock）在四种玻璃样式下的自适应底色。
+    /// 清澈玻璃太透 → 补一层系统底色；标准玻璃太白 → 降低底色浓度；
+    /// 染色玻璃已由 tint 着色 → 轻微底色；无玻璃 → 系统分组底色 + 描边。
+    func chromeFill(isDark: Bool) -> Color {
+        switch self {
+        case .clear:
+            return Color(uiColor: .systemBackground).opacity(isDark ? 0.38 : 0.52)
+        case .regular:
+            return Color(uiColor: .systemBackground).opacity(isDark ? 0.18 : 0.26)
+        case .tinted:
+            return Color(uiColor: .systemBackground).opacity(isDark ? 0.16 : 0.22)
+        case .identity:
+            return Color(uiColor: .secondarySystemGroupedBackground).opacity(isDark ? 0.82 : 0.9)
+        }
+    }
+
+    /// 无玻璃样式下导航 chrome 也需要描边，保证按钮有外部胶囊轮廓。
+    var needsChromeOutline: Bool { self == .identity }
 }
 
 enum WallpaperStyle: String, CaseIterable, Identifiable {

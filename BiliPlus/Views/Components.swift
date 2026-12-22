@@ -13,7 +13,11 @@ private struct AppGlassModifier: ViewModifier {
     var onMedia: Bool = false
     /// 视觉胶囊上下内收，命中区仍保留 44pt；用于图标按钮胶囊，避免「图标小、胶囊大」
     var insetY: CGFloat = 0
+    /// 导航 chrome（顶部 tabs / 底部 Dock）：按玻璃样式补自适应底色与描边，且玻璃只作用于背景，
+    /// 内容（按钮、图标、选中印记）保持在玻璃层之上，不被玻璃折射投射。
+    var chrome: Bool = false
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
     private var materialShape: AnyShape {
@@ -27,6 +31,11 @@ private struct AppGlassModifier: ViewModifier {
         case .circle:
             return AnyShape(Circle())
         }
+    }
+
+    /// chrome 描边：无玻璃样式必须给轮廓（用户要求），增加对比度时也需要。
+    private var needsOutline: Bool {
+        colorSchemeContrast == .increased || (chrome && SettingsStore.shared.glassStyle.needsChromeOutline)
     }
 
     @ViewBuilder
@@ -51,21 +60,46 @@ private struct AppGlassModifier: ViewModifier {
                     }
             } else {
                 content
+                    .background {
+                        materialShape
+                            .fill(Color(uiColor: .secondarySystemGroupedBackground))
+                            .padding(.vertical, insetY)
+                    }
+                    .overlay {
+                        materialShape
+                            .stroke(Color(uiColor: .separator), lineWidth: 0.5)
+                            .padding(.vertical, insetY)
+                    }
             }
+        } else if chrome {
+            // 导航 chrome：用系统 ultraThinMaterial + 自适应底色，而不是 glassEffect。
+            // glassEffect 的 luminosity 调整会冲淡附着 view 内的图标/选中态；
+            // 系统材质只模糊背景、不影响前景内容，保证图标清晰且仍透出下方内容。
+            content
+                .background {
+                    ZStack {
+                        materialShape.fill(.ultraThinMaterial)
+                        materialShape.fill(SettingsStore.shared.glassStyle.chromeFill(isDark: colorScheme == .dark))
+                    }
+                    .padding(.vertical, insetY)
+                }
+                .overlay {
+                    materialShape
+                        .stroke(Color(uiColor: .separator), lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.5)
+                        .padding(.vertical, insetY)
+                }
         } else {
             content
                 .background {
-                    // onMedia：叠在视频/亮色画面上的控件加约 32% 黑色压暗层（HIG 建议亮媒体上 35% 压暗），
-                    // 避免清澈/标准玻璃在亮画面上把白色图标冲淡到看不清。
                     materialShape
                         .fill(onMedia ? Color.black.opacity(0.32) : Color.clear)
                         .glassEffect(SettingsStore.shared.currentGlass(), in: materialShape)
                         .padding(.vertical, insetY)
                 }
                 .overlay {
-                    if colorSchemeContrast == .increased {
+                    if needsOutline {
                         materialShape
-                            .stroke(Color(uiColor: .separator), lineWidth: 1)
+                            .stroke(Color(uiColor: .separator), lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.5)
                             .padding(.vertical, insetY)
                     }
                 }
@@ -77,8 +111,9 @@ extension View {
     /// 全 App 统一的液态玻璃入口，跟随设置里的玻璃样式与主题色实时变化；
     /// Reduce Transparency 时回退为系统不透明底色。
     /// insetY：只内收视觉胶囊高度，命中区不变。
-    func appGlass(_ shape: GlassShape = .capsule, onMedia: Bool = false, insetY: CGFloat = 0) -> some View {
-        modifier(AppGlassModifier(shape: shape, onMedia: onMedia, insetY: insetY))
+    /// chrome：导航 chrome 专用，按样式补自适应底色与描边。
+    func appGlass(_ shape: GlassShape = .capsule, onMedia: Bool = false, insetY: CGFloat = 0, chrome: Bool = false) -> some View {
+        modifier(AppGlassModifier(shape: shape, onMedia: onMedia, insetY: insetY, chrome: chrome))
     }
 }
 
