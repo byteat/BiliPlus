@@ -72,11 +72,8 @@ struct VideoDetailView: View {
                         playerSection
                     }
                 }
-                // 上方留 7pt（14 - 7），与胶囊下方留白对称，胶囊整体下移
-                .padding(.bottom, -7)
+                // 与 VStack 其它间距一致，统一 14pt
                 tabPills
-                // 胶囊下方留 7pt（14 - 7），与上方对称
-                .padding(.bottom, -7)
                 // 详情/评论切换跟随胶囊位置：详情在左、评论在右，
                 // 切到评论从右滑入、切回详情从左滑入，与胶囊高亮滑动方向一致。
                 Group {
