@@ -28,6 +28,9 @@ struct HomeView: View {
     @State private var feed: HomeFeed = HomeFeed(rawValue: SettingsStore.shared.homeDefaultTab) ?? .recommend
     /// 左右滑切换 feed 期间禁用 tab 按钮点击，避免滑动误触；同时避免选中胶囊跟手移动
     @State private var isSwipingFeed = false
+    /// 自定义下拉刷新：图标显示在顶栏下方的下拉空白处，不与悬浮顶栏重叠
+    @State private var pullDistance: CGFloat = 0
+    @State private var isPullRefreshing = false
     /// 推荐与热门各自独立的数据与分页，切换标签不会复用同一批视频
     @State private var recommendVideos: [Video] = []
     @State private var popularVideos: [Video] = []
@@ -108,8 +111,8 @@ struct HomeView: View {
                 feedContent
             }
             .padding(.horizontal, 12)
-            // 顶栏悬浮在滚动内容之上：首行从顶栏下方开始，滚动时内容从玻璃顶栏背后穿过
-            .padding(.top, 64)
+            // 顶栏悬浮在滚动内容之上：首行从顶栏下方开始；下拉时同步让出空白区显示刷新图标
+            .padding(.top, 64 + (isPullRefreshing ? 30 : pullDistance * 0.5))
             // 悬浮 Dock 高约 68pt + Home 指示条：给列表留出滚动余量，最后一行能滚到 Dock 上方
             .padding(.bottom, 104)
         }
@@ -142,16 +145,54 @@ struct HomeView: View {
                     }
                 }
         )
+        // 纵向向下拉：在顶栏下方的下拉空白处显示刷新图标，松手触发刷新
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onChanged { value in
+                    guard value.translation.height > 0,
+                          value.translation.height > abs(value.translation.width) * 1.5 else { return }
+                    pullDistance = min(value.translation.height * 0.5, 72)
+                }
+                .onEnded { value in
+                    let shouldRefresh = value.translation.height > 0
+                        && value.translation.height > abs(value.translation.width) * 1.5
+                        && (pullDistance >= 44 || value.translation.height >= 100)
+                    pullDistance = 0
+                    guard shouldRefresh, !isPullRefreshing else { return }
+                    isPullRefreshing = true
+                    Task {
+                        await refreshCurrent()
+                        isPullRefreshing = false
+                    }
+                }
+        )
         // 验证参数：启动即滚到底部，用于截图检查卡片是否从悬浮顶栏背后穿过
         .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("--screenshot-home-scrolled") ? .bottom : nil)
-        .refreshable {
-            await refreshCurrent()
-        }
         .overlay(alignment: .top) {
-            header
-                .padding(.horizontal, 12)
-                .padding(.top, 4)
-                .padding(.bottom, 8)
+            VStack(spacing: 0) {
+                header
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
+                // 刷新图标位于顶栏下方的下拉空白处（与顶栏分离，不重叠）
+                if isPullRefreshing || pullDistance > 8 {
+                    HStack(spacing: 6) {
+                        if isPullRefreshing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.down")
+                                .font(.caption.weight(.semibold))
+                                .rotationEffect(.degrees(pullDistance >= 44 ? 180 : 0))
+                        }
+                        Text(isPullRefreshing ? "正在刷新…" : (pullDistance >= 44 ? "松开刷新" : "下拉刷新"))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(height: isPullRefreshing ? 30 : min(pullDistance * 0.5, 30))
+                    .clipped()
+                    .animation(reduceMotion ? nil : MotionToken.fade, value: isPullRefreshing)
+                }
+            }
         }
         .onAppear {
             if ProcessInfo.processInfo.arguments.contains("--screenshot-ranking") { feed = .ranking }
