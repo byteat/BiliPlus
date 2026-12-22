@@ -26,10 +26,16 @@ enum HomeFeed: String, CaseIterable, Identifiable {
 
 struct HomeView: View {
     @State private var feed: HomeFeed = HomeFeed(rawValue: SettingsStore.shared.homeDefaultTab) ?? .recommend
+    /// 顶部胶囊选中态：立即响应点击，内容在 80ms 后替换，避免两者同时叠放
+    @State private var selectedFeed: HomeFeed = HomeFeed(rawValue: SettingsStore.shared.homeDefaultTab) ?? .recommend
     /// 左右滑切换 feed 期间禁用 tab 按钮点击，避免滑动误触；同时避免选中胶囊跟手移动
     @State private var isSwipingFeed = false
     /// 切换方向：决定下方内容左右飞入方向
     @State private var swipeForward = true
+    /// 单层切换动画状态：避免新旧内容在 ZStack 中同时出现造成残留
+    @State private var contentOpacity: Double = 1
+    @State private var contentOffset: CGFloat = 0
+    @State private var switchTask: Task<Void, Never>?
     /// 自定义下拉刷新：图标显示在顶栏下方的下拉空白处，不与悬浮顶栏重叠
     @State private var pullDistance: CGFloat = 0
     @State private var isPullRefreshing = false
@@ -110,17 +116,9 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12, pinnedViews: []) {
-                ZStack(alignment: .topLeading) {
-                    feedContent
-                        .id(feed)
-                        .transition(
-                            .asymmetric(
-                                insertion: .move(edge: swipeForward ? .trailing : .leading),
-                                removal: .move(edge: swipeForward ? .leading : .trailing)
-                            )
-                        )
-                }
-                .animation(reduceMotion ? nil : MotionToken.ui, value: feed)
+                feedContent
+                    .opacity(contentOpacity)
+                    .offset(x: contentOffset)
             }
             .padding(.horizontal, 12)
             // 顶栏悬浮在滚动内容之上：首行从顶栏下方开始；下拉时同步让出空白区显示刷新图标
@@ -152,9 +150,7 @@ struct HomeView: View {
                     }
                     if target != current {
                         swipeForward = target > current
-                        withAnimation(reduceMotion ? nil : MotionToken.selection) {
-                            feed = feeds[target]
-                        }
+                        switchFeed(to: feeds[target], forward: swipeForward)
                     }
                 }
         )
@@ -208,10 +204,10 @@ struct HomeView: View {
             }
         }
         .onAppear {
-            if ProcessInfo.processInfo.arguments.contains("--screenshot-ranking") { feed = .ranking }
-            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-live") { feed = .live }
-            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-bangumi") { feed = .bangumi }
-            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-movie") { feed = .movie }
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-ranking") { feed = .ranking; selectedFeed = .ranking }
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-live") { feed = .live; selectedFeed = .live }
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-bangumi") { feed = .bangumi; selectedFeed = .bangumi }
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-home-movie") { feed = .movie; selectedFeed = .movie }
         }
         .task(id: feed) {
             if loadedFeeds.contains(feed) && !SettingsStore.shared.refreshOnLaunch { return }
@@ -221,7 +217,7 @@ struct HomeView: View {
         .onChange(of: SettingsStore.shared.recommendSource) { _, newValue in
             Task { await reloadForRecommendSource(newValue) }
         }
-        .sensoryFeedback(.selection, trigger: feed) { _, _ in
+        .sensoryFeedback(.selection, trigger: selectedFeed) { _, _ in
             SettingsStore.shared.vibrationFeedback
         }
     }
@@ -289,14 +285,11 @@ struct HomeView: View {
             guard !isSwipingFeed else { return }
             let from = visibleFeeds.firstIndex(of: feed) ?? 0
             let to = visibleFeeds.firstIndex(of: item) ?? 0
-            swipeForward = to > from
-            withAnimation(reduceMotion ? nil : MotionToken.selection) {
-                feed = item
-            }
+            switchFeed(to: item, forward: to > from)
         } label: {
-                Text(item.title)
-                    .font(.footnote.weight(feed == item ? .semibold : .regular))
-                    .foregroundStyle(feed == item ? SettingsStore.shared.accent.color : .primary)
+            Text(item.title)
+                .font(.footnote.weight(selectedFeed == item ? .semibold : .regular))
+                .foregroundStyle(selectedFeed == item ? SettingsStore.shared.accent.color : .primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .fixedSize(horizontal: fixedWidth, vertical: false)
@@ -304,7 +297,7 @@ struct HomeView: View {
                 .frame(maxWidth: fixedWidth ? nil : .infinity)
                 .frame(height: 40)
                 .background {
-                    if feed == item {
+                    if selectedFeed == item {
                         Group {
                             if reduceMotion {
                                 Capsule().fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
@@ -321,7 +314,40 @@ struct HomeView: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityAddTraits(feed == item ? .isSelected : [])
+        .accessibilityAddTraits(selectedFeed == item ? .isSelected : [])
+    }
+
+    /// 旧内容先快速退出，再替换内容并从对侧飞入；全程只有一层内容，不会残留
+    private func switchFeed(to target: HomeFeed, forward: Bool) {
+        switchTask?.cancel()
+        guard target != feed || target != selectedFeed else { return }
+        swipeForward = forward
+        if selectedFeed != target {
+            withAnimation(reduceMotion ? nil : MotionToken.selection) {
+                selectedFeed = target
+            }
+        }
+        if reduceMotion {
+            feed = target
+            contentOpacity = 1
+            contentOffset = 0
+            return
+        }
+        withAnimation(.easeOut(duration: 0.08)) {
+            contentOpacity = 0
+            contentOffset = forward ? -24 : 24
+        }
+        switchTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled else { return }
+            feed = target
+            contentOpacity = 0
+            contentOffset = forward ? 36 : -36
+            withAnimation(MotionToken.ui) {
+                contentOpacity = 1
+                contentOffset = 0
+            }
+        }
     }
 
     // MARK: - 分段内容

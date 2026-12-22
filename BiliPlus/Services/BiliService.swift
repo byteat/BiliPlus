@@ -489,19 +489,24 @@ final class BiliService {
 
     /// 每周必看：真实 `/x/web-interface/popular/series/list`
     func weeklyIssues() async -> [WeeklyIssue] {
-        do {
-            let envelope = try await APIClient.shared.envelope(
-                "/x/web-interface/popular/series/list",
-                as: WeeklyListData.self
-            )
-            guard envelope.code == 0, let list = envelope.data?.list else { return [] }
-            return list.compactMap { item in
-                guard let number = item.number else { return nil }
-                return WeeklyIssue(number: number, subject: item.subject ?? "每周必看", name: item.name ?? "第\(number)期")
-            }
-        } catch {
-            return []
+        // 参数与 Referer 对齐 PiliPlus（VideoHttp.popularSeriesList）
+        for signed in [true, false] {
+            do {
+                let envelope = try await APIClient.shared.envelope(
+                    "/x/web-interface/popular/series/list",
+                    query: ["web_location": "333.934"],
+                    signed: signed,
+                    referer: "https://www.bilibili.com/v/popular/weekly",
+                    as: WeeklyListData.self
+                )
+                guard envelope.code == 0, let list = envelope.data?.list else { continue }
+                return list.compactMap { item in
+                    guard let number = item.number else { return nil }
+                    return WeeklyIssue(number: number, subject: item.subject ?? "每周必看", name: item.name ?? "第\(number)期")
+                }
+            } catch {}
         }
+        return []
     }
 
     /// 每周必看某一期的视频：真实 `/x/web-interface/popular/series/one`（先 WBI 签名，再普通请求）
@@ -510,8 +515,10 @@ final class BiliService {
             do {
                 let envelope = try await APIClient.shared.envelope(
                     "/x/web-interface/popular/series/one",
-                    query: ["number": "\(number)"],
+                    // 参数与 Referer 对齐 PiliPlus（VideoHttp.popularSeriesOne）
+                    query: ["number": "\(number)", "web_location": "333.934"],
                     signed: signed,
+                    referer: "https://www.bilibili.com/v/popular/weekly?num=\(number)",
                     as: PopularList.self
                 )
                 if envelope.code == 0, let list = envelope.data?.list {

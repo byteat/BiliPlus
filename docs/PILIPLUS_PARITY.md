@@ -398,20 +398,21 @@
 
 ## 2026-12-23 动态页 / 深色模式 / 选中态复核
 
-| 项目 | 实现与文件 | 复核结果（iPhone 17 · Xcode 27.3 · DeviceHub 可视化模拟器） |
+| 项目 | 实现与文件 | 复核结果（iPhone 17 · Xcode 27.3 · DeviceHub 可视化模拟器 + XCUITest） |
 |---|---|---|
 | 动态接近底部自动加载 | `DynamicFeedStore.loadMore()` + `FollowView.feedList` 距末尾 3 条预取 | 源码存在，未运行验证（需登录态多页动态） |
 | Dock 启动跳变 | `RootTabView` 移除启动整体 opacity/scaleEffect，安全区同步应用 | 模拟器启动后 Dock 位置稳定；截图 `bp-selection-light3.png` |
 | 动态列表滚动流畅度 | `FollowView.dynamicCard` / `capsuleLabel` 去掉逐卡 `.ultraThinMaterial` 与阴影，改系统分组底色 + 0.5pt 描边 | 源码存在，模拟器渲染正常；帧率未仪器测量 |
-| 动态左右滑切换 + 左右飞入 | `FollowView` 横向 `DragGesture` + `asymmetric(.move(edge:))` 过渡 | 点「视频」标签实测切换成功；侧滑手势未在 DeviceHub 鼠标拖拽中触发，手势与飞入过渡源码存在，未运行验证 |
+| 动态左右滑切换 + 左右飞入 | `FollowView.switchKind` 单层内容先退出再替换飞入（`contentOpacity`/`contentOffset`） | XCUITest `VerifyTests/testFollowFixedHeaderAndSwipe` passed：左滑选中「视频」、综合独有文案不再存在、再左滑「追番」、右滑回「视频」 |
 | 动态会话缓存 + 主动刷新提示 | `Services/DynamicFeedStore.swift` 保存本次启动周期列表；下拉刷新与「有新动态，点击刷新」按钮触发 `refresh()` | 源码存在，未运行验证（需登录态） |
 | Dock 角标 | `RootTabView.dockBadge` / 图标右上角 8pt 圆点或数字胶囊 + 背景色描边 | 源码存在，未运行验证（需未读数据） |
-| 动态固定顶栏 | `FollowView.fixedHeader` 移出 `ScrollView` 到 `.overlay(alignment: .top)`，内容 `padding(.top, 215)` | 首屏截图顶栏位置正常；滚动时固定效果未运行验证（手势未触发） |
+| 动态固定顶栏 | `FollowView.fixedHeader` 移出 `ScrollView` 到 `.overlay(alignment: .top)`，内容 `padding(.top, 215)` | XCUITest `testFollowFixedHeaderAndSwipe` passed：上滑后「动态」标题 y 不变，卡片上移超过 20pt |
 | 二级页深色与壁纸压暗 | `WallpaperBackground` 深色改黑蒙层 0.62 + 饱和度 0.7；`GlassCard` / `SettingsGroup` 深色加 0.36 黑压暗；`RootTabView.tabContent` 补壁纸背景 | 实测截图 `bp-profile-dark-wall3.png`、`bp-settings-dark-wall2.png`（自定义亮壁纸下深色卡片与背景清晰可辨） |
 | 个人信息进入 UP 空间 | `ProfileView.profileSection` 与 `SettingsView.accountCard` 接 `Route.user(Uploader(...))` | 源码存在，未运行验证（需登录态） |
-| 消息入口移到「我的」 | `ProfileView.topBar` 消息按钮置于设置齿轮左侧并显示未读角标；`SettingsView` / `SettingsSearch` 移除消息中心 | 实测截图 `bp-profile-dark-wall3.png` |
+| 消息入口移到「我的」 | `ProfileView.topBar` 消息按钮置于设置齿轮左侧并显示未读角标；`SettingsView` / `SettingsSearch` 移除消息中心 | XCUITest `VerifyTests/testProfileAndSettingsEntries` passed：我的页存在「消息」「设置」按钮；设置页无「消息中心」 |
 | 深色「我的」卡片压暗 | `GlassCard` + `accountSection` 统一玻璃卡片，深色 0.10 底纹 + 0.36 黑压暗 | 实测截图 `bp-profile-dark-wall3.png` |
-| 首页顶部胶囊切换内容飞入 | `HomeView` 切换方向与 `asymmetric(.move(edge:))` 过渡 | 源码存在，飞入动画未运行验证（DeviceHub 鼠标拖拽未触发侧滑） |
+| 首页顶部胶囊切换内容飞入 | `HomeView.switchFeed` 单层内容先退出再替换飞入；`selectedFeed` 立即响应选中态 | XCUITest `VerifyTests/testHomeTabsSwitchAndSwipe` passed：推荐→热门显示「每周必看」且选中态正确，切回推荐，左滑切到热门 |
+| 热门接口对齐 PiliPlus | `BiliService.weeklyIssues/weeklyVideos` 加 `web_location=333.934`、weekly Referer，先签名再普通请求 | ego-browser 实测 `/popular/series/list` code=0、403 期、最新 #404「年度套娃2026」；App 日志 `[Popular] weekly issue=404 name=2026第404期 12.11 - 12.17 added=50 total=50 hasMore=true`；XCUITest 热门页出现「每周必看」内容 |
 | 顶 / 底胶囊选中态统一 | `DesignSystem.SelectionToken`：`accent.fillColor.opacity(0.16)` 浅色底纹 + `accent.color` 文字/图标；Dock 选中改上下 6pt、左右 4pt 内收胶囊 | 实测截图 `bp-selection-light3.png`、`bp-follow-demo.png` |
 
 ## 使用约定

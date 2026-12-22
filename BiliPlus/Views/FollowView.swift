@@ -11,10 +11,15 @@ struct FollowView: View {
     private let headerHeight: CGFloat = 215
 
     @State private var kind: DynamicItem.Kind = .comprehensive
+    /// 顶部胶囊选中态：立即响应切换，内容在 80ms 后替换，避免新旧内容叠放残留
+    @State private var selectedKind: DynamicItem.Kind = .comprehensive
     /// 左右滑动切换动态分段期间禁用按钮点击，且选中胶囊不跟手移动
     @State private var isSwipingFeed = false
     /// 滑动方向：决定分段内容的左右飞入方向
     @State private var swipeForward = true
+    @State private var contentOpacity: Double = 1
+    @State private var contentOffset: CGFloat = 0
+    @State private var switchTask: Task<Void, Never>?
     @State private var pullDistance: CGFloat = 0
     @State private var isPullRefreshing = false
     @State private var followOverrides: [Int: Bool] = [:]
@@ -153,17 +158,9 @@ struct FollowView: View {
 
     private var feed: some View {
         ScrollView {
-            ZStack(alignment: .topLeading) {
-                feedList(for: kind)
-                    .id(kind)
-                    .transition(
-                        .asymmetric(
-                            insertion: .move(edge: swipeForward ? .trailing : .leading),
-                            removal: .move(edge: swipeForward ? .leading : .trailing)
-                        )
-                    )
-            }
-            .animation(reduceMotion ? nil : MotionToken.ui, value: kind)
+            feedList(for: kind)
+                .opacity(contentOpacity)
+                .offset(x: contentOffset)
             .padding(.horizontal, 12)
             // 顶栏固定悬浮：内容从顶栏下方开始，滚动时卡片从顶栏背后穿过
             .padding(.top, headerHeight + (isPullRefreshing ? 30 : pullDistance * 0.5))
@@ -192,10 +189,7 @@ struct FollowView: View {
                         target = max(current - 1, 0)
                     }
                     guard target != current else { return }
-                    swipeForward = target > current
-                    withAnimation(reduceMotion ? nil : MotionToken.selection) {
-                        kind = kinds[target]
-                    }
+                    switchKind(to: kinds[target], forward: target > current)
                 }
         )
         // 主动下拉刷新：图标位于顶栏下方的下拉空白处，不与悬浮顶栏重叠
@@ -264,7 +258,7 @@ struct FollowView: View {
             }
             .animation(reduceMotion ? nil : MotionToken.fade, value: AccountStore.shared.hasNewDynamics)
         }
-        .sensoryFeedback(.selection, trigger: kind) { _, _ in
+        .sensoryFeedback(.selection, trigger: selectedKind) { _, _ in
             SettingsStore.shared.vibrationFeedback
         }
         // 本次启动周期内只加载一次；重复点击 Dock 不重新请求
@@ -380,27 +374,24 @@ struct FollowView: View {
                 ForEach(DynamicItem.Kind.allCases) { item in
                     Button {
                         guard !isSwipingFeed else { return }
-                        let from = DynamicItem.Kind.allCases.firstIndex(of: kind) ?? 0
+                        let from = DynamicItem.Kind.allCases.firstIndex(of: selectedKind) ?? 0
                         let to = DynamicItem.Kind.allCases.firstIndex(of: item) ?? 0
-                        swipeForward = to > from
-                        withAnimation(reduceMotion ? nil : MotionToken.selection) {
-                            kind = item
-                        }
+                        switchKind(to: item, forward: to > from)
                     } label: {
                         Text(item.rawValue)
-                            .font(.subheadline.weight(kind == item ? .semibold : .regular))
-                            .foregroundStyle(kind == item ? SettingsStore.shared.accent.color : Color.primary)
+                            .font(.subheadline.weight(selectedKind == item ? .semibold : .regular))
+                            .foregroundStyle(selectedKind == item ? SettingsStore.shared.accent.color : Color.primary)
                             .padding(.horizontal, 18)
                             .frame(minHeight: 44)
                             .background {
-                                if kind == item {
+                                if selectedKind == item {
                                     Capsule().fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
                                 }
                             }
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityAddTraits(kind == item ? .isSelected : [])
+                    .accessibilityAddTraits(selectedKind == item ? .isSelected : [])
                 }
             }
             .padding(4)
@@ -433,6 +424,39 @@ struct FollowView: View {
             .buttonStyle(PressableButtonStyle())
             .appGlass(.circle, chrome: true)
             .accessibilityLabel("发布动态")
+        }
+    }
+
+    /// 旧内容先快速退出，再替换内容并从对侧飞入；全程只有一层内容，不会残留
+    private func switchKind(to target: DynamicItem.Kind, forward: Bool) {
+        switchTask?.cancel()
+        guard target != kind || target != selectedKind else { return }
+        swipeForward = forward
+        if selectedKind != target {
+            withAnimation(reduceMotion ? nil : MotionToken.selection) {
+                selectedKind = target
+            }
+        }
+        if reduceMotion {
+            kind = target
+            contentOpacity = 1
+            contentOffset = 0
+            return
+        }
+        withAnimation(.easeOut(duration: 0.08)) {
+            contentOpacity = 0
+            contentOffset = forward ? -24 : 24
+        }
+        switchTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled else { return }
+            kind = target
+            contentOpacity = 0
+            contentOffset = forward ? 36 : -36
+            withAnimation(MotionToken.ui) {
+                contentOpacity = 1
+                contentOffset = 0
+            }
         }
     }
 
