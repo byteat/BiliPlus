@@ -56,9 +56,8 @@ struct ImageLightboxView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                // 高斯模糊背景：用当前图片本身铺满并强模糊，未覆盖区域也呈现同色系虚化
+                // 高斯模糊背景：用当前图片本身铺满全屏并强模糊，含安全区/底部 Home 指示条区域
                 blurredBackground(in: geo.size)
-                    .ignoresSafeArea()
 
                 // 图片主体：按屏幕等比 fit 后缩放 + 拖拽
                 if let image = loadedImage {
@@ -178,6 +177,7 @@ struct ImageLightboxView: View {
             }
             .statusBarHidden(true)
         }
+        .ignoresSafeArea()
         .task(id: currentURL) {
             scale = 1
             dragOffset = .zero
