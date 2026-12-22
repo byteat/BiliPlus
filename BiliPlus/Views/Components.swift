@@ -11,6 +11,8 @@ enum GlassShape {
 private struct AppGlassModifier: ViewModifier {
     let shape: GlassShape
     var onMedia: Bool = false
+    /// 视觉胶囊上下内收，命中区仍保留 44pt；用于图标按钮胶囊，避免「图标小、胶囊大」
+    var insetY: CGFloat = 0
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
 
@@ -34,25 +36,37 @@ private struct AppGlassModifier: ViewModifier {
                 // Reduce Transparency：回退为不透明底色，不再使用 glassEffect；
                 // 叠在视频/图片上的控件用深色不透明底，保证白色图标/文字可读。
                 content
-                    .background(
-                        onMedia ? AnyShapeStyle(Color.black.opacity(0.72)) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)),
-                        in: materialShape
-                    )
-                    .overlay(
-                        materialShape.stroke(
-                            Color(uiColor: .separator),
-                            lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.75
-                        )
-                    )
+                    .background {
+                        materialShape
+                            .fill(onMedia ? Color.black.opacity(0.72) : Color(uiColor: .secondarySystemGroupedBackground))
+                            .padding(.vertical, insetY)
+                    }
+                    .overlay {
+                        materialShape
+                            .stroke(
+                                Color(uiColor: .separator),
+                                lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.75
+                            )
+                            .padding(.vertical, insetY)
+                    }
             } else {
                 content
             }
         } else {
             content
-                .glassEffect(SettingsStore.shared.currentGlass(), in: materialShape)
+                .background {
+                    // onMedia：叠在视频/亮色画面上的控件加约 32% 黑色压暗层（HIG 建议亮媒体上 35% 压暗），
+                    // 避免清澈/标准玻璃在亮画面上把白色图标冲淡到看不清。
+                    materialShape
+                        .fill(onMedia ? Color.black.opacity(0.32) : Color.clear)
+                        .glassEffect(SettingsStore.shared.currentGlass(), in: materialShape)
+                        .padding(.vertical, insetY)
+                }
                 .overlay {
                     if colorSchemeContrast == .increased {
-                        materialShape.stroke(Color(uiColor: .separator), lineWidth: 1)
+                        materialShape
+                            .stroke(Color(uiColor: .separator), lineWidth: 1)
+                            .padding(.vertical, insetY)
                     }
                 }
         }
@@ -62,8 +76,9 @@ private struct AppGlassModifier: ViewModifier {
 extension View {
     /// 全 App 统一的液态玻璃入口，跟随设置里的玻璃样式与主题色实时变化；
     /// Reduce Transparency 时回退为系统不透明底色。
-    func appGlass(_ shape: GlassShape = .capsule, onMedia: Bool = false) -> some View {
-        modifier(AppGlassModifier(shape: shape, onMedia: onMedia))
+    /// insetY：只内收视觉胶囊高度，命中区不变。
+    func appGlass(_ shape: GlassShape = .capsule, onMedia: Bool = false, insetY: CGFloat = 0) -> some View {
+        modifier(AppGlassModifier(shape: shape, onMedia: onMedia, insetY: insetY))
     }
 }
 
@@ -84,8 +99,8 @@ private struct PressableButtonBody<Content: View>: View {
 
     var body: some View {
         content()
-            .scaleEffect(reduceMotion ? 1 : (isPressed ? 0.97 : 1))
-            .opacity(isPressed ? 0.9 : 1)
+            .scaleEffect(reduceMotion ? 1 : (isPressed ? 0.95 : 1))
+            .opacity(isPressed ? 0.88 : 1)
             .animation(reduceMotion ? MotionToken.fade : MotionToken.press, value: isPressed)
     }
 }

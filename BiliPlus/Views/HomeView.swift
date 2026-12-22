@@ -101,25 +101,32 @@ struct HomeView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            // 顶栏固定在滚动容器之外：下拉刷新时只移动内容，顶栏保持不动
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 12, pinnedViews: []) {
+                feedContent
+            }
+            .padding(.horizontal, 12)
+            // 顶栏悬浮在滚动内容之上：首行从顶栏下方开始，滚动时内容从玻璃顶栏背后穿过
+            .padding(.top, 64)
+            // 悬浮 Dock 高约 68pt + Home 指示条：给列表留出滚动余量，最后一行能滚到 Dock 上方
+            .padding(.bottom, 104)
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+        // 验证参数：启动即滚到底部，用于截图检查卡片是否从悬浮顶栏背后穿过
+        .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("--screenshot-home-scrolled") ? .bottom : nil)
+        .refreshable {
+            await refreshCurrent()
+        }
+        .overlay(alignment: .top) {
             header
                 .padding(.horizontal, 12)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 12, pinnedViews: []) {
-                    feedContent
+                .background {
+                    ScrollEdgeBlur()
+                        .ignoresSafeArea(edges: .top)
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 4)
-                .padding(.bottom, 24)
-            }
-            .refreshable {
-                await refreshCurrent()
-            }
         }
-        .background(WallpaperBackground())
         .onAppear {
             if ProcessInfo.processInfo.arguments.contains("--screenshot-ranking") { feed = .ranking }
             if ProcessInfo.processInfo.arguments.contains("--screenshot-home-live") { feed = .live }
@@ -657,5 +664,27 @@ struct HomeView: View {
         liveRooms.append(contentsOf: fresh)
         livePage = next
         liveHasMore = !outcome.rooms.isEmpty && !fresh.isEmpty
+    }
+}
+
+
+/// 首页顶部滚动边缘效果：悬浮顶栏与状态栏后方的轻量材质模糊，底部渐隐，
+/// 让视频卡片从顶栏玻璃背后穿过，而不是在顶栏下方被硬切。
+private struct ScrollEdgeBlur: View {
+    var body: some View {
+        Rectangle()
+            .fill(.ultraThinMaterial)
+            .mask(
+                LinearGradient(
+                    stops: [
+                        .init(color: .black, location: 0),
+                        .init(color: .black, location: 0.86),
+                        .init(color: .clear, location: 1)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .allowsHitTesting(false)
     }
 }

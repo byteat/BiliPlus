@@ -58,13 +58,19 @@ struct VideoDetailView: View {
     private var displayed: Video { fetched ?? video }
 
     var body: some View {
+        GeometryReader { proxy in
+        let topInset = proxy.safeAreaInsets.top
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                topBar
-                if collapsedVideo {
-                    collapsedBar
-                } else {
-                    playerSection
+                // 标题栏紧贴播放器：标题栏背景是视频顶部实时模糊取色，与视频连成一体
+                VStack(spacing: 0) {
+                    topBar(topInset: topInset)
+                    if collapsedVideo {
+                        collapsedBar
+                            .padding(.top, 14)
+                    } else {
+                        playerSection
+                    }
                 }
                 tabPills
                 Group {
@@ -77,10 +83,10 @@ struct VideoDetailView: View {
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .bottom)))
             }
             .padding(.horizontal, 14)
-            .padding(.top, 4)
             .padding(.bottom, 40)
         }
-        .background(WallpaperBackground())
+        .ignoresSafeArea(.container, edges: .top)
+        .background(VideoAmbientBackground())
         // 屏幕左缘向右滑返回上一页；纵向滑动仍交给 ScrollView 滚动，播放器区域内左右滑由播放器自己处理
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
@@ -194,6 +200,9 @@ struct VideoDetailView: View {
             if launchArgs.contains("--screenshot-more-menu") {
                 PlayerStore.shared.moreMenuPresented = true
             }
+            if launchArgs.contains("--screenshot-fullscreen") {
+                PlayerStore.shared.fullscreenPresented = true
+            }
             if launchArgs.contains("--screenshot-comments") {
                 tab = .comments
             }
@@ -257,6 +266,7 @@ struct VideoDetailView: View {
             withAnimation(reduceMotion ? nil : MotionToken.ui) { toast = nil }
         }
         .onAppear {
+            VideoTintSampler.shared.start()
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             // 进入页面时设备已经横置且是常规横屏视频：直接进入全屏播放
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
@@ -273,6 +283,7 @@ struct VideoDetailView: View {
             PlayerStore.shared.fullscreenPresented = true
         }
         .onDisappear {
+            VideoTintSampler.shared.stop()
             // 退出视频详情页立即停止当前播放并释放资源；进入下一个视频不会续播上一个视频
             if PlayerStore.shared.current?.id == video.id {
                 PlayerStore.shared.close()
@@ -288,6 +299,7 @@ struct VideoDetailView: View {
         .sensoryFeedback(.success, trigger: favorited) { _, newValue in
             newValue && SettingsStore.shared.vibrationFeedback
         }
+        }
     }
 
     private var selectedPillFill: Color {
@@ -296,7 +308,20 @@ struct VideoDetailView: View {
 
     // MARK: 顶部导航（参考 ref_6235：左上返回圆钮、右上更多圆钮）
 
-    private var topBar: some View {
+    /// 沉浸式标题栏：紧贴播放器上方，背景实时显示「视频上半部分」的模糊取色画面，
+    /// 并向上延伸到状态栏下方，让状态栏与标题栏共用同一块取色背景。
+    private func topBar(topInset: CGFloat) -> some View {
+        topBarRow
+            .padding(.horizontal, 14)
+            .padding(.top, topInset + 4)
+            .padding(.bottom, 8)
+            .background {
+                ImmersiveVideoTitleBackdrop()
+            }
+            .padding(.horizontal, -14)
+    }
+
+    private var topBarRow: some View {
         HStack {
             Button {
                 dismiss()
@@ -322,12 +347,13 @@ struct VideoDetailView: View {
                 .accessibilityIdentifier("detail-top-title")
 
             Button {
-                withAnimation(reduceMotion ? nil : MotionToken.ui) {
+                withAnimation(reduceMotion ? nil : MotionToken.menu) {
                     PlayerStore.shared.moreMenuPresented.toggle()
                 }
             } label: {
-                Image(systemName: "ellipsis.message")
-                    .font(.system(size: 17, weight: .semibold))
+                // 圆 + 省略号（不是对话气泡 + 省略号）
+                Image(systemName: "ellipsis")
+                    .font(.system(size: 17, weight: .bold))
                     .foregroundStyle(SettingsStore.shared.accent.color)
                     .frame(width: 46, height: 46)
                     .contentShape(Circle())
@@ -599,9 +625,9 @@ struct VideoDetailView: View {
                     .ignoresSafeArea()
                     .onTapGesture { closeMoreMenu() }
                 moreMenu
-                    .padding(.top, 58)
+                    .padding(.top, 66)
                     .padding(.trailing, 14)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94, anchor: .topTrailing)))
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.90, anchor: .topTrailing)))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }
@@ -849,12 +875,13 @@ struct VideoDetailView: View {
             VStack(spacing: 6) {
                 Image(systemName: symbol)
                     .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(SettingsStore.shared.accent.color)
                 Text(title)
                     .font(.caption2.weight(.medium))
+                    .foregroundStyle(.primary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
             .contentShape(Rectangle())

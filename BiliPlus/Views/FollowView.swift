@@ -81,13 +81,7 @@ struct FollowView: View {
     var body: some View {
         Group {
             if !AccountStore.shared.isSignedIn && !ProcessInfo.processInfo.arguments.contains("--demo-dynamics") {
-                ScrollView {
-                    SignInRequiredView(message: "登录后查看关注 UP 主的动态")
-                        .padding(.horizontal, 20)
-                }
-                .background(WallpaperBackground())
-                .navigationTitle("动态")
-                .navigationBarTitleDisplayMode(.inline)
+                signedOutView
             } else {
                 feed
             }
@@ -118,10 +112,49 @@ struct FollowView: View {
         }
     }
 
+    /// 未登录态：与「稍后再看」一致的玻璃顶栏 + 大标题 + 垂直居中的登录提示，不再使用系统导航栏
+    private var signedOutView: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Spacer(minLength: 0)
+                NavigationLink(value: Route.search) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .hitArea44()
+                .appGlass(.circle)
+                .accessibilityLabel("搜索")
+                .accessibilityIdentifier("top-search-button")
+            }
+            Text("动态")
+                .font(.system(size: 34, weight: .bold))
+                .foregroundStyle(.primary)
+                .padding(.leading, 4)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            SignInRequiredView(message: "登录后查看关注 UP 主的动态")
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+        .padding(.bottom, 104)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+
     private var feed: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 topBar
+                Text("动态")
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .padding(.leading, 4)
+                    .accessibilityAddTraits(.isHeader)
                 avatarBar
 
                 if isLoading && items.isEmpty {
@@ -182,9 +215,9 @@ struct FollowView: View {
             }
             .padding(.horizontal, 12)
             .padding(.top, 4)
-            .padding(.bottom, 24)
+            .padding(.bottom, 104)
         }
-        .background(WallpaperBackground())
+        .ignoresSafeArea(.container, edges: .bottom)
         .toolbar(.hidden, for: .navigationBar)
         .task { await load(reset: true) }
         .refreshable { await load(reset: true) }

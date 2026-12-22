@@ -141,6 +141,13 @@ struct SettingsView: View {
                         symbol: "magnifyingglass",
                         tint: .indigo
                     ) { SearchSettingsView() }
+                    RowDivider()
+                    SettingsLinkRow(
+                        title: L10n.t("我的追番", "Following Anime"),
+                        subtitle: "追番与追剧更新",
+                        symbol: "tv.fill",
+                        tint: .purple
+                    ) { FollowPGCView() }
                 }
 
                 SectionHeader(title: L10n.t("存储与下载", "Storage & Downloads"))
@@ -178,6 +185,13 @@ struct SettingsView: View {
                         symbol: "lock.shield.fill",
                         tint: .teal
                     ) { PrivacySettingsView() }
+                    RowDivider()
+                    SettingsLinkRow(
+                        title: L10n.t("消息中心", "Messages"),
+                        subtitle: "回复、@ 与系统消息",
+                        symbol: "bubble.left.and.bubble.right.fill",
+                        tint: .red
+                    ) { MessagesView() }
                     RowDivider()
                     SettingsLinkRow(
                         title: L10n.t("网络与缓存", "Network & Cache"),
@@ -228,7 +242,7 @@ struct SettingsView: View {
         }
     }
 
-    /// 设置内搜索结果：按关键词过滤 19 个设置入口，点击跳转对应子页
+    /// 设置内搜索结果：按关键词过滤 21 个设置入口，点击跳转对应子页
     @ViewBuilder
     private var settingsSearchResults: some View {
         let results = SettingsSearch.results(for: searchText)

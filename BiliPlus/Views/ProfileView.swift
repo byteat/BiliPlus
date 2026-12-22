@@ -56,10 +56,10 @@ struct ProfileView: View {
             }
             .padding(.horizontal, 14)
             .padding(.top, 4)
-            .padding(.bottom, 30)
+            .padding(.bottom, 104)
         }
-        .background(WallpaperBackground())
-        .navigationTitle("我的")
+        .ignoresSafeArea(.container, edges: .bottom)
+        .toolbar(.hidden, for: .navigationBar)
         .fullScreenCover(isPresented: $showLogin) {
             LoginView()
         }
@@ -74,65 +74,8 @@ struct ProfileView: View {
     // MARK: - 顶部快捷图标行（参考图：纯图标快捷入口，右侧保留搜索）
 
     private var topBar: some View {
-        HStack(spacing: 8) {
-            NavigationLink(value: Route.messages) {
-                ZStack(alignment: .topTrailing) {
-                    Image(systemName: "bubble.left.and.bubble.right.fill")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.primary)
-                        .frame(width: 38, height: 38)
-                        .contentShape(Circle())
-                    if AccountStore.shared.messageUnread > 0 {
-                        Circle()
-                            .fill(Color.red)
-                            .frame(width: 8, height: 8)
-                            .offset(x: -3, y: 3)
-                    }
-                }
-            }
-            .buttonStyle(.plain)
-            .hitArea44()
-            .appGlass(.circle)
-            .accessibilityLabel("消息")
-
-            NavigationLink(value: Route.downloads) {
-                Image(systemName: "arrow.down.to.line")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 38, height: 38)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .hitArea44()
-            .appGlass(.circle)
-            .accessibilityLabel("离线缓存")
-
-            NavigationLink(value: Route.followingPGC) {
-                Image(systemName: "tv.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 38, height: 38)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .hitArea44()
-            .appGlass(.circle)
-            .accessibilityLabel("我的追番")
-
-            NavigationLink {
-                ThemeSettingsView()
-            } label: {
-                Image(systemName: "paintbrush.fill")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 38, height: 38)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .hitArea44()
-            .appGlass(.circle)
-            .accessibilityLabel("主题与外观")
-
+        HStack {
+            Spacer(minLength: 0)
             NavigationLink(value: Route.settings) {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 15, weight: .semibold))
@@ -144,21 +87,7 @@ struct ProfileView: View {
             .hitArea44()
             .appGlass(.circle)
             .accessibilityLabel("设置")
-
-            Spacer(minLength: 0)
-
-            NavigationLink(value: Route.search) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .hitArea44()
-            .appGlass(.circle)
-            .accessibilityLabel("搜索")
-            .accessibilityIdentifier("top-search-button")
+            .accessibilityIdentifier("profile-settings-button")
         }
     }
 
@@ -573,7 +502,7 @@ struct HistoryView: View {
         ScrollView {
             if !AccountStore.shared.isSignedIn {
                 SignInRequiredView(message: "登录后即可同步观看历史记录")
-                    .padding(.top, 20)
+                    .padding(.top, 50)
             } else if AccountStore.shared.isRefreshingHistory && AccountStore.shared.history.isEmpty {
                 ProgressView("正在加载历史记录…")
                     .frame(maxWidth: .infinity)

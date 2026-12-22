@@ -63,11 +63,11 @@ struct CategoryView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.top, 10)
+            .padding(.bottom, 104)
         }
-        .background(WallpaperBackground())
-        .navigationTitle("分区")
-        .navigationBarTitleDisplayMode(.inline)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .toolbar(.hidden, for: .navigationBar)
         .task {
             let tree = await BiliService.shared.regionTree()
             if let tree {

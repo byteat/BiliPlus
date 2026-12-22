@@ -17,6 +17,7 @@ struct MessagesView: View {
         ScrollView {
             if !AccountStore.shared.isSignedIn {
                 SignInRequiredView(message: "登录后查看消息与私信")
+                    .padding(.top, 30)
             } else {
                 VStack(alignment: .leading, spacing: 12) {
                     SegmentedPills(items: tabs, label: { $0.rawValue }, selection: $tab)

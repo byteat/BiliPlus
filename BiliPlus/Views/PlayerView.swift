@@ -479,7 +479,7 @@ struct PlayerView: View {
                         }
                         .padding(.horizontal, 2)
                         .frame(height: 46)
-                        .appGlass(.capsule, onMedia: true)
+                        .appGlass(.capsule, onMedia: true, insetY: 4)
 
                         Spacer(minLength: 4)
 
@@ -504,18 +504,17 @@ struct PlayerView: View {
                                 revealControls()
                             } label: {
                                 Image(systemName: volumeSymbol)
-                                    .font(.system(size: 12, weight: .semibold))
+                                    .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(.white)
-                                    .frame(width: 30, height: 30)
-                                    .contentShape(Circle())
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
-                            .hitArea44()
+                            .buttonStyle(PressableButtonStyle())
                             .accessibilityLabel("音量")
                         }
                         .padding(.horizontal, 2)
                         .frame(height: 46)
-                        .appGlass(.capsule, onMedia: true)
+                        .appGlass(.capsule, onMedia: true, insetY: 4)
                     }
                     .padding(.horizontal, 6)
                     .padding(.top, 4)
@@ -559,13 +558,12 @@ struct PlayerView: View {
     private func mediaControlButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 30, height: 30)
+                .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .hitArea44()
+        .buttonStyle(PressableButtonStyle())
         .accessibilityLabel(label)
     }
 

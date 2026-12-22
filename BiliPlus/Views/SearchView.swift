@@ -129,8 +129,9 @@ struct SearchView: View {
             }
             .padding(.horizontal, 14)
             .padding(.top, 8)
-            .padding(.bottom, 12)
+            .padding(.bottom, 104)
         }
+        .ignoresSafeArea(.container, edges: .bottom)
         .onChange(of: sort) { _, _ in
             if hasSearched { performSearch(remember: false) }
         }
@@ -171,7 +172,6 @@ struct SearchView: View {
                 defaultKeyword = word
             }
         }
-        .background(WallpaperBackground())
         .navigationTitle("搜索")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

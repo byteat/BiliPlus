@@ -17,7 +17,6 @@ struct SignInRequiredView: View {
                 .tint(SettingsStore.shared.accent.fillColor)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 30)
         .fullScreenCover(isPresented: $showLogin) {
             LoginView()
         }
@@ -27,6 +26,8 @@ struct SignInRequiredView: View {
 // MARK: - 稍后再看
 
 struct WatchLaterView: View {
+    /// 作为底部标签页嵌入时隐藏返回按钮，背景由 RootTabView 统一铺底
+    var embeddedInTab: Bool = false
     @State private var videos: [Video] = []
     @State private var page = 1
     @State private var hasMore = false
@@ -82,6 +83,7 @@ struct WatchLaterView: View {
     }
 
     var body: some View {
+        GeometryReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 topBar
@@ -96,8 +98,10 @@ struct WatchLaterView: View {
                 }
 
                 if !AccountStore.shared.isSignedIn {
+                    Spacer(minLength: 0)
                     SignInRequiredView(message: "登录后即可查看稍后再看列表")
-                        .padding(.top, 20)
+                        .frame(maxWidth: .infinity)
+                    Spacer(minLength: 0)
                 } else if isLoading && videos.isEmpty {
                     ProgressView("正在加载稍后再看…")
                         .frame(maxWidth: .infinity)
@@ -152,11 +156,16 @@ struct WatchLaterView: View {
             }
             .padding(.horizontal, 14)
             .padding(.top, 4)
-            .padding(.bottom, 20)
+            .padding(.bottom, 104)
+            .frame(minHeight: proxy.size.height, alignment: .top)
         }
-        .background(WallpaperBackground())
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
+        .background {
+            if !embeddedInTab {
+                WallpaperBackground()
+            }
+        }
         .alert("提示", isPresented: $showNotice) {
             Button("好", role: .cancel) {}
         } message: {
@@ -177,24 +186,28 @@ struct WatchLaterView: View {
             await load(reset: true)
         }
         .refreshable { await load(reset: true) }
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
     }
 
     // MARK: - 顶部工具（参考图：左上圆形玻璃返回，右上玻璃胶囊工具条）
 
     private var topBar: some View {
         HStack {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .frame(width: 46, height: 46)
-                    .contentShape(Circle())
+            if !embeddedInTab {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "chevron.left")
+                        .font(.system(size: 17, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .frame(width: 46, height: 46)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .appGlass(.circle)
+                .accessibilityLabel("返回")
             }
-            .buttonStyle(PressableButtonStyle())
-            .appGlass(.circle)
-            .accessibilityLabel("返回")
 
             Spacer()
 
@@ -419,6 +432,7 @@ struct FavoritesView: View {
         ScrollView {
             if !AccountStore.shared.isSignedIn {
                 SignInRequiredView(message: "登录后即可查看收藏夹")
+                    .padding(.top, 30)
             } else if isLoading && folders.isEmpty {
                 ProgressView("正在加载收藏夹…")
                     .frame(maxWidth: .infinity)

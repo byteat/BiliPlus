@@ -145,7 +145,7 @@ struct FullscreenPlayerView: View {
                 }
                 .padding(.trailing, 16)
                 .padding(.bottom, 66)
-                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.94, anchor: .bottomTrailing)))
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.90, anchor: .bottomTrailing)))
             }
 
             if let notice {
@@ -176,8 +176,11 @@ struct FullscreenPlayerView: View {
         .sheet(isPresented: $showDanmakuSettings) {
             NavigationStack { DanmakuSettingsView() }
         }
-        .animation(reduceMotion ? nil : MotionToken.ui, value: showMore)
+        .animation(reduceMotion ? nil : MotionToken.menu, value: showMore)
         .onAppear {
+            if ProcessInfo.processInfo.arguments.contains("--screenshot-fullscreen-more") {
+                showMore = true
+            }
             OrientationManager.shared.enterLandscape()
         }
         .onDisappear {
@@ -253,7 +256,7 @@ struct FullscreenPlayerView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .frame(width: 248)
-        .appGlass(.card, onMedia: true)
+        .appGlass(.card)
         .accessibilityIdentifier("fullscreen-more-menu")
     }
 
@@ -281,9 +284,9 @@ struct FullscreenPlayerView: View {
                         HStack(spacing: 8) {
                             Image(systemName: isSelected(value) ? "checkmark" : "circle")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(isSelected(value) ? Color.white : Color.white.opacity(0.55))
+                                .foregroundStyle(isSelected(value) ? SettingsStore.shared.accent.color : Color.secondary)
                                 .frame(width: 18)
-                            Text(label).font(.subheadline).foregroundStyle(.white)
+                            Text(label).font(.subheadline).foregroundStyle(.primary)
                             Spacer(minLength: 4)
                         }
                         .padding(.horizontal, 10)
@@ -302,19 +305,19 @@ struct FullscreenPlayerView: View {
         HStack(spacing: 10) {
             Image(systemName: symbol)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(SettingsStore.shared.accent.color)
                 .frame(width: 22)
             Text(title)
                 .font(.subheadline)
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
             Spacer(minLength: 6)
             if let detail {
-                Text(detail).font(.caption).foregroundStyle(.white.opacity(0.75))
+                Text(detail).font(.caption).foregroundStyle(.secondary)
             }
             if chevron {
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.7))
+                    .foregroundStyle(.secondary)
             }
         }
         .frame(minHeight: 42)

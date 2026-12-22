@@ -166,13 +166,17 @@ struct RootTabView: View {
         case .category: CategoryView()
         case .mine: ProfileView()
         case .search: SearchView()
-        case .favorites: WatchLaterView()
+        case .favorites: WatchLaterView(embeddedInTab: true)
         }
     }
 
     var body: some View {
         NavigationStack(path: $path) {
-            TabView(selection: $selection) {
+            ZStack {
+                // 全屏壁纸放在 NavigationStack 内容层：铺到状态栏与底部 Dock 之下，
+                // TabView 分页容器只占安全区，外层需要由这里统一铺底（否则上下露出 systemBackground 白边）
+                WallpaperBackground()
+                TabView(selection: $selection) {
                 if SettingsStore.shared.isTabEnabled(.home) {
                     Tab(value: AppTab.home) {
                         tabContent(for: .home)
@@ -217,15 +221,19 @@ struct RootTabView: View {
                 }
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
+            // 内容延伸到底边，视频卡片可以滚到悬浮 Dock 与 Home 指示条下方（参考 MiniBili 首页）
+            .ignoresSafeArea(.container, edges: .bottom)
             .animation(reduceMotion ? nil : MotionToken.ui, value: selection)
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                GlassEffectContainer(spacing: 10) {
-                    customDock
-                }
-            }
             .tint(SettingsStore.shared.accent.color)
             .navigationDestination(for: Route.self) { route in
                 destination(for: route)
+            }
+            }
+            // 悬浮 Dock 用 overlay 浮在内容之上，不再用 safeAreaInset 把列表挡在 Dock 上方
+            .overlay(alignment: .bottom) {
+                GlassEffectContainer(spacing: 10) {
+                    customDock
+                }
             }
         }
         .opacity(hasAppeared ? 1 : 0)
@@ -236,6 +244,10 @@ struct RootTabView: View {
             } else {
                 withAnimation(.spring(response: 0.55, dampingFraction: 0.86)) { hasAppeared = true }
             }
+            DispatchQueue.main.async { RootTabSafeArea.shared.apply(extend: path.count == 0) }
+        }
+        .onChange(of: path.count) { _, count in
+            DispatchQueue.main.async { RootTabSafeArea.shared.apply(extend: count == 0) }
         }
         .onChange(of: SettingsStore.shared.enabledTabs) { _, _ in
             // 关闭当前所在标签时自动回到第一个仍然开启的标签
@@ -427,7 +439,7 @@ struct RootTabView: View {
                     }
                 }
                 .frame(width: dockWidth, height: dockHeight)
-                .background(Color(uiColor: .systemBackground).opacity(0.78), in: Capsule())
+                // 不再叠 0.78 白色底：直接用真实液态玻璃，让背后滚动的内容透过折射
                 .appGlass(.capsule)
                 // 底栏属于导航 chrome：限制最大字号档位，避免 AX 字号下图标/角标溢出胶囊
                 .dynamicTypeSize(.large ... .xxLarge)
@@ -436,7 +448,8 @@ struct RootTabView: View {
             .frame(width: proxy.size.width)
         }
         .frame(height: min(dockHeight, 84) + 6)
-        .padding(.bottom, 6)
+        // 根标签页底部安全区已向下延伸，Dock 自己补回 Home 指示条的 34pt 间距
+        .padding(.bottom, 40)
     }
 
     @ViewBuilder
@@ -1087,5 +1100,37 @@ struct CollectionView: View {
         .background(WallpaperBackground())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+
+/// SwiftUI 分页 TabView 的 UIKit 分页 cell 会按底部安全区收缩（在 Home 指示条上方留一条空白）。
+/// 仅在根标签页时把导航宿主控制器的底部安全区向下延伸，让页面内容铺到屏幕底边；
+/// 推入子页面时恢复，避免子页面底部操作栏下移。
+@MainActor
+final class RootTabSafeArea {
+    static let shared = RootTabSafeArea()
+    private var baseBottom: CGFloat?
+
+    func apply(extend: Bool) {
+        guard let scene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
+              let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first else { return }
+        if baseBottom == nil { baseBottom = window.safeAreaInsets.bottom }
+        let bottom = baseBottom ?? 0
+        guard bottom > 0, let root = window.rootViewController, let target = Self.find(root) else { return }
+        let desired = extend ? -bottom : 0
+        if abs(target.additionalSafeAreaInsets.bottom - desired) > 0.5 {
+            target.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: desired, right: 0)
+            target.view.setNeedsLayout()
+            target.view.layoutIfNeeded()
+        }
+    }
+
+    private static func find(_ vc: UIViewController) -> UIViewController? {
+        if String(describing: type(of: vc)).contains("NavigationStackHostingController") { return vc }
+        for child in vc.children {
+            if let found = find(child) { return found }
+        }
+        return nil
     }
 }

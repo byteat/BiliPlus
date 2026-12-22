@@ -92,6 +92,10 @@ struct LiveRoomView: View {
             danmakuConnection = service
             await service.connect(roomID: room.id)
         }
+        .onAppear {
+            // AVPlayerLayer 必须绑定到 AVPlayer 才能显示视频画面（之前只挂到 UIView 图层，画面一直是封面图）。
+            playerLayer.player = player
+        }
         .task {
             await refreshChat()
             while !Task.isCancelled {
@@ -105,6 +109,7 @@ struct LiveRoomView: View {
             watchdog = nil
             LiveDanmakuService.shared.disconnect()
             player.pause()
+            playerLayer.player = nil
         }
         .alert("确认关注主播？", isPresented: $showFollowConfirm) {
             Button("关注") { updateFollow(true) }
@@ -248,6 +253,7 @@ struct LiveRoomView: View {
         isLoadingStream = true
         streamError = ""
         defer { isLoadingStream = false }
+        playerLayer.player = player
         guard let info = await BiliService.shared.livePlayInfo(roomID: room.id) else {
             streamError = isLiveNow ? "暂无可用的直播流（尝试 HLS/FLV 均未取到地址）" : "主播暂未开播"
             return
@@ -261,13 +267,36 @@ struct LiveRoomView: View {
         )
         let item = AVPlayerItem(asset: asset)
         item.preferredForwardBufferDuration = 2
-        player.automaticallyWaitsToMinimizeStalling = false
+        player.automaticallyWaitsToMinimizeStalling = true
         player.replaceCurrentItem(with: item)
         player.isMuted = false
-        player.playImmediately(atRate: 1.0)
         isPlaying = true
         NSLog("%@", "[Live] play room=\(room.id) host=\(info.url.host ?? "") scheme=\(info.url.scheme ?? "") path=\(info.url.path)")
+        // 必须等 AVPlayerItem 就绪后再起播：replaceCurrentItem 后立即 playImmediately 时，
+        // 真实播放项创建会触发 CurrentItemChanged，CoreMedia 会把 rate 重置为 0，表现为永远停在 0.0 秒。
+        let ready = await waitUntilReady(item)
+        guard !Task.isCancelled, player.currentItem === item else { return }
+        guard ready else {
+            let detail = item.error?.localizedDescription ?? "unknown"
+            NSLog("%@", "[Live] item failed room=\(room.id) status=\(item.status.rawValue) error=\(detail)")
+            streamError = "直播流加载失败"
+            return
+        }
+        player.playImmediately(atRate: 1.0)
+        NSLog("%@", "[Live] playing room=\(room.id) status=\(player.timeControlStatus.rawValue) rate=\(player.rate) time=\(player.currentTime().seconds)")
         startWatchdog()
+    }
+
+    /// 等待播放项进入 readyToPlay / failed，避免在播放项尚未就绪时起播。
+    @MainActor
+    private func waitUntilReady(_ item: AVPlayerItem) async -> Bool {
+        for _ in 0..<100 {
+            if item.status == .readyToPlay { return true }
+            if item.status == .failed { return false }
+            if Task.isCancelled { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return item.status == .readyToPlay
     }
 
     /// HLS 直播看门狗：播放时间连续 2 个周期不前进（卡在第一帧/停流）时自动重新取流并恢复播放。
@@ -276,6 +305,7 @@ struct LiveRoomView: View {
         watchdog = Task { @MainActor in
             var last = player.currentTime().seconds
             var stalled = 0
+            var healthyTicks = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(3))
                 if Task.isCancelled { return }
@@ -285,6 +315,10 @@ struct LiveRoomView: View {
                 if valid, now > last + 0.05 {
                     stalled = 0
                     last = now
+                    healthyTicks += 1
+                    if healthyTicks % 3 == 1 {
+                        NSLog("%@", "[Live] progress room=\(room.id) time=\(now) rate=\(player.rate) status=\(player.timeControlStatus.rawValue)")
+                    }
                 } else {
                     stalled += 1
                     if stalled >= 2 {

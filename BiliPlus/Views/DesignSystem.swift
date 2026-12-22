@@ -3,12 +3,14 @@ import UIKit
 
 /// 统一动效 token：默认阻尼 1.0（不过冲）；只有手势动量类交互保留轻微回弹。
 enum MotionToken {
-    // 数值化弹簧（文章规范）：按压 ω=16, ζ=0.6 → stiffness=256, damping=19.2
-    static let press = Animation.interpolatingSpring(stiffness: 256, damping: 19.2)
+    // 数值化弹簧：按压反馈 ω≈17.3, ζ≈0.70 → stiffness=300, damping=24，回弹干净不拖沓
+    static let press = Animation.interpolatingSpring(stiffness: 300, damping: 24)
     // 选中胶囊滑动：ω=15, ζ=0.78 → stiffness=225, damping=23.4
     static let selection = Animation.interpolatingSpring(stiffness: 225, damping: 23.4)
     // 页面与面板：ω=14, ζ=0.86 → stiffness=196, damping=24.1
     static let ui = Animation.interpolatingSpring(stiffness: 196, damping: 24.1)
+    // 菜单弹出：轻微过冲后迅速稳定，缩放与透明度共用一条弹簧
+    static let menu = Animation.interpolatingSpring(stiffness: 320, damping: 26)
     static let fade = Animation.easeOut(duration: 0.16)
     // 手势惯性：ω=12, ζ=0.80 → stiffness=144, damping=19.2
     static let gestureMomentum = Animation.interpolatingSpring(stiffness: 144, damping: 19.2)
