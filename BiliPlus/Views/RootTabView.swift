@@ -176,6 +176,7 @@ struct RootTabView: View {
                 // 全屏壁纸放在 NavigationStack 内容层：铺到状态栏与底部 Dock 之下，
                 // TabView 分页容器只占安全区，外层需要由这里统一铺底（否则上下露出 systemBackground 白边）
                 WallpaperBackground()
+                // 页面声明顺序必须与 AppTab.allCases（Dock 可见顺序）一致，否则切 tab 的滑入方向会错位
                 TabView(selection: $selection) {
                 if SettingsStore.shared.isTabEnabled(.home) {
                     Tab(value: AppTab.home) {
@@ -191,11 +192,11 @@ struct RootTabView: View {
                         Label(AppTab.follow.title, systemImage: AppTab.follow.symbol)
                     }
                 }
-                if SettingsStore.shared.isTabEnabled(.category) {
-                    Tab(value: AppTab.category) {
-                        tabContent(for: .category)
+                if SettingsStore.shared.isTabEnabled(.favorites) {
+                    Tab(value: AppTab.favorites) {
+                        tabContent(for: .favorites)
                     } label: {
-                        Label(AppTab.category.title, systemImage: AppTab.category.symbol)
+                        Label(AppTab.favorites.title, systemImage: AppTab.favorites.symbol)
                     }
                 }
                 if SettingsStore.shared.isTabEnabled(.mine) {
@@ -205,6 +206,13 @@ struct RootTabView: View {
                         Label(AppTab.mine.title, systemImage: AppTab.mine.symbol)
                     }
                 }
+                if SettingsStore.shared.isTabEnabled(.category) {
+                    Tab(value: AppTab.category) {
+                        tabContent(for: .category)
+                    } label: {
+                        Label(AppTab.category.title, systemImage: AppTab.category.symbol)
+                    }
+                }
                 if SettingsStore.shared.isTabEnabled(.search) {
                     Tab(value: AppTab.search) {
                         tabContent(for: .search)
@@ -212,14 +220,7 @@ struct RootTabView: View {
                         Label(AppTab.search.title, systemImage: AppTab.search.symbol)
                     }
                 }
-                if SettingsStore.shared.isTabEnabled(.favorites) {
-                    Tab(value: AppTab.favorites) {
-                        tabContent(for: .favorites)
-                    } label: {
-                        Label(AppTab.favorites.title, systemImage: AppTab.favorites.symbol)
-                    }
                 }
-            }
             .tabViewStyle(.page(indexDisplayMode: .never))
             // 内容延伸到底边，视频卡片可以滚到悬浮 Dock 与 Home 指示条下方（参考 MiniBili 首页）
             .ignoresSafeArea(.container, edges: .bottom)
