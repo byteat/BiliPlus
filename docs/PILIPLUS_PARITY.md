@@ -401,10 +401,10 @@
 | 项目 | 实现与文件 | 复核结果（iPhone 17 · Xcode 27.3 · DeviceHub 可视化模拟器 + XCUITest） |
 |---|---|---|
 | 动态接近底部自动加载 | `DynamicFeedStore.loadMore()` + `FollowView.feedList` 距末尾 3 条预取 | 源码存在，未运行验证（需登录态多页动态） |
-| Dock 启动跳变 | `RootTabView` 移除启动整体 opacity/scaleEffect，安全区同步应用 | 模拟器启动后 Dock 位置稳定；截图 `bp-selection-light3.png` |
+| Dock 启动跳变 | `RootTabView` 移除启动整体 opacity/scaleEffect，安全区同步应用 | XCUITest `VerifyTests/testDockStableAndDynamicSessionCache` passed：启动后间隔 2 秒 Dock 首页按钮 frame 不变；截图 `bp-selection-light3.png` |
 | 动态列表滚动流畅度 | `FollowView.dynamicCard` / `capsuleLabel` 去掉逐卡 `.ultraThinMaterial` 与阴影，改系统分组底色 + 0.5pt 描边 | 源码存在，模拟器渲染正常；帧率未仪器测量 |
 | 动态左右滑切换 + 左右飞入 | `FollowView.switchKind` 单层内容先退出再替换飞入（`contentOpacity`/`contentOffset`） | XCUITest `VerifyTests/testFollowFixedHeaderAndSwipe` passed：左滑选中「视频」、综合独有文案不再存在、再左滑「追番」、右滑回「视频」 |
-| 动态会话缓存 + 主动刷新提示 | `Services/DynamicFeedStore.swift` 保存本次启动周期列表；下拉刷新与「有新动态，点击刷新」按钮触发 `refresh()` | 源码存在，未运行验证（需登录态） |
+| 动态会话缓存 + 主动刷新提示 | `Services/DynamicFeedStore.swift` 保存本次启动周期列表；下拉刷新与「有新动态，点击刷新」按钮触发 `refresh()` | XCUITest `testDockStableAndDynamicSessionCache` passed：切到首页再点 Dock 动态直接显示缓存内容、无「正在加载动态…」；真实网络刷新与新动态提示需登录态，未运行验证 |
 | Dock 角标 | `RootTabView.dockBadge` / 图标右上角 8pt 圆点或数字胶囊 + 背景色描边 | 源码存在，未运行验证（需未读数据） |
 | 动态固定顶栏 | `FollowView.fixedHeader` 移出 `ScrollView` 到 `.overlay(alignment: .top)`，内容 `padding(.top, 215)` | XCUITest `testFollowFixedHeaderAndSwipe` passed：上滑后「动态」标题 y 不变，卡片上移超过 20pt |
 | 二级页深色与壁纸压暗 | `WallpaperBackground` 深色改黑蒙层 0.62 + 饱和度 0.7；`GlassCard` / `SettingsGroup` 深色加 0.36 黑压暗；`RootTabView.tabContent` 补壁纸背景 | 实测截图 `bp-profile-dark-wall3.png`、`bp-settings-dark-wall2.png`（自定义亮壁纸下深色卡片与背景清晰可辨） |
