@@ -131,12 +131,12 @@ struct CategoryDetailView: View {
                             } label: {
                                 Text(option.name)
                                     .font(.subheadline.weight(order == option.id ? .semibold : .regular))
-                                    .foregroundStyle(order == option.id ? Color.white : Color.primary)
+                                    .foregroundStyle(order == option.id ? SettingsStore.shared.accent.color : Color.primary)
                                     .padding(.horizontal, 16)
                                     .frame(minHeight: 36)
                                     .background(
                                         order == option.id
-                                            ? AnyShapeStyle(SettingsStore.shared.accent.fillColor)
+                                            ? AnyShapeStyle(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
                                             : AnyShapeStyle(.ultraThinMaterial),
                                         in: Capsule()
                                     )

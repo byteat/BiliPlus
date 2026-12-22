@@ -20,7 +20,7 @@ enum SettingsSearch {
         }
     }
 
-    /// 21 个设置入口，与 SettingsView 现有分组一一对应
+    /// 20 个设置入口，与 SettingsView 现有分组一一对应
     static let entries: [Entry] = [
         Entry(id: "home", section: "通用", sectionEN: "General", title: "首页与推荐", titleEN: "Home & Feed", subtitle: "默认标签、推荐来源、卡片展示", symbol: "house.fill", keywords: "feed recommend 推荐 标签"),
         Entry(id: "card", section: "通用", sectionEN: "General", title: "视频卡片", titleEN: "Video Cards", subtitle: "双列 / 单列 / 紧凑单列", symbol: "square.grid.2x2.fill", keywords: "card layout 卡片 布局"),
@@ -45,8 +45,6 @@ enum SettingsSearch {
         Entry(id: "privacy", section: "账号与网络", sectionEN: "Account & Network", title: "账号与隐私", titleEN: "Account & Privacy", subtitle: "隐身模式、登录状态、消息设置", symbol: "lock.shield.fill", keywords: "privacy account incognito 隐私 账号 登录 隐身"),
         Entry(id: "network", section: "账号与网络", sectionEN: "Account & Network", title: "网络与缓存", titleEN: "Network & Cache", subtitle: "重试、代理、缓存上限", symbol: "antenna.radiowaves.left.and.right", keywords: "network proxy cache retry 网络 代理 缓存 重试"),
         Entry(id: "advanced", section: "账号与网络", sectionEN: "Account & Network", title: "高级设置", titleEN: "Advanced", subtitle: "快捷收藏、AI 总结等", symbol: "gearshape.2.fill", keywords: "advanced quick fav ai 高级 收藏 总结"),
-        Entry(id: "messages", section: "账号与网络", sectionEN: "Account & Network", title: "消息中心", titleEN: "Messages", subtitle: "回复、@ 与系统消息", symbol: "bubble.left.and.bubble.right.fill", keywords: "message notify reply 消息 通知 回复"),
-
         Entry(id: "webdav", section: "备份与同步", sectionEN: "Backup & Sync", title: "WebDAV 备份", titleEN: "WebDAV Backup", subtitle: "把设置备份到 WebDAV，或从备份恢复", symbol: "externaldrive.badge.icloud", keywords: "webdav backup restore 备份 恢复"),
 
         Entry(id: "about", section: "关于", sectionEN: "About", title: "关于 BiliPlus", titleEN: "About BiliPlus", subtitle: "版本、项目说明与致谢", symbol: "info.circle.fill", keywords: "about version credits 关于 版本 致谢"),
@@ -78,7 +76,6 @@ struct SettingsEntryDestination: View {
         case "dynamic": DynamicSettingsView()
         case "search": SearchSettingsView()
         case "followingpgc": FollowPGCView()
-        case "messages": MessagesView()
         case "download": DownloadSettingsView()
         case "downloads": DownloadsView()
         case "storage": StorageSettingsView()

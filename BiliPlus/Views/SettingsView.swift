@@ -187,13 +187,6 @@ struct SettingsView: View {
                     ) { PrivacySettingsView() }
                     RowDivider()
                     SettingsLinkRow(
-                        title: L10n.t("消息中心", "Messages"),
-                        subtitle: "回复、@ 与系统消息",
-                        symbol: "bubble.left.and.bubble.right.fill",
-                        tint: .red
-                    ) { MessagesView() }
-                    RowDivider()
-                    SettingsLinkRow(
                         title: L10n.t("网络与缓存", "Network & Cache"),
                         subtitle: "重试、代理、缓存上限",
                         symbol: "antenna.radiowaves.left.and.right",
@@ -242,7 +235,7 @@ struct SettingsView: View {
         }
     }
 
-    /// 设置内搜索结果：按关键词过滤 21 个设置入口，点击跳转对应子页
+    /// 设置内搜索结果：按关键词过滤 20 个设置入口，点击跳转对应子页
     @ViewBuilder
     private var settingsSearchResults: some View {
         let results = SettingsSearch.results(for: searchText)
@@ -275,12 +268,25 @@ struct SettingsView: View {
     }
 
     private var accountCard: some View {
-        Button {
-            if !AccountStore.shared.isSignedIn {
-                showLogin = true
+        Group {
+            if AccountStore.shared.isSignedIn {
+                NavigationLink(value: Route.user(Uploader(
+                    id: AccountStore.shared.profile.mid,
+                    name: AccountStore.shared.profile.name,
+                    face: AccountStore.shared.profile.avatar
+                ))) {
+                    accountCardContent
+                }
+                .buttonStyle(PressableButtonStyle())
+            } else {
+                Button { showLogin = true } label: { accountCardContent }
+                    .buttonStyle(PressableButtonStyle())
             }
-        } label: {
-            GlassCard(cornerRadius: 16) {
+        }
+    }
+
+    private var accountCardContent: some View {
+        GlassCard(cornerRadius: 16) {
             HStack(spacing: 12) {
                 if AccountStore.shared.isSignedIn {
                     AsyncAvatar(url: AccountStore.shared.profile.avatar, size: 52)
@@ -320,8 +326,6 @@ struct SettingsView: View {
                 }
             }
             .padding(14)
-            }
         }
-        .buttonStyle(PressableButtonStyle())
     }
 }

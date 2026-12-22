@@ -72,12 +72,12 @@ struct RankingFeedView: View {
                         } label: {
                             Text(item.rawValue)
                                 .font(.subheadline.weight(mode == item ? .semibold : .regular))
-                                .foregroundStyle(mode == item ? Color.white : Color.primary)
+                                .foregroundStyle(mode == item ? SettingsStore.shared.accent.color : Color.primary)
                                 .padding(.horizontal, 16)
                                 .frame(minHeight: 36)
                                 .background(
                                     mode == item
-                                        ? AnyShapeStyle(SettingsStore.shared.accent.fillColor)
+                                        ? AnyShapeStyle(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
                                         : AnyShapeStyle(.ultraThinMaterial),
                                     in: Capsule()
                                 )

@@ -112,6 +112,10 @@ struct SettingsGroup<Content: View>: View {
                     // 深色模式降低白色底纹不透明度，避免玻璃卡片发白、文字对比下降
                     shape.fill(Color(uiColor: .systemBackground).opacity(colorScheme == .dark ? 0.10 : 0.42))
                     shape.glassEffect(Glass.regular, in: shape)
+                    // 深色下玻璃对壁纸的提亮明显，压暗到系统深色分组卡片观感
+                    if colorScheme == .dark {
+                        shape.fill(Color.black.opacity(0.36))
+                    }
                 }
             }
         }

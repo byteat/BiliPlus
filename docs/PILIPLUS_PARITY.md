@@ -41,7 +41,7 @@
 | P2 | 硬币记录（`coin_log`） | `lib/pages/coin_log/` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：我的→硬币记录 |
 | P1 | 公共页面骨架/通用组件（`common`） | `lib/pages/common/common_page.dart:1-112; lib/pages/common/` | BiliPlus/Views/Components.swift:1-256；BiliPlus/Services/APIClient.swift:1-402 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：逐页核对加载/空态/错误态 |
 | P2 | 通讯录（`contact`） | `lib/pages/contact/view.dart:1-94` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：消息→通讯录 |
-| P0 | 底部导航/主框架（首页·动态·我的）（`main`） | `lib/pages/main/view.dart:134-230; lib/pages/main/controller.dart:171-230` | BiliPlus/Views/RootTabView.swift:4-224；自绘 dock 153-187，未接未读角标/侧栏 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：切四个底部标签核对选中态与页面保持；核对未读角标缺失 |
+| P0 | 底部导航/主框架（首页·动态·我的）（`main`） | `lib/pages/main/view.dart:134-230; lib/pages/main/controller.dart:171-230` | BiliPlus/Views/RootTabView.swift:4-224；自绘 dock 已接未读角标 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：切四个底部标签核对选中态与页面保持；核对未读角标缺失 |
 | P0 | 首页顶栏与首页标签（`home`） | `lib/pages/home/view.dart:44-150; lib/pages/home/controller.dart:66-74` | BiliPlus/Views/HomeView.swift:5-174；5 标签缺番剧，顶栏仅搜索圆钮 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：首页→切换各顶部标签；核对默认搜索词/消息角标/头像入口 |
 | P0 | 推荐流（`rcmd`） | `lib/pages/rcmd/controller.dart; lib/pages/rcmd/view.dart` | BiliPlus/Views/HomeView.swift:155-166,267-279；BiliPlus/Services/BiliService.swift:42 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：首页→推荐→下拉刷新/上拉加载；设置推荐来源 app/web 后重进 |
 | P0 | 热门列表（`hot`） | `lib/pages/hot/view.dart; lib/pages/hot/controller.dart` | BiliPlus/Views/HomeView.swift `loadWeekly`；BiliPlus/Services/BiliService.swift `weeklyIssues()`/`weeklyVideos(number:)` | 已实现 | 2026-12-21 iPhone 17 XCUITest `testHomePopularAndDock` passed：热门取每周必看最新一期 #404「年度套娃2026」50 条，与推荐独立数组；滑到底自动追加更早一期；截图 `p7-screens/02-home-popular-weekly.png` |
@@ -143,15 +143,15 @@
 | P2 | UP 主充电排行（`member_upower_rank`） | `lib/pages/member_upower_rank/` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：UP 主空间→充电排行 |
 | P0 | UP 主视频列表（`member_video`） | `lib/pages/member_video/view.dart` | BiliPlus/Views/RootTabView.swift:353-391 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：UP 主空间→投稿视频网格 |
 | P2 | UP 主网页投稿列表（`member_video_web`） | `lib/pages/member_video_web/` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：UP 主空间→网页投稿 |
-| P0 | 我的页（`mine`） | `lib/pages/mine/view.dart:1-571; lib/pages/mine/controller.dart` | BiliPlus/Views/ProfileView.swift（参考 IMG_6252 重做：顶部仅右上角设置齿轮、资料卡、四宫格入口、稍后再看/观看记录预览、账号区；隐藏系统导航栏）；BiliPlus/Views/Components.swift `LevelBadge`；BiliPlus/Models/User.swift `AccountProfile`（level/exp/nextExp/isVip）；BiliPlus/Services/BiliService+Account.swift（nav 的 level_info/vip 解析、历史游标嵌套 history.bvid） | 部分 | AdminQR 实测 2026-12-21：`[Account] nav mid=4160761 level=6 exp=58623/0 vipStatus=0 vipType=1 isVip=true` → 资料卡显示 B 站粉 LV6 徽标 + 大会员「大」标识、硬币 2,179、经验 58623/58623 满进度条、关注 86/粉丝 28/硬币 2179；`[Profile] watchLater preview count=4 total=4` → 稍后再看两列预览卡（01:05 驾驶思路、06:17 国风志怪《棺床》）；`[History] parsed entries=20 raw=20` → 观看记录两列预览卡（00:04/06:04、00:00/01:03）；四宫格（离线缓存/观看记录/我的收藏/稍后再看）保留真实入口；顶部仅保留右上角设置齿轮，消息中心归入 设置 › 账号与网络、我的追番归入 设置 › 内容（离线缓存/主题外观在设置页已有入口）；隐藏系统导航栏，切 tab 不跳动；保留液态玻璃（设置玻璃圆钮、玻璃资料卡/入口卡）；浅色/深色截图 `p1-profile-light.png`、`p10-profile-dark.png`；评论等级徽标实测 `p14-comments-light.png`（LV6 粉 + 大、LV5 浅粉）。仍缺 PiliPlus 我的页的动态数/订阅/离线缓存管理明细等子项 |
+| P0 | 我的页（`mine`） | `lib/pages/mine/view.dart:1-571; lib/pages/mine/controller.dart` | BiliPlus/Views/ProfileView.swift（参考 IMG_6252 重做：顶部右上角设置齿轮与其左侧消息入口、资料卡整卡可进本人 UP 空间、四宫格入口、稍后再看/观看记录预览、账号区；隐藏系统导航栏）；BiliPlus/Views/Components.swift `LevelBadge`；BiliPlus/Models/User.swift `AccountProfile`（level/exp/nextExp/isVip）；BiliPlus/Services/BiliService+Account.swift（nav 的 level_info/vip 解析、历史游标嵌套 history.bvid） | 部分 | AdminQR 实测 2026-12-21：`[Account] nav mid=4160761 level=6 exp=58623/0 vipStatus=0 vipType=1 isVip=true` → 资料卡显示 B 站粉 LV6 徽标 + 大会员「大」标识、硬币 2,179、经验 58623/58623 满进度条、关注 86/粉丝 28/硬币 2179；`[Profile] watchLater preview count=4 total=4` → 稍后再看两列预览卡（01:05 驾驶思路、06:17 国风志怪《棺床》）；`[History] parsed entries=20 raw=20` → 观看记录两列预览卡（00:04/06:04、00:00/01:03）；四宫格（离线缓存/观看记录/我的收藏/稍后再看）保留真实入口；顶部消息按钮在设置齿轮左侧并带未读角标，我的追番归入 设置 › 内容（离线缓存/主题外观在设置页已有入口）；隐藏系统导航栏，切 tab 不跳动；保留液态玻璃（设置玻璃圆钮、玻璃资料卡/入口卡）；浅色/深色截图 `p1-profile-light.png`、`p10-profile-dark.png`；评论等级徽标实测 `p14-comments-light.png`（LV6 粉 + 大、LV5 浅粉）。仍缺 PiliPlus 我的页的动态数/订阅/离线缓存管理明细等子项 |
 | P0 | 消息中心（回复/@/赞）（`msg_feed_top`） | `lib/pages/msg_feed_top/` | BiliPlus/Views/MessagesView.swift:5-225；BiliPlus/Services/BiliService+IM.swift:256-318 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：我的→消息→回复/@/赞 tab 列表；核对未读角标 |
 | P2 | 音乐详情/热歌榜（`music`） | `lib/pages/music/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：音乐内容播放与热歌榜 |
 | P2 | 我的回复（`my_reply`） | `lib/pages/my_reply/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：我的→我的回复列表 |
 | P2 | 入站必刷（`popular_precious`） | `lib/pages/popular_precious/` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：热门→入站必刷入口与列表 |
 | P2 | 每周必看（`popular_series`） | `lib/pages/popular_series/` | BiliPlus/Views/HomeView.swift（热门标签）；BiliPlus/Services/BiliService.swift `weeklyIssues`/`weeklyVideos` | 已实现 | 2026-12-21 接口实测：`/popular/series/list` 最新 #404，`/series/one?number=404` code=0、50 条；首页热门显示「每周必看 · 2026第404期 12.11–12.17 · 年度套娃2026」 |
 | P1 | 图片保存/识别二维码面板（`save_panel`） | `lib/pages/save_panel/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：长按图片→保存/识别二维码 |
-| P0 | 设置主页与分组（`setting`） | `lib/pages/setting/view.dart:56-104; lib/pages/setting/models/*.dart` | BiliPlus/Views/SettingsView.swift（内容分组新增 我的追番，账号与网络分组新增 消息中心）；BiliPlus/Views/SettingsPages.swift:1-1076 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：我的→设置→逐组进入；对照表 B 逐项核对 |
-| P2 | 设置内搜索（`settings_search`） | `lib/pages/settings_search/` | BiliPlus/Views/SettingsSearch.swift（21 个入口、`SettingsEntryDestination`，含 我的追番 / 消息中心）；BiliPlus/Views/SettingsView.swift（搜索框与结果）；BiliPlus/Views/RootTabView.swift（`Route.settingsEntry` 复用同一目的地） | 已实现 | 实测 2026-12-21 iPhone 18 Pro：中文「弹幕」命中 1 项，点击进入弹幕设置页（「弹幕开关」「弹幕字号」可见）；输入「zzzz」显示空态「没有找到设置」；「WebDAV」命中并进入 WebDAV 页（`webdav-url` 存在）；英文「theme」命中「主题与外观」。修复 `a101884` 结果行不跳转缺陷：结果行改为纯展示视图（去掉内层空动作 Button 与 `.onTapGesture`），外层用 destination 式 NavigationLink |
+| P0 | 设置主页与分组（`setting`） | `lib/pages/setting/view.dart:56-104; lib/pages/setting/models/*.dart` | BiliPlus/Views/SettingsView.swift（内容分组含 我的追番，账号与网络分组已移除 消息中心；账户卡片可进本人 UP 空间）；BiliPlus/Views/SettingsPages.swift:1-1076 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：我的→设置→逐组进入；对照表 B 逐项核对 |
+| P2 | 设置内搜索（`settings_search`） | `lib/pages/settings_search/` | BiliPlus/Views/SettingsSearch.swift（20 个入口、`SettingsEntryDestination`，含 我的追番）；BiliPlus/Views/SettingsView.swift（搜索框与结果）；BiliPlus/Views/RootTabView.swift（`Route.settingsEntry` 复用同一目的地） | 已实现 | 实测 2026-12-21 iPhone 18 Pro：中文「弹幕」命中 1 项，点击进入弹幕设置页（「弹幕开关」「弹幕字号」可见）；输入「zzzz」显示空态「没有找到设置」；「WebDAV」命中并进入 WebDAV 页（`webdav-url` 存在）；英文「theme」命中「主题与外观」。修复 `a101884` 结果行不跳转缺陷：结果行改为纯展示视图（去掉内层空动作 Button 与 `.onTapGesture`），外层用 destination 式 NavigationLink |
 | P1 | 站内分享给好友（`share`） | `lib/pages/share/view.dart` | BiliPlus/Views/ShareSheet.swift；BiliPlus/Views/VideoDetailView.swift:447-449 仅系统分享 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：视频详情→分享→系统面板；核对站内好友分享缺失 |
 | P2 | 空间设置（`space_setting`） | `lib/pages/space_setting/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：UP 主空间→空间设置 |
 | P1 | 空降助手（SponsorBlock）（`sponsor_block`） | `lib/pages/sponsor_block/` | BiliPlus/Views/SettingsPages.swift:588-639；BiliPlus/Services/BiliService+SponsorBlock.swift:13-49；BiliPlus/Views/PlayerView.swift:450-466 | 已实现 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：设置→空降助手→开关/片段类型/服务器；播放命中片段自动跳过 |
@@ -392,9 +392,27 @@
 | 直播列表布局 / 直播卡帧 | 直播改为双列沉浸式卡片；`livePlayInfo` 遍历全部 HLS 候选（优先 ts/avc）+ 直播 Referer；看门狗 2 周期不前进重取流 | XCUITest `testLiveListAndRoom` passed；日志首轮 stall 后自动 reload 不再触发；截图 `60-home-live-grid.png`、`61-live-room.png`（直播画面与弹幕正常） |
 | CDN 设置 | 新增 `CDNService`、`CDNSettingsView`；自动测速 HEAD 首包耗时；手动选腾讯云 COS / 阿里云 / 华为云 / 备用 08C / 阿里云备用 / 自定义；`PlayStream` 按选择替换域名 | XCUITest `testCDNSettings` passed；日志 `[CDN] speedtest ... 腾讯云 COS 312ms、阿里云备用 1234ms、其余不可达 best=upos-sz-mirrorcos.bilivideo.com`；播放日志 `host=upos-sz-mirrorcos.bilivideo.com`；截图 `31-cdn-after-speedtest.png` |
 | 图标 | 满版玫瑰粉渐变底、白色电视轮廓（带天线）+ 粉色播放三角，简化造型与系统圆角一致 | `BiliPlus/Assets.xcassets/AppIcon.appiconset/appicon-1024.png` |
-| 启动 / 切换 / 点击动画 | 启动淡入缩放、底栏弹簧位移与图标缩放、`PressableButtonStyle`（stiffness 300 / damping 24）；详情 / 评论切换跟随胶囊左右滑入；菜单弹出 scale 0.90 + opacity 弹簧 | 首页 / 底栏切换 XCUITest 与截图 |
+| 启动 / 切换 / 点击动画 | 取消启动整体缩放（消除 Dock 首帧跳变），保留底栏弹簧位移与图标缩放、`PressableButtonStyle`（stiffness 300 / damping 24）；详情 / 评论切换跟随胶囊左右滑入；菜单弹出 scale 0.90 + opacity 弹簧 | 首页 / 底栏切换 XCUITest 与截图 |
 | 文章规范收敛 | 浅色底 #EFEFF4、纯白玻璃卡片；移除彩色渐变壁纸与卡片光晕；无图占位改中性系统填充；评论卡改真玻璃 + 0.5pt 描边；进度条拖动时轨道放大 1.75x 弹回；搜索清除按钮捏出 | 截图 `p7-screens/100-glass-home.png`、`101-glass-settings.png`；源码 `WallpaperBackground.swift`、`DesignSystem.swift`、`PlaybackProgressBar.swift`、`SettingsView.swift` |
 | 自定义壁纸 / 模糊 | `ThemeSettingsView` PhotosPicker 选图，存 App 文稿 `custom-wallpaper.jpg`；`wallpaperBlur` 0...1 映射 0...32pt 高斯模糊 + 中性蒙层；可移除 | 编译通过；设置页入口源码已接入（PhotosPicker 选图流程未做点击级实测） |
+
+## 2026-12-23 动态页 / 深色模式 / 选中态复核
+
+| 项目 | 实现与文件 | 复核结果（iPhone 17 · Xcode 27.3 · DeviceHub 可视化模拟器） |
+|---|---|---|
+| 动态接近底部自动加载 | `DynamicFeedStore.loadMore()` + `FollowView.feedList` 距末尾 3 条预取 | 源码存在，未运行验证（需登录态多页动态） |
+| Dock 启动跳变 | `RootTabView` 移除启动整体 opacity/scaleEffect，安全区同步应用 | 模拟器启动后 Dock 位置稳定；截图 `bp-selection-light3.png` |
+| 动态列表滚动流畅度 | `FollowView.dynamicCard` / `capsuleLabel` 去掉逐卡 `.ultraThinMaterial` 与阴影，改系统分组底色 + 0.5pt 描边 | 源码存在，模拟器渲染正常；帧率未仪器测量 |
+| 动态左右滑切换 + 左右飞入 | `FollowView` 横向 `DragGesture` + `asymmetric(.move(edge:))` 过渡 | 点「视频」标签实测切换成功；侧滑手势未在 DeviceHub 鼠标拖拽中触发，手势与飞入过渡源码存在，未运行验证 |
+| 动态会话缓存 + 主动刷新提示 | `Services/DynamicFeedStore.swift` 保存本次启动周期列表；下拉刷新与「有新动态，点击刷新」按钮触发 `refresh()` | 源码存在，未运行验证（需登录态） |
+| Dock 角标 | `RootTabView.dockBadge` / 图标右上角 8pt 圆点或数字胶囊 + 背景色描边 | 源码存在，未运行验证（需未读数据） |
+| 动态固定顶栏 | `FollowView.fixedHeader` 移出 `ScrollView` 到 `.overlay(alignment: .top)`，内容 `padding(.top, 215)` | 首屏截图顶栏位置正常；滚动时固定效果未运行验证（手势未触发） |
+| 二级页深色与壁纸压暗 | `WallpaperBackground` 深色改黑蒙层 0.62 + 饱和度 0.7；`GlassCard` / `SettingsGroup` 深色加 0.36 黑压暗；`RootTabView.tabContent` 补壁纸背景 | 实测截图 `bp-profile-dark-wall3.png`、`bp-settings-dark-wall2.png`（自定义亮壁纸下深色卡片与背景清晰可辨） |
+| 个人信息进入 UP 空间 | `ProfileView.profileSection` 与 `SettingsView.accountCard` 接 `Route.user(Uploader(...))` | 源码存在，未运行验证（需登录态） |
+| 消息入口移到「我的」 | `ProfileView.topBar` 消息按钮置于设置齿轮左侧并显示未读角标；`SettingsView` / `SettingsSearch` 移除消息中心 | 实测截图 `bp-profile-dark-wall3.png` |
+| 深色「我的」卡片压暗 | `GlassCard` + `accountSection` 统一玻璃卡片，深色 0.10 底纹 + 0.36 黑压暗 | 实测截图 `bp-profile-dark-wall3.png` |
+| 首页顶部胶囊切换内容飞入 | `HomeView` 切换方向与 `asymmetric(.move(edge:))` 过渡 | 源码存在，飞入动画未运行验证（DeviceHub 鼠标拖拽未触发侧滑） |
+| 顶 / 底胶囊选中态统一 | `DesignSystem.SelectionToken`：`accent.fillColor.opacity(0.16)` 浅色底纹 + `accent.color` 文字/图标；Dock 选中改上下 6pt、左右 4pt 内收胶囊 | 实测截图 `bp-selection-light3.png`、`bp-follow-demo.png` |
 
 ## 使用约定
 

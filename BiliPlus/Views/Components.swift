@@ -154,6 +154,7 @@ struct GlassCard<Content: View>: View {
 
     @Environment(\.colorSchemeContrast) private var colorSchemeContrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
@@ -165,8 +166,13 @@ struct GlassCard<Content: View>: View {
                 } else {
                     // 阶段 6：全 App 卡片统一真液态玻璃；半透明 tint 保证深浅色文字可读
                     ZStack {
-                        shape.fill(Color(uiColor: .systemBackground).opacity(0.42))
+                        // 深色模式沿用分组底纹约 0.10 的规范，避免卡片发白
+                        shape.fill(Color(uiColor: .systemBackground).opacity(colorScheme == .dark ? 0.10 : 0.42))
                         shape.glassEffect(Glass.regular, in: shape)
+                        // 深色下玻璃会提亮采样内容，额外压暗保证与系统深色卡片一致
+                        if colorScheme == .dark {
+                            shape.fill(Color.black.opacity(0.36))
+                        }
                     }
                 }
             }
@@ -215,17 +221,17 @@ struct SegmentedPills<T: Hashable & Identifiable>: View {
                     } label: {
                         Text(label(item))
                             .font(.subheadline.weight(selection == item ? .semibold : .regular))
-                            .foregroundStyle(selection == item ? .primary : .secondary)
+                            .foregroundStyle(selection == item ? SettingsStore.shared.accent.color : .secondary)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
                             .background {
                                 if selection == item {
                                     if reduceMotion {
                                         Capsule()
-                                            .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
+                                            .fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
                                     } else {
                                         Capsule()
-                                            .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
+                                            .fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
                                             .matchedGeometryEffect(id: "segment", in: namespace)
                                     }
                                 }

@@ -76,6 +76,34 @@ struct ProfileView: View {
     private var topBar: some View {
         HStack {
             Spacer(minLength: 0)
+            NavigationLink(value: Route.messages) {
+                ZStack(alignment: .topTrailing) {
+                    Image(systemName: "bubble.left.and.bubble.right.fill")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 38, height: 38)
+                    if AccountStore.shared.messageUnread > 0 {
+                        let badge = AccountStore.shared.messageUnread > 99 ? "99+" : "\(AccountStore.shared.messageUnread)"
+                        Text(badge)
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .frame(minWidth: 16, minHeight: 16)
+                            .background(Color(uiColor: .systemRed), in: Capsule())
+                            .overlay(Capsule().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
+                            .offset(x: -2, y: 2)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .hitArea44()
+            .appGlass(.circle)
+            .accessibilityLabel(AccountStore.shared.messageUnread > 0 ? "消息，\(AccountStore.shared.messageUnread) 条未读" : "消息")
+            .accessibilityIdentifier("profile-messages-button")
+
+            Spacer(minLength: 0)
             NavigationLink(value: Route.settings) {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 15, weight: .semibold))
@@ -94,48 +122,56 @@ struct ProfileView: View {
     // MARK: - 资料卡（头像、昵称 + 等级徽标、硬币/经验与进度条、数据行）
 
     private var profileSection: some View {
-        GlassCard(cornerRadius: 22) {
-            VStack(spacing: 16) {
-                HStack(alignment: .center, spacing: 14) {
-                    AsyncAvatar(url: profile.avatar, size: 64)
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(spacing: 6) {
-                            Text(profile.name)
-                                .font(.title3.bold())
-                                .lineLimit(1)
-                            LevelBadge(level: profile.level, isVip: profile.isVip)
-                        }
-                        HStack(spacing: 14) {
-                            Text("硬币 \(profile.coins)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                            Text("经验 \(expText)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .monospacedDigit()
-                        }
-                        GeometryReader { geo in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.primary.opacity(0.10))
-                                Capsule()
-                                    .fill(accent.opacity(0.88))
-                                    .frame(width: max(3, geo.size.width * CGFloat(expProgress)))
+        // 头像、昵称、等级/大会员、硬币、经验、关注/粉丝整卡可点，进入本人的 UP 空间
+        NavigationLink(value: Route.user(Uploader(id: profile.mid, name: profile.name, face: profile.avatar))) {
+            GlassCard(cornerRadius: 22) {
+                VStack(spacing: 16) {
+                    HStack(alignment: .center, spacing: 14) {
+                        AsyncAvatar(url: profile.avatar, size: 64)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(spacing: 6) {
+                                Text(profile.name)
+                                    .font(.title3.bold())
+                                    .lineLimit(1)
+                                LevelBadge(level: profile.level, isVip: profile.isVip)
                             }
+                            HStack(spacing: 14) {
+                                Text("硬币 \(profile.coins)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                Text("经验 \(expText)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            GeometryReader { geo in
+                                ZStack(alignment: .leading) {
+                                    Capsule().fill(Color.primary.opacity(0.10))
+                                    Capsule()
+                                        .fill(accent.opacity(0.88))
+                                        .frame(width: max(3, geo.size.width * CGFloat(expProgress)))
+                                }
+                            }
+                            .frame(height: 3)
+                            .accessibilityHidden(true)
                         }
-                        .frame(height: 3)
-                        .accessibilityHidden(true)
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.tertiary)
                     }
-                    Spacer(minLength: 0)
-                }
 
-                HStack(spacing: 0) {
-                    stat("关注", "\(profile.following)")
-                    stat("粉丝", compactNumber(profile.followers))
-                    stat("硬币", "\(profile.coins)")
+                    HStack(spacing: 0) {
+                        stat("关注", "\(profile.following)")
+                        stat("粉丝", compactNumber(profile.followers))
+                        stat("硬币", "\(profile.coins)")
+                    }
                 }
+                .padding(16)
             }
-            .padding(16)
         }
+        .buttonStyle(PressableButtonStyle())
+        .accessibilityLabel("个人主页，\(profile.name)，关注 \(profile.following)，粉丝 \(profile.followers)，硬币 \(profile.coins)")
         .accessibilityIdentifier("profile-header-card")
     }
 
@@ -378,7 +414,8 @@ struct ProfileView: View {
     private var accountSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             SectionHeader(title: "账号")
-            VStack(spacing: 0) {
+            GlassCard(cornerRadius: 16) {
+                VStack(spacing: 0) {
                 ForEach(AccountStore.shared.savedAccounts, id: \.mid) { account in
                     Button {
                         guard account.mid != AccountStore.shared.profile.mid else { return }
@@ -429,12 +466,8 @@ struct ProfileView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableButtonStyle())
+                }
             }
-            .background(
-                Color(uiColor: .secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-            )
-            .appSurfaceBorder(cornerRadius: 14)
 
             Button(role: .destructive) {
                 AccountStore.shared.signOut()

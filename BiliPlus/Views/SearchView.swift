@@ -255,12 +255,12 @@ struct SearchView: View {
     private func filterPill(_ title: String, selected: Bool) -> some View {
         Text(title)
             .font(.subheadline.weight(selected ? .semibold : .regular))
-            .foregroundStyle(selected ? .white : .primary)
+            .foregroundStyle(selected ? SettingsStore.shared.accent.color : .primary)
             .lineLimit(1)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 40)
             .background(
-                selected ? AnyShapeStyle(SettingsStore.shared.accent.fillColor) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)),
+                selected ? AnyShapeStyle(SelectionToken.fill(SettingsStore.shared.accent.fillColor)) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)),
                 in: Capsule()
             )
             .contentShape(Capsule())

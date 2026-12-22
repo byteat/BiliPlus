@@ -71,7 +71,6 @@ struct RootTabView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
     @Namespace private var dockNamespace
-    @State private var hasAppeared = false
     @ScaledMetric(relativeTo: .caption) private var dockHeight: CGFloat = 56
 
     init() {
@@ -174,6 +173,7 @@ struct RootTabView: View {
     @ViewBuilder
     private func tabContent(for tab: AppTab) -> some View {
         tabRoot(for: tab)
+            .background(WallpaperBackground())
             .toolbar(.hidden, for: .tabBar)
     }
 
@@ -252,23 +252,15 @@ struct RootTabView: View {
             }
             // 悬浮 Dock 用 overlay 浮在内容之上，不再用 safeAreaInset 把列表挡在 Dock 上方
             .overlay(alignment: .bottom) {
-                GlassEffectContainer(spacing: 10) {
-                    customDock
-                }
+                customDock
             }
         }
-        .opacity(hasAppeared ? 1 : 0)
-        .scaleEffect(hasAppeared ? 1 : 0.985)
         .onAppear {
-            if reduceMotion {
-                hasAppeared = true
-            } else {
-                withAnimation(.spring(response: 0.55, dampingFraction: 0.86)) { hasAppeared = true }
-            }
-            DispatchQueue.main.async { RootTabSafeArea.shared.apply(extend: path.count == 0) }
+            // 同步设置根标签页底部安全区，避免首帧后再变更导致 Dock 位置跳变
+            RootTabSafeArea.shared.apply(extend: path.count == 0)
         }
         .onChange(of: path.count) { _, count in
-            DispatchQueue.main.async { RootTabSafeArea.shared.apply(extend: count == 0) }
+            RootTabSafeArea.shared.apply(extend: count == 0)
         }
         .onChange(of: SettingsStore.shared.enabledTabs) { _, _ in
             // 关闭当前所在标签时自动回到第一个仍然开启的标签
@@ -445,12 +437,15 @@ struct RootTabView: View {
                 // 按 Apple 用法：glassEffect 直接作用于控件本身（图标是其 content，保持清晰），
                 // 玻璃折射下方滚动内容 + 光影；选中印记在玻璃之上。
                 ZStack(alignment: .leading) {
-                    // 选中印记：满高 Capsule，与外容器同高、同心曲率
+                    // 选中印记：与顶部胶囊同款内收 Capsule，上下左右内收后与外 Dock 同心
                     Group {
                         Capsule()
-                            .fill(SettingsStore.shared.accent.fillColor.opacity(0.16))
-                            .frame(width: slotWidth, height: dockHeight)
-                            .offset(x: CGFloat(selectedIndex) * slotWidth)
+                            .fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
+                            .frame(
+                                width: slotWidth - SelectionToken.dockInsetX * 2,
+                                height: dockHeight - SelectionToken.dockInsetY * 2
+                            )
+                            .offset(x: CGFloat(selectedIndex) * slotWidth + SelectionToken.dockInsetX)
                             .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.84), value: selectedIndex)
                     }
                     .allowsHitTesting(false)
@@ -470,16 +465,35 @@ struct RootTabView: View {
                                         .scaleEffect(selection == tab ? 1.06 : 1.0)
                                         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: selection)
                                     if let badge = dockBadge(for: tab) {
-                                        Text(badge)
-                                            .font(.system(size: badge == "•" ? 11 : 9, weight: .bold))
-                                            .foregroundStyle(.white)
-                                            .padding(.horizontal, badge == "•" ? 3 : 4)
-                                            .frame(minWidth: badge == "•" ? 12 : 16, minHeight: 16)
-                                            .background(Color.red, in: Capsule())
-                                            .offset(x: 9, y: -2)
-                                            .accessibilityHidden(true)
+                                        // 角标贴图标右上角，不超出槽位、不贴胶囊边缘；细描边保证深浅色下都干净
+                                        Group {
+                                            if badge == "•" {
+                                                Circle()
+                                                    .fill(Color(uiColor: .systemRed))
+                                                    .frame(width: 8, height: 8)
+                                            } else {
+                                                Text(badge)
+                                                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                                                    .foregroundStyle(.white)
+                                                    .padding(.horizontal, 4)
+                                                    .frame(minWidth: 16, minHeight: 16)
+                                                    .background(Color(uiColor: .systemRed), in: Capsule())
+                                            }
+                                        }
+                                        .overlay(
+                                            Group {
+                                                if badge == "•" {
+                                                    Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5)
+                                                } else {
+                                                    Capsule().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5)
+                                                }
+                                            }
+                                        )
+                                        .offset(x: -1, y: 1)
+                                        .accessibilityHidden(true)
                                     }
                                 }
+                                .frame(width: 40, height: 40)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: dockHeight)
                                 .contentShape(Rectangle())
@@ -491,10 +505,7 @@ struct RootTabView: View {
                     }
                 }
                 .frame(width: dockWidth, height: dockHeight)
-                .background {
-                    Capsule().fill(SettingsStore.shared.glassStyle.chromeFill(isDark: colorScheme == .dark))
-                }
-                .glassEffect(SettingsStore.shared.glassStyle.chromeGlass(accent: SettingsStore.shared.accent.color), in: Capsule())
+                .appGlass(.capsule, chrome: true)
                 // 底栏属于导航 chrome：限制最大字号档位，避免 AX 字号下图标/角标溢出胶囊
                 .dynamicTypeSize(.large ... .xxLarge)
                 Spacer(minLength: 0)

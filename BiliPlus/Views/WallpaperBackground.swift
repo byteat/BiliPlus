@@ -24,9 +24,13 @@ struct WallpaperBackground: View {
                         .frame(width: geo.size.width, height: geo.size.height)
                         .scaleEffect(radius > 0 ? 1.08 : 1.0)
                         .blur(radius: radius, opaque: true)
+                        .saturation(colorScheme == .dark ? 0.7 : 1.0)
                         .clipped()
                         .overlay(
-                            Color.white.opacity(colorScheme == .dark ? 0.16 : 0.30)
+                            // 深色模式必须压暗壁纸，不能叠白色提亮，否则二级页面与浅色几乎无差别
+                            colorScheme == .dark
+                                ? AnyShapeStyle(Color.black.opacity(0.62))
+                                : AnyShapeStyle(Color.white.opacity(0.30))
                         )
                         .transition(.opacity)
                 }

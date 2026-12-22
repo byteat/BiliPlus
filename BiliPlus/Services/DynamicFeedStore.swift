@@ -1,0 +1,92 @@
+import SwiftUI
+
+/// 动态页本次启动周期内的会话缓存。
+/// 点击底部 Dock 切回动态页不重新请求；只有主动下拉刷新（或点击「有新动态」提示）才重新拉取。
+@MainActor
+@Observable
+final class DynamicFeedStore {
+    static let shared = DynamicFeedStore()
+
+    var items: [DynamicItem] = []
+    var nextOffset = ""
+    var hasMore = false
+    var isLoading = false
+    var isLoadingMore = false
+    var loadFailed = false
+    /// 本次启动周期内是否已经加载过首页动态
+    var loaded = false
+
+    private var accountMid = 0
+
+    private init() {}
+
+    /// 账号切换或退出登录时清空会话缓存
+    func resetIfAccountChanged(mid: Int) {
+        guard accountMid != mid else { return }
+        accountMid = mid
+        items.removeAll()
+        nextOffset = ""
+        hasMore = false
+        loaded = false
+        loadFailed = false
+        isLoading = false
+        isLoadingMore = false
+    }
+
+    /// 仅在尚未加载时请求首页；切 tab 重复调用直接返回
+    func loadIfNeeded() async {
+        guard !loaded, items.isEmpty, !isLoading else { return }
+        await load(reset: true, markSeen: false)
+    }
+
+    /// 主动下拉刷新：重新拉取首页并把最新动态 ID 记为已读基线
+    func refresh() async {
+        await load(reset: true, markSeen: true)
+    }
+
+    @MainActor
+    func load(reset: Bool, markSeen: Bool = false) async {
+        if reset {
+            isLoading = true
+            nextOffset = ""
+            hasMore = false
+        } else {
+            guard !isLoadingMore, hasMore, !nextOffset.isEmpty else { return }
+            isLoadingMore = true
+        }
+        defer {
+            isLoading = false
+            isLoadingMore = false
+        }
+
+        // 仅 UI 测试探针：未登录时用本地示例动态验证卡片操作栏布局（不写入任何真实数据）
+        if !AccountStore.shared.isSignedIn, ProcessInfo.processInfo.arguments.contains("--demo-dynamics") {
+            if reset { items = DemoData.dynamics }
+            loadFailed = false
+            hasMore = false
+            loaded = true
+            return
+        }
+
+        let page = await BiliService.shared.dynamicsFeed(offset: reset ? "" : nextOffset)
+        loadFailed = page.failed
+        if reset {
+            items = page.items
+            if markSeen, let topID = page.items.first?.id {
+                AccountStore.shared.markDynamicsSeen(topID: topID)
+            }
+        } else {
+            let existing = Set(items.map(\.id))
+            items.append(contentsOf: page.items.filter { !existing.contains($0.id) })
+        }
+        nextOffset = page.offset
+        hasMore = page.hasMore && !page.offset.isEmpty
+        if !page.failed { loaded = true }
+    }
+
+    /// 快滑到底时由列表预取触发；重复调用由 isLoadingMore 拦截
+    func loadMore() async {
+        guard !isLoading, !isLoadingMore, hasMore, !nextOffset.isEmpty else { return }
+        await load(reset: false)
+    }
+}

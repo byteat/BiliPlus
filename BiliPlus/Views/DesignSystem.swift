@@ -16,6 +16,15 @@ enum MotionToken {
     static let gestureMomentum = Animation.interpolatingSpring(stiffness: 144, damping: 19.2)
 }
 
+/// 选中态统一 token：顶部胶囊与底部 Dock 共用浅色强调底纹 + 强调色文字/图标；
+/// 形状统一为内收胶囊（Dock 在 56pt 外胶囊内上下各内收 6pt，与外轮廓同心）。
+enum SelectionToken {
+    static let tintOpacity: Double = 0.16
+    static let dockInsetX: CGFloat = 4
+    static let dockInsetY: CGFloat = 6
+    static func fill(_ accent: Color) -> Color { accent.opacity(tintOpacity) }
+}
+
 extension View {
     /// 在视觉尺寸外补足至少 44×44pt 的命中区，不改变视觉外观。
     func hitArea44(minWidth: CGFloat = 44, minHeight: CGFloat = 44) -> some View {

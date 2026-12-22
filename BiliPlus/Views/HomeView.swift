@@ -28,6 +28,8 @@ struct HomeView: View {
     @State private var feed: HomeFeed = HomeFeed(rawValue: SettingsStore.shared.homeDefaultTab) ?? .recommend
     /// 左右滑切换 feed 期间禁用 tab 按钮点击，避免滑动误触；同时避免选中胶囊跟手移动
     @State private var isSwipingFeed = false
+    /// 切换方向：决定下方内容左右飞入方向
+    @State private var swipeForward = true
     /// 自定义下拉刷新：图标显示在顶栏下方的下拉空白处，不与悬浮顶栏重叠
     @State private var pullDistance: CGFloat = 0
     @State private var isPullRefreshing = false
@@ -108,7 +110,17 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 12, pinnedViews: []) {
-                feedContent
+                ZStack(alignment: .topLeading) {
+                    feedContent
+                        .id(feed)
+                        .transition(
+                            .asymmetric(
+                                insertion: .move(edge: swipeForward ? .trailing : .leading),
+                                removal: .move(edge: swipeForward ? .leading : .trailing)
+                            )
+                        )
+                }
+                .animation(reduceMotion ? nil : MotionToken.ui, value: feed)
             }
             .padding(.horizontal, 12)
             // 顶栏悬浮在滚动内容之上：首行从顶栏下方开始；下拉时同步让出空白区显示刷新图标
@@ -139,6 +151,7 @@ struct HomeView: View {
                         target = max(current - 1, 0)                 // 右滑 → 上一个 tab
                     }
                     if target != current {
+                        swipeForward = target > current
                         withAnimation(reduceMotion ? nil : MotionToken.selection) {
                             feed = feeds[target]
                         }
@@ -274,13 +287,16 @@ struct HomeView: View {
     private func tabButton(_ item: HomeFeed, fixedWidth: Bool) -> some View {
         Button {
             guard !isSwipingFeed else { return }
+            let from = visibleFeeds.firstIndex(of: feed) ?? 0
+            let to = visibleFeeds.firstIndex(of: item) ?? 0
+            swipeForward = to > from
             withAnimation(reduceMotion ? nil : MotionToken.selection) {
                 feed = item
             }
         } label: {
-            Text(item.title)
-                .font(.footnote.weight(feed == item ? .semibold : .regular))
-                .foregroundStyle(feed == item ? .white : .primary)
+                Text(item.title)
+                    .font(.footnote.weight(feed == item ? .semibold : .regular))
+                    .foregroundStyle(feed == item ? SettingsStore.shared.accent.color : .primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .fixedSize(horizontal: fixedWidth, vertical: false)
@@ -291,10 +307,10 @@ struct HomeView: View {
                     if feed == item {
                         Group {
                             if reduceMotion {
-                                Capsule().fill(SettingsStore.shared.accent.fillColor)
+                                Capsule().fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
                             } else {
                                 Capsule()
-                                    .fill(SettingsStore.shared.accent.fillColor)
+                                    .fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
                                     .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
                             }
                         }
@@ -734,4 +750,3 @@ struct HomeView: View {
         liveHasMore = !outcome.rooms.isEmpty && !fresh.isEmpty
     }
 }
-

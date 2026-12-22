@@ -7,17 +7,20 @@ struct FollowView: View {
         let willFollow: Bool
     }
 
+    /// 固定顶栏高度：topBar 48 + 间距 12 + 标题 41 + 间距 12 + 头像栏 90 + 上下内边距 4/8
+    private let headerHeight: CGFloat = 215
+
     @State private var kind: DynamicItem.Kind = .comprehensive
-    @State private var items: [DynamicItem] = []
+    /// 左右滑动切换动态分段期间禁用按钮点击，且选中胶囊不跟手移动
+    @State private var isSwipingFeed = false
+    /// 滑动方向：决定分段内容的左右飞入方向
+    @State private var swipeForward = true
+    @State private var pullDistance: CGFloat = 0
+    @State private var isPullRefreshing = false
     @State private var followOverrides: [Int: Bool] = [:]
     @State private var likedIDs: Set<String> = []
     @State private var followConfirmation: PendingFollow?
     @State private var followBusy = false
-    @State private var nextOffset = ""
-    @State private var hasMore = false
-    @State private var isLoading = true
-    @State private var isLoadingMore = false
-    @State private var loadFailed = false
     @State private var notice = ""
     @State private var showNotice = false
     @State private var showPublish = false
@@ -25,6 +28,8 @@ struct FollowView: View {
     @State private var watchLaterAdded: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
+
+    private var store: DynamicFeedStore { DynamicFeedStore.shared }
 
     private var confirmBinding: Binding<Bool> {
         let pending = $followConfirmation
@@ -38,7 +43,7 @@ struct FollowView: View {
 
     /// 应用动态设置里的筛选、关键词过滤，再按标签过滤。
     private var filteredItems: [DynamicItem] {
-        var list = items
+        var list = store.items
         let tag = SettingsStore.shared.dynFilterTag
         if tag == "video" { list = list.filter { $0.video != nil } }
         if tag == "image" { list = list.filter { !$0.imageURLs.isEmpty } }
@@ -70,7 +75,7 @@ struct FollowView: View {
     private var followedAuthors: [(mid: Int, name: String, face: String)] {
         var seen = Set<Int>()
         var result: [(mid: Int, name: String, face: String)] = []
-        for item in items where item.authorMid > 0 && !seen.contains(item.authorMid) {
+        for item in store.items where item.authorMid > 0 && !seen.contains(item.authorMid) {
             seen.insert(item.authorMid)
             result.append((item.authorMid, item.author, item.avatar))
             if result.count >= 12 { break }
@@ -148,79 +153,223 @@ struct FollowView: View {
 
     private var feed: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                topBar
-                Text("动态")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .padding(.leading, 4)
-                    .accessibilityAddTraits(.isHeader)
-                avatarBar
-
-                if isLoading && items.isEmpty {
-                    ProgressView("正在加载动态…")
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 60)
-                } else if loadFailed && items.isEmpty {
-                    VStack(spacing: 12) {
-                        EmptyStateView(
-                            symbol: "wifi.exclamationmark",
-                            title: "动态加载失败",
-                            message: "网络异常或接口风控，请稍后重试"
+            ZStack(alignment: .topLeading) {
+                feedList(for: kind)
+                    .id(kind)
+                    .transition(
+                        .asymmetric(
+                            insertion: .move(edge: swipeForward ? .trailing : .leading),
+                            removal: .move(edge: swipeForward ? .leading : .trailing)
                         )
-                        Button {
-                            Task { await load(reset: true) }
-                        } label: {
-                            Label("重试", systemImage: "arrow.clockwise")
-                                .font(.subheadline.weight(.semibold))
-                                .padding(.horizontal, 20)
-                                .padding(.vertical, 10)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(SettingsStore.shared.accent.fillColor)
-                    }
-                    .frame(maxWidth: .infinity)
-                } else if visibleItems.isEmpty {
-                    EmptyStateView(
-                        symbol: "flower",
-                        title: selectedAuthorMid == nil ? "这里还没有动态" : "这位 UP 主暂时没有符合条件的动态",
-                        message: selectedAuthorMid == nil ? "关注喜欢的 UP 主后，最新动态会出现在这里" : "点上方「全部」查看其他 UP 主的动态"
                     )
-                    .frame(maxWidth: .infinity)
-                } else {
-                    LazyVStack(spacing: 14) {
-                        ForEach(visibleItems) { item in
-                            dynamicCard(item)
-                        }
-                    }
-
-                    if hasMore {
-                        Button {
-                            Task { await loadMore() }
-                        } label: {
-                            HStack(spacing: 6) {
-                                if isLoadingMore { ProgressView().controlSize(.small) }
-                                Text(isLoadingMore ? "加载中…" : "加载更多动态")
-                                    .font(.caption.weight(.medium))
-                            }
-                            .frame(maxWidth: .infinity)
-                            .frame(minHeight: 44)
-                            .padding(.vertical, 4)
-                        }
-                        .buttonStyle(.plain)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                        .disabled(isLoadingMore)
-                    }
-                }
             }
+            .animation(reduceMotion ? nil : MotionToken.ui, value: kind)
             .padding(.horizontal, 12)
-            .padding(.top, 4)
+            // 顶栏固定悬浮：内容从顶栏下方开始，滚动时卡片从顶栏背后穿过
+            .padding(.top, headerHeight + (isPullRefreshing ? 30 : pullDistance * 0.5))
             .padding(.bottom, 104)
         }
         .ignoresSafeArea(.container, edges: .bottom)
         .toolbar(.hidden, for: .navigationBar)
-        .task { await load(reset: true) }
-        .refreshable { await load(reset: true) }
+        // 左右滑切换顶部综合/视频/追番，不切换底部 Dock；按钮在滑动期间不响应
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 60)
+                .onChanged { value in
+                    if abs(value.translation.width) > abs(value.translation.height) * 1.5 {
+                        isSwipingFeed = true
+                    }
+                }
+                .onEnded { value in
+                    defer { isSwipingFeed = false }
+                    guard abs(value.translation.width) > abs(value.translation.height) * 1.5,
+                          abs(value.translation.width) > 40 else { return }
+                    let kinds = DynamicItem.Kind.allCases
+                    guard let current = kinds.firstIndex(of: kind) else { return }
+                    let target: Int
+                    if value.translation.width < 0 {
+                        target = min(current + 1, kinds.count - 1)
+                    } else {
+                        target = max(current - 1, 0)
+                    }
+                    guard target != current else { return }
+                    swipeForward = target > current
+                    withAnimation(reduceMotion ? nil : MotionToken.selection) {
+                        kind = kinds[target]
+                    }
+                }
+        )
+        // 主动下拉刷新：图标位于顶栏下方的下拉空白处，不与悬浮顶栏重叠
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 24)
+                .onChanged { value in
+                    guard value.translation.height > 0,
+                          value.translation.height > abs(value.translation.width) * 1.5 else { return }
+                    pullDistance = min(value.translation.height * 0.5, 72)
+                }
+                .onEnded { value in
+                    let shouldRefresh = value.translation.height > 0
+                        && value.translation.height > abs(value.translation.width) * 1.5
+                        && (pullDistance >= 44 || value.translation.height >= 100)
+                    pullDistance = 0
+                    guard shouldRefresh, !isPullRefreshing else { return }
+                    isPullRefreshing = true
+                    Task {
+                        await store.refresh()
+                        isPullRefreshing = false
+                    }
+                }
+        )
+        .overlay(alignment: .top) {
+            VStack(spacing: 8) {
+                fixedHeader
+                if isPullRefreshing || pullDistance > 8 {
+                    HStack(spacing: 6) {
+                        if isPullRefreshing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Image(systemName: "arrow.down")
+                                .font(.caption.weight(.semibold))
+                                .rotationEffect(.degrees(pullDistance >= 44 ? 180 : 0))
+                        }
+                        Text(isPullRefreshing ? "正在刷新…" : (pullDistance >= 44 ? "松开刷新" : "下拉刷新"))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(height: isPullRefreshing ? 30 : min(pullDistance * 0.5, 30))
+                    .clipped()
+                } else if AccountStore.shared.hasNewDynamics && store.loaded {
+                    // 后台轮询发现新动态：提示用户主动刷新，不自动重载当前列表
+                    Button {
+                        Task { await store.refresh() }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle().fill(Color(uiColor: .systemRed)).frame(width: 6, height: 6)
+                            Text("有新动态，点击刷新")
+                                .font(.caption2.weight(.semibold))
+                            Image(systemName: "arrow.clockwise")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(SettingsStore.shared.accent.color)
+                        .padding(.horizontal, 12)
+                        .frame(height: 30)
+                        .background(
+                            Color(uiColor: .secondarySystemGroupedBackground),
+                            in: Capsule()
+                        )
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityLabel("有新动态，点击刷新")
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+                }
+            }
+            .animation(reduceMotion ? nil : MotionToken.fade, value: AccountStore.shared.hasNewDynamics)
+        }
+        .sensoryFeedback(.selection, trigger: kind) { _, _ in
+            SettingsStore.shared.vibrationFeedback
+        }
+        // 本次启动周期内只加载一次；重复点击 Dock 不重新请求
+        .task(id: AccountStore.shared.profile.mid) {
+            store.resetIfAccountChanged(mid: AccountStore.shared.profile.mid)
+            await store.loadIfNeeded()
+        }
+    }
+
+    @ViewBuilder
+    private func feedList(for selectedKind: DynamicItem.Kind) -> some View {
+        let list = selectedKind == .comprehensive ? filteredItems : visibleItems
+        if store.isLoading && list.isEmpty {
+            ProgressView("正在加载动态…")
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 60)
+                .frame(maxWidth: .infinity)
+        } else if store.loadFailed && list.isEmpty {
+            VStack(spacing: 12) {
+                EmptyStateView(
+                    symbol: "wifi.exclamationmark",
+                    title: "动态加载失败",
+                    message: "网络异常或接口风控，请稍后重试"
+                )
+                Button {
+                    Task { await store.refresh() }
+                } label: {
+                    Label("重试", systemImage: "arrow.clockwise")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(SettingsStore.shared.accent.fillColor)
+            }
+            .frame(maxWidth: .infinity)
+        } else if list.isEmpty {
+            EmptyStateView(
+                symbol: "flower",
+                title: selectedAuthorMid == nil ? "这里还没有动态" : "这位 UP 主暂时没有符合条件的动态",
+                message: selectedAuthorMid == nil ? "关注喜欢的 UP 主后，最新动态会出现在这里" : "点上方「全部」查看其他 UP 主的动态"
+            )
+            .frame(maxWidth: .infinity)
+        } else {
+            LazyVStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
+                    dynamicCard(item)
+                        // 距底部还剩 3 条时预取下一页，滑到接近底部时无感续载
+                        .task(id: "\(item.id)-\(store.items.count)") {
+                            if index >= list.count - 3 {
+                                await store.loadMore()
+                            }
+                        }
+                }
+                if store.isLoadingMore {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text("正在加载更多…")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                }
+            }
+        }
+    }
+
+    // MARK: - 固定顶栏（滚动时不动，下方列表从顶栏背后穿过）
+
+    private var fixedHeader: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            topBar
+                .frame(height: 48)
+            Text("动态")
+                .font(.system(size: 34, weight: .bold))
+                .foregroundStyle(.primary)
+                .padding(.leading, 4)
+                .frame(height: 41, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+            avatarBar
+                .frame(height: 90)
+        }
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        .background(
+            LinearGradient(
+                stops: [
+                    .init(color: headerBaseColor.opacity(0.92), location: 0),
+                    .init(color: headerBaseColor.opacity(0.72), location: 0.72),
+                    .init(color: headerBaseColor.opacity(0), location: 1)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea(edges: .top)
+            .allowsHitTesting(false)
+        )
+    }
+
+    private var headerBaseColor: Color {
+        colorScheme == .dark
+            ? Color.black
+            : Color(red: 239.0 / 255.0, green: 239.0 / 255.0, blue: 244.0 / 255.0)
     }
 
     // MARK: - 顶部：玻璃胶囊分段 + 发布圆钮
@@ -230,18 +379,22 @@ struct FollowView: View {
             HStack(spacing: 2) {
                 ForEach(DynamicItem.Kind.allCases) { item in
                     Button {
+                        guard !isSwipingFeed else { return }
+                        let from = DynamicItem.Kind.allCases.firstIndex(of: kind) ?? 0
+                        let to = DynamicItem.Kind.allCases.firstIndex(of: item) ?? 0
+                        swipeForward = to > from
                         withAnimation(reduceMotion ? nil : MotionToken.selection) {
                             kind = item
                         }
                     } label: {
                         Text(item.rawValue)
                             .font(.subheadline.weight(kind == item ? .semibold : .regular))
-                            .foregroundStyle(kind == item ? Color.white : Color.primary)
+                            .foregroundStyle(kind == item ? SettingsStore.shared.accent.color : Color.primary)
                             .padding(.horizontal, 18)
                             .frame(minHeight: 44)
                             .background {
                                 if kind == item {
-                                    Capsule().fill(SettingsStore.shared.accent.fillColor)
+                                    Capsule().fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
                                 }
                             }
                             .contentShape(Capsule())
@@ -251,7 +404,7 @@ struct FollowView: View {
                 }
             }
             .padding(4)
-            .appGlass(.capsule)
+            .appGlass(.capsule, chrome: true)
 
             Spacer(minLength: 0)
 
@@ -264,7 +417,7 @@ struct FollowView: View {
             }
             .buttonStyle(.plain)
             .hitArea44()
-            .appGlass(.circle)
+            .appGlass(.circle, chrome: true)
             .accessibilityLabel("搜索")
             .accessibilityIdentifier("top-search-button")
 
@@ -278,7 +431,7 @@ struct FollowView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(PressableButtonStyle())
-            .appGlass(.circle)
+            .appGlass(.circle, chrome: true)
             .accessibilityLabel("发布动态")
         }
     }
@@ -341,9 +494,9 @@ struct FollowView: View {
                                        followedAuthors.first?.mid == author.mid,
                                        selectedAuthorMid != author.mid {
                                         Circle()
-                                            .fill(Color.red)
-                                            .frame(width: 11, height: 11)
-                                            .overlay(Circle().stroke(.white, lineWidth: 1.5))
+                                            .fill(Color(uiColor: .systemRed))
+                                            .frame(width: 9, height: 9)
+                                            .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
                                             .offset(x: 1, y: -1)
                                     }
                                 }
@@ -362,22 +515,21 @@ struct FollowView: View {
             .padding(.horizontal, 8)
             .padding(.vertical, 8)
         }
-        .appGlass(.capsule)
+        .appGlass(.capsule, chrome: true)
     }
 
-    // MARK: - 动态卡片（内容卡片用系统材质 + 主题着色近似参考图半透明卡片，不用 glassEffect）
+    // MARK: - 动态卡片（内容卡片用系统分组底色，不放逐卡片实时模糊，保证滚动帧率）
 
     private func dynamicCard(_ item: DynamicItem) -> some View {
         let following = followOverrides[item.authorMid] ?? item.followed
         let liked = likedIDs.contains(item.id)
         let shareURL = URL(string: "https://t.bilibili.com/\(item.id)")
         let cardShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-        let tint = SettingsStore.shared.accent.fillColor
 
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
                 AsyncAvatar(url: item.avatar, size: 44)
-                    .overlay(Circle().stroke(.white.opacity(0.7), lineWidth: 1.5))
+                    .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 0.8))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.author)
                         .font(.subheadline.weight(.semibold))
@@ -401,8 +553,7 @@ struct FollowView: View {
                             .foregroundStyle(following ? .secondary : SettingsStore.shared.accent.color)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 44)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .overlay(Capsule().stroke(.white.opacity(0.4), lineWidth: 0.8))
+                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PressableButtonStyle())
@@ -497,20 +648,8 @@ struct FollowView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.ultraThinMaterial, in: cardShape)
-        .background(
-            LinearGradient(
-                colors: [
-                    Color.white.opacity(colorScheme == .dark ? 0.10 : 0.34),
-                    tint.opacity(colorScheme == .dark ? 0.10 : 0.14),
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            in: cardShape
-        )
-        .overlay(cardShape.stroke(Color.white.opacity(colorScheme == .dark ? 0.22 : 0.55), lineWidth: 1))
-        .shadow(color: .black.opacity(0.06), radius: 12, x: 0, y: 4)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: cardShape)
+        .overlay(cardShape.stroke(Color(uiColor: .separator), lineWidth: 0.5))
     }
 
     private func capsuleLabel(
@@ -536,10 +675,9 @@ struct FollowView: View {
         .frame(maxWidth: expand ? .infinity : nil)
         .frame(minHeight: 40)
         .background(
-            active ? AnyShapeStyle(accent) : AnyShapeStyle(.ultraThinMaterial),
+            active ? AnyShapeStyle(accent) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),
             in: Capsule()
         )
-        .overlay(Capsule().stroke(Color.white.opacity(active ? 0 : 0.5), lineWidth: 0.8))
         .contentShape(Capsule())
     }
 
@@ -564,52 +702,6 @@ struct FollowView: View {
                 showNotice = true
             }
         }
-    }
-
-    // MARK: - 数据
-
-    @MainActor
-    private func load(reset: Bool) async {
-        if reset {
-            isLoading = true
-            nextOffset = ""
-            items = []
-            hasMore = false
-        } else {
-            isLoadingMore = true
-        }
-        defer {
-            isLoading = false
-            isLoadingMore = false
-        }
-
-        // 仅 UI 测试探针：未登录时用本地示例动态验证卡片操作栏布局（不写入任何真实数据）
-        if !AccountStore.shared.isSignedIn, ProcessInfo.processInfo.arguments.contains("--demo-dynamics") {
-            if reset { items = DemoData.dynamics }
-            loadFailed = false
-            hasMore = false
-            return
-        }
-
-        let page = await BiliService.shared.dynamicsFeed(offset: reset ? "" : nextOffset)
-        loadFailed = page.failed
-        if reset {
-            items = page.items
-            if let topID = page.items.first?.id {
-                AccountStore.shared.markDynamicsSeen(topID: topID)
-            }
-        } else {
-            let existing = Set(items.map(\.id))
-            items.append(contentsOf: page.items.filter { !existing.contains($0.id) })
-        }
-        nextOffset = page.offset
-        hasMore = page.hasMore && !page.offset.isEmpty
-    }
-
-    @MainActor
-    private func loadMore() async {
-        guard !isLoadingMore, hasMore else { return }
-        await load(reset: false)
     }
 
     private func applyFollowDecision() {
