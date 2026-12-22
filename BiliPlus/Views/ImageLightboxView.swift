@@ -142,7 +142,8 @@ struct ImageLightboxView: View {
                         .background(Circle().fill(Color.black.opacity(0.45)))
                         .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 0.5))
                         .padding(.trailing, 16)
-                        .padding(.top, 8)
+                        // 放在状态栏下方（不压状态栏）
+                        .padding(.top, max(geo.safeAreaInsets.top, 54) + 8)
                         .accessibilityLabel("关闭")
                         .accessibilityIdentifier("lightbox-close-button")
                     }
