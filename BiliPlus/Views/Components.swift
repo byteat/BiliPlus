@@ -72,16 +72,16 @@ private struct AppGlassModifier: ViewModifier {
                     }
             }
         } else if chrome {
-            // 导航 chrome：用系统 ultraThinMaterial + 自适应底色，而不是 glassEffect。
-            // glassEffect 的 luminosity 调整会冲淡附着 view 内的图标/选中态；
-            // 系统材质只模糊背景、不影响前景内容，保证图标清晰且仍透出下方内容。
+            // 导航 chrome：真液态玻璃（有折射/光线变化）+ 按样式区分的自适应底色。
+            // 玻璃只画在背景 shape 上；内容用 compositingGroup 隔离，避免 luminosity 冲淡图标。
+            // 四种样式差异：clear 最透、regular 中等、tinted 染色、identity 无玻璃仅描边。
             content
+                .compositingGroup()
                 .background {
-                    ZStack {
-                        materialShape.fill(.ultraThinMaterial)
-                        materialShape.fill(SettingsStore.shared.glassStyle.chromeFill(isDark: colorScheme == .dark))
-                    }
-                    .padding(.vertical, insetY)
+                    materialShape
+                        .fill(SettingsStore.shared.glassStyle.chromeFill(isDark: colorScheme == .dark))
+                        .glassEffect(SettingsStore.shared.glassStyle.chromeGlass(accent: SettingsStore.shared.accent.color), in: materialShape)
+                        .padding(.vertical, insetY)
                 }
                 .overlay {
                     materialShape
@@ -93,7 +93,9 @@ private struct AppGlassModifier: ViewModifier {
                 .background {
                     materialShape
                         .fill(onMedia ? Color.black.opacity(0.32) : Color.clear)
-                        .glassEffect(SettingsStore.shared.currentGlass(), in: materialShape)
+                        // 媒体上的控件用中性 clear 玻璃，不受主题色染色（避免播放器控件被染成粉色），
+                        // 同时保留亮媒体上的折射与可读性；非媒体控件跟随用户的玻璃样式设置。
+                        .glassEffect(onMedia ? Glass.clear.interactive(true) : SettingsStore.shared.currentGlass(), in: materialShape)
                         .padding(.vertical, insetY)
                 }
                 .overlay {

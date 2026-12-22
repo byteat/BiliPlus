@@ -231,21 +231,20 @@ struct ImmersiveVideoTitleBackdrop: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                if reduceTransparency {
-                    Color(uiColor: .secondarySystemGroupedBackground)
-                } else if let image = sampler.topBlurImage {
+                // 与整页 VideoAmbientBackground 同源：优先用视频整帧取色，
+                // 让标题栏与下方详情卡片、整页背景颜色连贯，而不是独立灰底。
+                (colorScheme == .dark ? Color.black : Color(uiColor: .systemBackground))
+                if !reduceTransparency, let image = sampler.ambientBlurImage ?? sampler.topBlurImage {
                     Image(uiImage: image)
                         .resizable()
                         .scaledToFill()
                         .frame(width: geo.size.width, height: geo.size.height)
                         .scaleEffect(1.18)
                         .blur(radius: 18)
-                        .saturation(1.3)
+                        .saturation(1.25)
                         .clipped()
-                    // 亮色模式盖白、暗色模式盖黑，保证标题与状态栏始终可读
-                    (colorScheme == .dark ? Color.black : Color.white).opacity(colorScheme == .dark ? 0.42 : 0.44)
-                } else {
-                    Color(uiColor: .secondarySystemGroupedBackground)
+                    // 轻量可读性蒙层：亮色盖白、暗色盖黑，浓度低于原方案，保留视频色彩
+                    (colorScheme == .dark ? Color.black : Color.white).opacity(colorScheme == .dark ? 0.34 : 0.36)
                 }
             }
         }

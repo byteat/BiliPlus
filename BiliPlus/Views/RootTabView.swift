@@ -49,6 +49,7 @@ struct RootTabView: View {
     @State private var selection: AppTab = RootTabView.initialTab
     @State private var path = NavigationPath()
     @State private var pendingBVID: String?
+    @State private var pendingAudioOnlyBVID: String?
     @State private var pendingDownloadBVID: String?
     @State private var pendingDynamicDetailID: String?
     @State private var pendingDynamicSpaceMID: Int?
@@ -71,6 +72,12 @@ struct RootTabView: View {
         if let index = args.firstIndex(of: "--screenshot-bvid"), args.indices.contains(index + 1) {
             let value = args[index + 1].trimmingCharacters(in: .whitespacesAndNewlines)
             if !value.isEmpty { bvid = value }
+        }
+        // --screenshot-audio-only [--screenshot-bvid <BV号>]：直接进入真实视频的听视频独立页
+        var audioOnlyBVID: String?
+        if args.contains("--screenshot-audio-only") {
+            audioOnlyBVID = bvid ?? "BV1xx411c7mD"
+            bvid = nil
         }
         var downloadBVID: String?
         if let index = args.firstIndex(of: "--screenshot-download"), args.indices.contains(index + 1) {
@@ -137,6 +144,7 @@ struct RootTabView: View {
         _selection = State(initialValue: initialSelection)
         _path = State(initialValue: initialPath)
         _pendingBVID = State(initialValue: bvid)
+        _pendingAudioOnlyBVID = State(initialValue: audioOnlyBVID)
         _pendingDownloadBVID = State(initialValue: downloadBVID)
         _pendingDynamicDetailID = State(initialValue: dynamicDetailID)
         _pendingDynamicSpaceMID = State(initialValue: dynamicSpaceMID)
@@ -261,6 +269,21 @@ struct RootTabView: View {
         .fullScreenCover(isPresented: $showLoginCover) {
             LoginView()
         }
+        .fullScreenCover(isPresented: Binding(
+            get: { PlayerStore.shared.audioOnly },
+            set: { if !$0 { PlayerStore.shared.audioOnly = false } }
+        )) {
+            AudioOnlyPlayerView {
+                guard let video = PlayerStore.shared.current else { return }
+                PlayerStore.shared.audioOnly = false
+                PlayerStore.shared.pendingOpenComments = true
+                if path.isEmpty {
+                    path.append(Route.video(video))
+                } else {
+                    NotificationCenter.default.post(name: .biliPlusOpenComments, object: nil)
+                }
+            }
+        }
         .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("--screenshot-dark") ? .dark : SettingsStore.shared.appearance.colorScheme)
         .tint(SettingsStore.shared.accent.color)
         .sensoryFeedback(.selection, trigger: selection) { _, _ in
@@ -272,6 +295,15 @@ struct RootTabView: View {
                 pendingBVID = nil
                 if let video = await BiliService.shared.video(bvid: bvid) {
                     path.append(Route.video(video))
+                }
+            }
+            // --screenshot-audio-only：真实拉取视频详情后，由详情页加载流，并覆盖独立听视频界面
+            if let bvid = pendingAudioOnlyBVID {
+                pendingAudioOnlyBVID = nil
+                if let video = await BiliService.shared.video(bvid: bvid) {
+                    path.append(Route.video(video))
+                    PlayerStore.shared.play(video)
+                    PlayerStore.shared.audioOnly = true
                 }
             }
             // --screenshot-download <BV号> [--screenshot-download-pause 秒]：验证真实下载与暂停/续传

@@ -62,7 +62,7 @@ struct VideoDetailView: View {
         let topInset = proxy.safeAreaInsets.top
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
-                // 标题栏紧贴播放器：标题栏背景是视频顶部实时模糊取色，与视频连成一体
+                // 标题栏与播放器无缝贴合：同一 VStack(spacing: 0)，标题栏背景连续过渡到视频画面
                 VStack(spacing: 0) {
                     topBar(topInset: topInset)
                     if collapsedVideo {
@@ -72,6 +72,8 @@ struct VideoDetailView: View {
                         playerSection
                     }
                 }
+                // 抵消外层 spacing，让这一组与上方状态栏、下方 tab 的间距独立可控
+                .padding(.bottom, -14)
                 tabPills
                 // 详情/评论切换跟随胶囊位置：详情在左、评论在右，
                 // 切到评论从右滑入、切回详情从左滑入，与胶囊高亮滑动方向一致。
@@ -200,6 +202,10 @@ struct VideoDetailView: View {
         }
         .task {
             PlayerStore.shared.play(video)
+            if PlayerStore.shared.pendingOpenComments {
+                tab = .comments
+                PlayerStore.shared.pendingOpenComments = false
+            }
             let launchArgs = ProcessInfo.processInfo.arguments
             if launchArgs.contains("--screenshot-more-menu") {
                 PlayerStore.shared.moreMenuPresented = true
@@ -286,6 +292,10 @@ struct VideoDetailView: View {
             guard isHorizontalVideo, !PlayerStore.shared.fullscreenPresented else { return }
             PlayerStore.shared.fullscreenPresented = true
         }
+        .onReceive(NotificationCenter.default.publisher(for: .biliPlusOpenComments)) { _ in
+            tab = .comments
+            PlayerStore.shared.pendingOpenComments = false
+        }
         .onDisappear {
             VideoTintSampler.shared.stop()
             // 退出视频详情页立即停止当前播放并释放资源；进入下一个视频不会续播上一个视频
@@ -318,7 +328,7 @@ struct VideoDetailView: View {
         topBarRow
             .padding(.horizontal, 14)
             .padding(.top, topInset + 4)
-            .padding(.bottom, 8)
+            .padding(.bottom, 6)
             .background {
                 ImmersiveVideoTitleBackdrop()
             }
@@ -473,12 +483,9 @@ struct VideoDetailView: View {
             }
         }
         .padding(3)
-        // 与下方 DetailGlassCard 用同一材质语言（regular 玻璃 + separator 描边），
-        // 避免「详情」选中时胶囊与卡片阴影/描边断开、不连续。
+        // 与下方 DetailGlassCard 共用同一玻璃背景（同设置项、同材质），底色与卡片完全一致
         .background {
-            Capsule()
-                .fill(Color(uiColor: .systemBackground).opacity(colorScheme == .dark ? 0.16 : 0.24))
-                .glassEffect(Glass.regular.interactive(true), in: Capsule())
+            DetailGlassBackground(shape: AnyShape(Capsule()))
         }
         .overlay {
             Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5)

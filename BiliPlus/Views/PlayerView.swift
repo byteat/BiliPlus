@@ -80,18 +80,15 @@ struct PlayerView: View {
 
     var body: some View {
         ZStack {
-            // 1. 视频画面：系统播放器只负责渲染（自定义叠层控件接管交互）；听视频模式只显示封面
-            if PlayerStore.shared.audioOnly {
-                audioOnlySurface
-            } else {
-                SystemPlayerView(
-                    player: player,
-                    allowsPiP: true,
-                    showsControls: false,
-                    pipRequested: pipRequested
-                )
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
+            // 1. 视频画面：系统播放器只负责渲染（自定义叠层控件接管交互）。
+            // 听视频模式由 RootTabView 的独立全屏页呈现，这里不再切换封面壳。
+            SystemPlayerView(
+                player: player,
+                allowsPiP: true,
+                showsControls: false,
+                pipRequested: pipRequested
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             // 3. 弹幕层与字幕层（叠加在系统播放器之上；弹幕仅在首帧真正开始播放后渲染）
             if !streamError {
@@ -440,25 +437,6 @@ struct PlayerView: View {
     }
 
     // MARK: - 自定义叠层控件（参考 ref_6235）
-
-    private var audioOnlySurface: some View {
-        ZStack {
-            WallpaperBackground()
-            VStack(spacing: 10) {
-                CoverImage(url: video.coverURL, cornerRadius: 16)
-                    .frame(width: 118, height: 74)
-                Text(video.title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.primary)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.center)
-                Label("听视频中 · 仅播放声音", systemImage: "headphones")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 44)
-        }
-    }
 
     private var customControls: some View {
         ZStack {

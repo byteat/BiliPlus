@@ -26,6 +26,8 @@ enum HomeFeed: String, CaseIterable, Identifiable {
 
 struct HomeView: View {
     @State private var feed: HomeFeed = HomeFeed(rawValue: SettingsStore.shared.homeDefaultTab) ?? .recommend
+    /// 左右滑切换 feed 期间禁用 tab 按钮点击，避免滑动误触；同时避免选中胶囊跟手移动
+    @State private var isSwipingFeed = false
     /// 推荐与热门各自独立的数据与分页，切换标签不会复用同一批视频
     @State private var recommendVideos: [Video] = []
     @State private var popularVideos: [Video] = []
@@ -114,9 +116,16 @@ struct HomeView: View {
         .ignoresSafeArea(.container, edges: .bottom)
         // 左右滑切换顶部 feed（替代底部 Dock 的滑动分页）：
         // 仅当水平位移明显大于垂直位移时触发，避免与纵向滚动冲突。
-        .simultaneousGesture(
+        .highPriorityGesture(
             DragGesture(minimumDistance: 60)
+                .onChanged { value in
+                    // 只有明确的横向滑动才标记为滑动中，纵向滚动不干扰
+                    if abs(value.translation.width) > abs(value.translation.height) * 1.5 {
+                        isSwipingFeed = true
+                    }
+                }
                 .onEnded { value in
+                    defer { isSwipingFeed = false }
                     guard abs(value.translation.width) > abs(value.translation.height) * 1.5 else { return }
                     let feeds = visibleFeeds
                     guard let current = feeds.firstIndex(of: feed) else { return }
@@ -223,6 +232,7 @@ struct HomeView: View {
 
     private func tabButton(_ item: HomeFeed, fixedWidth: Bool) -> some View {
         Button {
+            guard !isSwipingFeed else { return }
             withAnimation(reduceMotion ? nil : MotionToken.selection) {
                 feed = item
             }

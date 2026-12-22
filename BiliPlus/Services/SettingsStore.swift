@@ -127,14 +127,30 @@ enum GlassStyle: String, CaseIterable, Identifiable {
     /// 染色玻璃已由 tint 着色 → 轻微底色；无玻璃 → 系统分组底色 + 描边。
     func chromeFill(isDark: Bool) -> Color {
         switch self {
+        // 清澈：最通透，仅少量底色，靠玻璃折射显形
         case .clear:
-            return Color(uiColor: .systemBackground).opacity(isDark ? 0.38 : 0.52)
+            return Color(uiColor: .systemBackground).opacity(isDark ? 0.06 : 0.10)
+        // 标准：低底色，靠 clear 玻璃折射显形，不再过白
         case .regular:
-            return Color(uiColor: .systemBackground).opacity(isDark ? 0.18 : 0.26)
+            return Color(uiColor: .systemBackground).opacity(isDark ? 0.10 : 0.16)
+        // 染色：低底色 + 轻微 tint
         case .tinted:
-            return Color(uiColor: .systemBackground).opacity(isDark ? 0.16 : 0.22)
+            return Color(uiColor: .systemBackground).opacity(isDark ? 0.08 : 0.12)
+        // 无玻璃：系统分组底色 + 描边
         case .identity:
             return Color(uiColor: .secondarySystemGroupedBackground).opacity(isDark ? 0.82 : 0.9)
+        }
+    }
+
+    /// 导航 chrome 用的玻璃材质：四种样式返回不同的 Glass，保证可见差异与折射效果。
+    func chromeGlass(accent: Color) -> Glass {
+        switch self {
+        // 清澈/标准都用 clear：折射明显、底色由 chromeFill 控制，避免过白
+        case .clear: return .clear.interactive(true)
+        case .regular: return .clear.interactive(true)
+        // 染色：轻微 tint，避免颜色过艳、对比度过高
+        case .tinted: return .clear.tint(accent.opacity(0.35)).interactive(true)
+        case .identity: return .identity
         }
     }
 

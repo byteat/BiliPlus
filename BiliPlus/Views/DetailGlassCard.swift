@@ -22,16 +22,7 @@ struct DetailGlassCard<Content: View>: View {
         let transparency = SettingsStore.shared.detailCardGlassOpacity
         content
             .background {
-                if reduceTransparency {
-                    shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
-                } else {
-                    ZStack {
-                        // 可调遮挡层：transparency 越高，遮挡越弱，背后封面图透出越多
-                        shape.fill(Color(uiColor: .systemBackground).opacity(1 - transparency))
-                        // 真正的玻璃材质层，采样其下方的封面图
-                        shape.glassEffect(Glass.regular, in: shape)
-                    }
-                }
+                DetailGlassBackground(shape: AnyShape(shape))
             }
             .overlay {
                 shape.stroke(
@@ -39,5 +30,24 @@ struct DetailGlassCard<Content: View>: View {
                     lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.5
                 )
             }
+    }
+}
+
+/// 详情卡片与详情/评论胶囊共用的玻璃背景：保证两者底色、材质、透出程度完全一致。
+struct DetailGlassBackground: View {
+    let shape: AnyShape
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if reduceTransparency {
+            shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+        } else {
+            ZStack {
+                // 可调遮挡层：transparency 越高越透，背后封面图透出越多（与卡片共用同一设置项）
+                shape.fill(Color(uiColor: .systemBackground).opacity(1 - SettingsStore.shared.detailCardGlassOpacity))
+                // 真正的玻璃材质层，采样其下方的封面图
+                shape.glassEffect(Glass.regular, in: shape)
+            }
+        }
     }
 }

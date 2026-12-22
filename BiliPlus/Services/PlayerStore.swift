@@ -31,6 +31,10 @@ final class PlayerStore {
     var composerRequestToken = 0
     /// 听视频：隐藏画面只保留音频
     var audioOnly = false
+    /// 从听视频页点击评论数后，通知视频详情页切到评论分段
+    var pendingOpenComments = false
+    /// 定时退出：当前视频播放结束后退出听视频页并停止播放
+    var sleepAfterCurrent = false
     /// 当前已装载视频流的真实宽高比（由 AVPlayerItem.presentationSize 回填），供播放器自适应宽度
     var streamAspectRatio: CGFloat?
     /// 当前播放器可用清晰度与选中项（由 PlayerView 同步，供更多菜单展示）
@@ -50,10 +54,12 @@ final class PlayerStore {
     func scheduleSleep(minutes: Int?) {
         sleepTask?.cancel()
         sleepTask = nil
+        sleepDeadline = nil
         guard let minutes, minutes > 0 else {
-            sleepDeadline = nil
+            sleepAfterCurrent = false
             return
         }
+        sleepAfterCurrent = false
         sleepDeadline = Date().addingTimeInterval(Double(minutes) * 60)
         sleepTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Double(minutes) * 60))
@@ -67,6 +73,14 @@ final class PlayerStore {
             }
             NotificationCenter.default.post(name: .biliPlusSleepTimerFired, object: nil)
         }
+    }
+
+    /// 定时退出：当前播放项结束后由听视频页监听通知，关闭页面并停止播放。
+    func scheduleSleepAfterCurrent() {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepDeadline = nil
+        sleepAfterCurrent = true
     }
 
     /// 把当前 isPlaying / speed 同步到 AVPlayer（Mini 播放器里切换播放/暂停、长按倍速都依赖它）。
@@ -158,6 +172,8 @@ final class PlayerStore {
         duration = 0
         loadedStreamKey = nil
         audioOnly = false
+        pendingOpenComments = false
+        sleepAfterCurrent = false
         streamAspectRatio = nil
         moreMenuPresented = false
         fullscreenPresented = false
@@ -187,4 +203,5 @@ final class PlayerStore {
 
 extension Notification.Name {
     static let biliPlusSleepTimerFired = Notification.Name("biliPlusSleepTimerFired")
+    static let biliPlusOpenComments = Notification.Name("biliPlusOpenComments")
 }

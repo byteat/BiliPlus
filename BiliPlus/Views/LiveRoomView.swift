@@ -27,6 +27,7 @@ struct LiveRoomView: View {
     @State private var showUnfollowConfirm = false
     @State private var showRoomNumber = false
     @State private var showSchedule = false
+    @State private var showShareSheet = false
     @State private var scheduleMinutes = 10
     @State private var scheduleNote = ""
     @State private var watchdog: Task<Void, Never>?
@@ -125,6 +126,9 @@ struct LiveRoomView: View {
             Text("\(roomNumber)")
         }
         .sheet(isPresented: $showSchedule) { scheduleSheet }
+        .sheet(isPresented: $showShareSheet) {
+            NativeShareSheet(items: ["\(displayTitle) — https://live.bilibili.com/\(roomNumber)"])
+        }
     }
 
     @MainActor
@@ -494,7 +498,7 @@ struct LiveRoomView: View {
     private var moreMenu: some View {
         Menu {
             Button {
-                UIPasteboard.general.string = "https://live.bilibili.com/\(roomNumber)"
+                showShareSheet = true
             } label: {
                 Label("分享直播间", systemImage: "square.and.arrow.up")
             }
