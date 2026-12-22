@@ -779,7 +779,7 @@ struct CommentImageView: View {
                     .frame(width: max(width, 1), height: max(height, 1))
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                     .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .onTapGesture { /* 保留点击命中，避免穿透到评论区手势 */ }
+                    .onTapGesture { ImageLightboxState.shared.present(url: url) }
             } else {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Color(uiColor: .tertiarySystemFill))

@@ -280,6 +280,12 @@ struct RootTabView: View {
             LoginView()
         }
         .fullScreenCover(isPresented: Binding(
+            get: { ImageLightboxState.shared.isPresented },
+            set: { if !$0 { ImageLightboxState.shared.dismiss() } }
+        )) {
+            ImageLightboxView()
+        }
+        .fullScreenCover(isPresented: Binding(
             get: { PlayerStore.shared.audioOnly },
             set: { if !$0 { PlayerStore.shared.audioOnly = false } }
         )) {

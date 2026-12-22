@@ -157,7 +157,7 @@ struct DynamicContentView: View {
     private func liveCard(roomID: Int, title: String, coverURL: String?) -> some View {
         HStack(spacing: 10) {
             ZStack(alignment: .topLeading) {
-                CoverImage(url: coverURL ?? "", cornerRadius: 8)
+                CoverImage(url: coverURL ?? "", cornerRadius: 8, tapToZoom: true)
                     .frame(width: 112, height: 68)
                 Text("直播中")
                     .font(.system(size: 10, weight: .bold))
@@ -190,7 +190,7 @@ struct DynamicContentView: View {
     private func articleCard(title: String, coverURL: String?) -> some View {
         HStack(spacing: 10) {
             if let coverURL, !coverURL.isEmpty {
-                CoverImage(url: coverURL, cornerRadius: 8)
+                CoverImage(url: coverURL, cornerRadius: 8, tapToZoom: true)
                     .frame(width: 112, height: 68)
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -236,6 +236,8 @@ struct DynamicImageGrid: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .onTapGesture { ImageLightboxState.shared.present(urls: shown, index: index) }
                     .overlay(alignment: .bottomTrailing) {
                         if index == 8 && urls.count > 9 {
                             Text("+\(urls.count - 9)")

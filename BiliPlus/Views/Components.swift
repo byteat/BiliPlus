@@ -251,6 +251,8 @@ struct CoverImage: View {
     var cornerRadius: CGFloat = 12
     /// 是否让内部占满可用空间；沉浸式大图卡片传 false，避免与 aspectRatio 冲突导致裁切
     var expand: Bool = true
+    /// 点击是否进入全屏看图（视频卡片封面由外层 NavigationLink 处理，故默认关闭）
+    var tapToZoom: Bool = false
     @State private var image: UIImage?
 
     var body: some View {
@@ -266,6 +268,10 @@ struct CoverImage: View {
         .modifier(CoverFrame(expand: expand))
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .clipped()
+        .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        .onTapGesture {
+            if tapToZoom, !url.isEmpty { ImageLightboxState.shared.present(url: url) }
+        }
         .task(id: url) {
             image = nil
             image = await RemoteImageLoader.shared.image(for: url)

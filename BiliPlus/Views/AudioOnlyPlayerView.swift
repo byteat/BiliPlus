@@ -109,7 +109,7 @@ struct AudioOnlyPlayerView: View {
     // MARK: - 封面与信息
 
     private func cover(_ video: Video) -> some View {
-        CoverImage(url: video.coverURL, cornerRadius: 22, expand: false)
+        CoverImage(url: video.coverURL, cornerRadius: 22, expand: false, tapToZoom: true)
             .frame(width: 220, height: 124)
             .aspectRatio(16 / 9, contentMode: .fit)
             .overlay {
