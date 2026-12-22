@@ -32,6 +32,16 @@ enum AppTab: Int, Identifiable, CaseIterable {
         case .favorites: return "clock.arrow.circlepath"
         }
     }
+
+    /// 按 SF Symbol 的视觉密度补偿字号：线性符号（clock.arrow.circlepath）与圆形人像
+    /// 在同样 24pt 下视觉面积小于 house.fill / rectangle.stack.fill，因此单独放大以对齐视觉重心。
+    var dockSymbolSize: CGFloat {
+        switch self {
+        case .favorites: return 28
+        case .mine: return 26
+        default: return 24
+        }
+    }
 }
 
 struct RootTabView: View {
@@ -449,7 +459,7 @@ struct RootTabView: View {
                             } label: {
                                 ZStack(alignment: .topTrailing) {
                                     Image(systemName: tab.symbol)
-                                        .font(.system(size: 24, weight: selection == tab ? .semibold : .regular))
+                                        .font(.system(size: tab.dockSymbolSize, weight: selection == tab ? .semibold : .regular))
                                         .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : Color.primary)
                                         .scaleEffect(selection == tab ? 1.06 : 1.0)
                                         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: selection)
