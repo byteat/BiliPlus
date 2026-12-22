@@ -72,9 +72,11 @@ struct VideoDetailView: View {
                         playerSection
                     }
                 }
-                // 抵消外层 spacing，让这一组与上方状态栏、下方 tab 的间距独立可控
-                .padding(.bottom, -14)
+                // 上方留 7pt（14 - 7），与胶囊下方留白对称，胶囊整体下移
+                .padding(.bottom, -7)
                 tabPills
+                // 胶囊下方留 7pt（14 - 7），与上方对称
+                .padding(.bottom, -7)
                 // 详情/评论切换跟随胶囊位置：详情在左、评论在右，
                 // 切到评论从右滑入、切回详情从左滑入，与胶囊高亮滑动方向一致。
                 Group {
@@ -472,6 +474,7 @@ struct VideoDetailView: View {
                     // 选中印记与文字在同一按钮 frame 内同心对齐，保证上下居中
                     ZStack {
                         if tab == item {
+                            // 选中态满高，与外容器同心（与底部 Dock 选中印记一致）
                             Capsule()
                                 .fill(selectedPillFill)
                                 .matchedGeometryEffect(id: "detailTabPill", in: detailTabNamespace)
@@ -481,15 +484,14 @@ struct VideoDetailView: View {
                             .foregroundStyle(tab == item ? Color.primary : Color.primary.opacity(0.72))
                             .frame(maxWidth: .infinity, alignment: .center)
                     }
-                    .frame(height: 34)
+                    .frame(height: 44)
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(tab == item ? .isSelected : [])
             }
         }
-        .frame(height: 40)
-        .padding(3)
+        .frame(height: 44)
         // 沉浸玻璃底：降低遮挡层，让视频取色与封面透出；与详情卡片材质一致
         .background {
             ZStack {
