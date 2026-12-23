@@ -53,11 +53,11 @@ struct HomeView: View {
     @State private var loadedFeeds: Set<HomeFeed> = []
     @State private var recommendPage = 1
     @State private var hasMoreRecommend = true
-    /// 热门 = B 站「每周必看」最新一期起，滑到底自动加载更早一期
-    @State private var weeklyIssues: [WeeklyIssue] = []
-    @State private var weeklyIndex = 0
-    @State private var weeklySubject = ""
+    /// 热门主列表：`/x/web-interface/popular` 的 pn 页码（对齐 PiliPlus HotController）
+    @State private var popularPage = 1
     @State private var hasMorePopular = true
+    /// 从热门页入口进入「分区」分段时指定的默认子页（排行榜 / 每周必看 / 入站必刷）
+    @State private var rankingInitialMode: RankingFeedView.Mode?
     /// 推荐接口失败时的错误文案（不为空时首页显示错误与重试，不用热门冒充）
     @State private var recommendError = ""
     @State private var popularError = ""
@@ -150,6 +150,7 @@ struct HomeView: View {
                     }
                     if target != current {
                         swipeForward = target > current
+                        if feeds[target] == .ranking { rankingInitialMode = nil }
                         switchFeed(to: feeds[target], forward: swipeForward)
                     }
                 }
@@ -285,6 +286,8 @@ struct HomeView: View {
             guard !isSwipingFeed else { return }
             let from = visibleFeeds.firstIndex(of: feed) ?? 0
             let to = visibleFeeds.firstIndex(of: item) ?? 0
+            // 直接点「分区」胶囊或侧滑进入分区时回到默认排行榜；只有热门页入口才指定子页
+            if item == .ranking { rankingInitialMode = nil }
             switchFeed(to: item, forward: to > from)
         } label: {
             Text(item.title)
@@ -376,20 +379,7 @@ struct HomeView: View {
                     message: "下拉刷新或稍后再试"
                 )
             } else {
-                if feed == .popular, !weeklySubject.isEmpty {
-                    HStack(spacing: 6) {
-                        Image(systemName: "calendar.badge.clock")
-                            .foregroundStyle(SettingsStore.shared.accent.color)
-                        Text(weeklySubject)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 4)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(weeklySubject)
-                    .accessibilityIdentifier("weekly-subject")
-                }
+                if feed == .popular { popularEntrances }
                 videoGrid(videos)
                 if isLoadingMore {
                     HStack(spacing: 6) {
@@ -401,7 +391,7 @@ struct HomeView: View {
                 }
             }
         case .ranking:
-            RankingFeedView()
+            RankingFeedView(initialMode: rankingInitialMode)
         case .live:
             liveList
         case .bangumi:
@@ -421,6 +411,44 @@ struct HomeView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 80)
+    }
+
+    /// 热门页顶部入口（对齐 PiliPlus HotPage）：排行榜 / 每周必看 / 入站必刷为独立入口，
+    /// 点击切到「分区」分段并直接打开对应子页；热门主列表仍只展示 `/x/web-interface/popular`。
+    private var popularEntrances: some View {
+        HStack(spacing: 10) {
+            popularEntrance("排行榜", symbol: "chart.bar.fill", mode: .ranking)
+            popularEntrance("每周必看", symbol: "calendar.badge.clock", mode: .weekly)
+            popularEntrance("入站必刷", symbol: "rosette", mode: .precious)
+        }
+        .padding(.horizontal, 4)
+        .padding(.bottom, 2)
+    }
+
+    private func popularEntrance(_ title: String, symbol: String, mode: RankingFeedView.Mode) -> some View {
+        Button {
+            rankingInitialMode = mode
+            switchFeed(to: .ranking, forward: true)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(SettingsStore.shared.accent.color)
+                Text(title)
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+            }
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: 44)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
+            .overlay(Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("popular-entrance-\(mode.rawValue)")
     }
 
     @ViewBuilder
@@ -625,7 +653,7 @@ struct HomeView: View {
     @MainActor
     private func refreshCurrent() async {
         if feed == .popular {
-            await loadWeekly(reset: true)
+            await loadPopular(reset: true)
         } else {
             await load(advance: true)
         }
@@ -662,7 +690,7 @@ struct HomeView: View {
             }
             if newVideos.isEmpty { hasMoreRecommend = false }
         case .popular:
-            await loadWeekly(reset: true)
+            await loadPopular(reset: true)
         case .live:
             isLoadingLive = true
             liveError = ""
@@ -677,38 +705,45 @@ struct HomeView: View {
         }
     }
 
-    /// 热门：B 站「每周必看」当周最新一期；滑到底自动追加更早一期，不使用日榜或演示数据冒充。
+    /// 热门主列表：`/x/web-interface/popular` 按 pn/ps 翻页（对齐 PiliPlus HotController）。
+    /// reset 重新拉第 1 页；否则追加下一页。失败时明确报错，不用推荐流或演示数据冒充。
     @MainActor
-    private func loadWeekly(reset: Bool) async {
+    private func loadPopular(reset: Bool) async {
         if reset {
             popularError = ""
-            let issues = await BiliService.shared.weeklyIssues()
-            guard !issues.isEmpty else {
-                popularError = "每周必看列表加载失败"
+            let outcome = await BiliService.shared.popularOutcome(page: 1)
+            guard !outcome.failed else {
+                popularError = outcome.message ?? "热门接口请求失败"
+                NSLog("%@", "[Popular] load failed page=1 message=\(outcome.message ?? "")")
                 return
             }
-            weeklyIssues = issues
-            weeklyIndex = 0
-            popularVideos = []
-            hasMorePopular = true
+            popularVideos = outcome.videos
+            popularPage = 1
+            hasMorePopular = !outcome.videos.isEmpty
+            NSLog("%@", "[Popular] load page=1 added=\(outcome.videos.count) total=\(popularVideos.count)")
+            return
         }
-        guard weeklyIndex < weeklyIssues.count, !isLoadingMore else { return }
-        let issue = weeklyIssues[weeklyIndex]
-        let outcome = await BiliService.shared.weeklyVideos(number: issue.number)
+        guard hasMorePopular, !isLoadingMore else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        let next = popularPage + 1
+        let outcome = await BiliService.shared.popularOutcome(page: next)
         if outcome.failed {
-            popularError = "每周必看第 \(issue.number) 期加载失败"
+            NSLog("%@", "[Popular] loadMore failed page=\(next) message=\(outcome.message ?? "")")
             return
         }
         let existing = Set(popularVideos.map(\.id))
         let fresh = outcome.videos.filter { !existing.contains($0.id) }
-        popularVideos.append(contentsOf: fresh)
-        weeklySubject = "每周必看 · \(issue.name) · \(issue.subject)"
-        weeklyIndex += 1
-        hasMorePopular = weeklyIndex < weeklyIssues.count && !fresh.isEmpty
-        NSLog("%@", "[Popular] weekly issue=\(issue.number) name=\(issue.name) added=\(fresh.count) total=\(popularVideos.count) hasMore=\(hasMorePopular)")
+        if fresh.isEmpty {
+            hasMorePopular = false
+        } else {
+            popularVideos.append(contentsOf: fresh)
+            popularPage = next
+            NSLog("%@", "[Popular] loadMore page=\(next) added=\(fresh.count) total=\(popularVideos.count)")
+        }
     }
 
-    /// 瀑布流触底自动加载：推荐翻页；热门加载更早一期每周必看。
+    /// 瀑布流触底自动加载：推荐翻页；热门按 pn 追加下一页。
     @MainActor
     private func loadMore() async {
         guard !isLoading, !isLoadingMore else { return }
@@ -734,10 +769,7 @@ struct HomeView: View {
                 NSLog("%@", "[Recommend] loadMore page=\(next) added=\(fresh.count) total=\(recommendVideos.count)")
             }
         case .popular:
-            guard hasMorePopular else { return }
-            isLoadingMore = true
-            defer { isLoadingMore = false }
-            await loadWeekly(reset: false)
+            await loadPopular(reset: false)
         default:
             break
         }

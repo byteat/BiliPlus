@@ -44,7 +44,7 @@
 | P0 | 底部导航/主框架（首页·动态·我的）（`main`） | `lib/pages/main/view.dart:134-230; lib/pages/main/controller.dart:171-230` | BiliPlus/Views/RootTabView.swift:4-224；自绘 dock 已接未读角标 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：切四个底部标签核对选中态与页面保持；核对未读角标缺失 |
 | P0 | 首页顶栏与首页标签（`home`） | `lib/pages/home/view.dart:44-150; lib/pages/home/controller.dart:66-74` | BiliPlus/Views/HomeView.swift:5-174；5 标签缺番剧，顶栏仅搜索圆钮 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：首页→切换各顶部标签；核对默认搜索词/消息角标/头像入口 |
 | P0 | 推荐流（`rcmd`） | `lib/pages/rcmd/controller.dart; lib/pages/rcmd/view.dart` | BiliPlus/Views/HomeView.swift:155-166,267-279；BiliPlus/Services/BiliService.swift:42 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：首页→推荐→下拉刷新/上拉加载；设置推荐来源 app/web 后重进 |
-| P0 | 热门列表（`hot`） | `lib/pages/hot/view.dart; lib/pages/hot/controller.dart` | BiliPlus/Views/HomeView.swift `loadWeekly`；BiliPlus/Services/BiliService.swift `weeklyIssues()`/`weeklyVideos(number:)` | 已实现 | 2026-12-21 iPhone 17 XCUITest `testHomePopularAndDock` passed：热门取每周必看最新一期 #404「年度套娃2026」50 条，与推荐独立数组；滑到底自动追加更早一期；截图 `p7-screens/02-home-popular-weekly.png` |
+| P0 | 热门列表（`hot`） | `lib/pages/hot/view.dart; lib/pages/hot/controller.dart` | BiliPlus/Views/HomeView.swift `loadPopular`（`/x/web-interface/popular` pn/ps 分页）；BiliPlus/Services/BiliService.swift `popularOutcome(page:)`；热门页顶部入口 `popularEntrances`（排行榜 / 每周必看 / 入站必刷）切到「分区」分段对应子页 | 已实现 | 2026-12-23 XCUITest `PopularTests/testPopularPaginationAndEntrances` 与 `PopularEntranceTests/testWeeklyEntranceFromPopular` passed：App 日志 `[Popular] load page=1 added=20 total=20` → 触底 `[Popular] loadMore page=2 added=20 total=40` … 至 page=14；点「每周必看」入口切到分区并显示最新一期「年度套娃2026」；接口 ego-browser 实测 `/x/web-interface/popular?pn=1&ps=20` code=0、20 条 |
 | P0 | 分区浏览与分区榜（`rank`） | `lib/pages/rank/view.dart; lib/pages/rank/controller.dart` | BiliPlus/Views/CategoryView.swift:19-118；BiliPlus/Views/RankingView.swift:9-85 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：首页→排行切换分区；分区 tab→分区→列表 |
 | P0 | 番剧/影视索引（六分类）（`pgc_index`） | `lib/pages/pgc_index/view.dart; lib/pages/pgc_index/controller.dart` | BiliPlus/Views/BangumiView.swift:10-142（MovieFeedView）；BiliPlus/Services/BiliService+Bangumi.swift:77-150（番剧 season_type=1；影视 index_type 102/2/5/3/7） | 已实现 | 实测：iPhone 18 Pro 影视默认电影 21 条、电视剧/纪录片/综艺 pill、加载更多 21→36；登录态通过番剧三列列表。缺口：上游筛选条件面板（排序/地区/年份）未实现 |
 | P1 | 番剧/影视详情与选集播放（`pgc`） | `lib/pages/pgc/view.dart; lib/pages/pgc/controller.dart` | BiliPlus/Views/BangumiView.swift:146-415；BiliPlus/Services/BiliService+Bangumi.swift；BiliPlus/Services/BiliService+PlayStream.swift（pgcPlayStream/pgcMuxedURL） | 已实现 | 实测：登录态详情 9.7 分/26 话、追番/取消追番、我的追番与搜索结果进详情、第 1 集与《Charlotte》三集连续切换出帧、大会员集明确提示。限制：非会员影视出帧未验证；番剧点评（pgc_review）未实现 |
@@ -148,7 +148,7 @@
 | P2 | 音乐详情/热歌榜（`music`） | `lib/pages/music/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：音乐内容播放与热歌榜 |
 | P2 | 我的回复（`my_reply`） | `lib/pages/my_reply/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：我的→我的回复列表 |
 | P2 | 入站必刷（`popular_precious`） | `lib/pages/popular_precious/` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：热门→入站必刷入口与列表 |
-| P2 | 每周必看（`popular_series`） | `lib/pages/popular_series/` | BiliPlus/Views/HomeView.swift（热门标签）；BiliPlus/Services/BiliService.swift `weeklyIssues`/`weeklyVideos` | 已实现 | 2026-12-21 接口实测：`/popular/series/list` 最新 #404，`/series/one?number=404` code=0、50 条；首页热门显示「每周必看 · 2026第404期 12.11–12.17 · 年度套娃2026」 |
+| P2 | 每周必看（`popular_series`） | `lib/pages/popular_series/` | BiliPlus/Views/RankingView.swift（分区 → 每周必看）；BiliPlus/Services/BiliService.swift `weeklyIssues`/`weeklyVideos`（WBI 签名 + `web_location=333.934` + weekly Referer） | 已实现 | ego-browser 实测 `/popular/series/list` 403 期、最新 #404「年度套娃2026」；App 日志 `[Popular] weekly issue=404 ... added=50`（旧版入口）；2026-12-23 XCUITest `testWeeklyEntranceFromPopular` passed：热门页「每周必看」入口进入分区后显示「年度套娃」内容 |
 | P1 | 图片保存/识别二维码面板（`save_panel`） | `lib/pages/save_panel/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：长按图片→保存/识别二维码 |
 | P0 | 设置主页与分组（`setting`） | `lib/pages/setting/view.dart:56-104; lib/pages/setting/models/*.dart` | BiliPlus/Views/SettingsView.swift（内容分组含 我的追番，账号与网络分组已移除 消息中心；账户卡片可进本人 UP 空间）；BiliPlus/Views/SettingsPages.swift:1-1076 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：我的→设置→逐组进入；对照表 B 逐项核对 |
 | P2 | 设置内搜索（`settings_search`） | `lib/pages/settings_search/` | BiliPlus/Views/SettingsSearch.swift（20 个入口、`SettingsEntryDestination`，含 我的追番）；BiliPlus/Views/SettingsView.swift（搜索框与结果）；BiliPlus/Views/RootTabView.swift（`Route.settingsEntry` 复用同一目的地） | 已实现 | 实测 2026-12-21 iPhone 18 Pro：中文「弹幕」命中 1 项，点击进入弹幕设置页（「弹幕开关」「弹幕字号」可见）；输入「zzzz」显示空态「没有找到设置」；「WebDAV」命中并进入 WebDAV 页（`webdav-url` 存在）；英文「theme」命中「主题与外观」。修复 `a101884` 结果行不跳转缺陷：结果行改为纯展示视图（去掉内层空动作 Button 与 `.onTapGesture`），外层用 destination 式 NavigationLink |
@@ -379,7 +379,7 @@
 | 详情 / 评论胶囊内嵌 | 胶囊高度 34+3pt、`matchedGeometryEffect` 滑动；删除评论 sheet 分支；评论正文 16pt | XCUITest `testDetailCommentsInline` passed；截图 `10-detail.png`、`11-detail-comments-inline.png` |
 | 评论官方表情 / 图文 | 解析 `content.emote` 渲染真实表情图；图片按原始宽高比最长边 150pt 置文字下方、多图横向顶部对齐 | 截图 `11-detail-comments-inline.png`（真实评论含表情与图片） |
 | 瀑布流自动加载 | 推荐翻页、每周必看更早一期、直播下一页，末尾元素 onAppear 触发 | 日志 `[Recommend] loadMore page=2 added=9 total=19`；`[Popular] weekly issue=404 ... added=50` |
-| 热门 = 每周必看 | `/x/web-interface/popular/series/list` + `/series/one?number=404` | 接口实测 2026-12-21：最新 #404「年度套娃2026」2026第404期 12.11–12.17，50 条；截图 `02-home-popular-weekly.png` |
+| 热门主列表（2026-12-23 更正） | `/x/web-interface/popular?pn=N&ps=20`，pn/ps 分页 | XCUITest 日志 `[Popular] load page=1 added=20 total=20` → `loadMore page=2..14` 每次 +20；每周必看/入站必刷为热门页顶部独立入口 |
 | 热门 / 推荐切换 | 两套独立数组与分页 | XCUITest `testHomePopularAndDock` passed（热门→推荐→我的→首页） |
 | 退出视频停止 | `VideoDetailView.onDisappear` 调 `PlayerStore.close()` 并移除 Mini 播放器栏 | 源码路径；Mini 栏与设置入口已删除 |
 | 全屏前进 / 后退 | `FullscreenPlayerView` 后退 15 / 播放 / 前进 15 | XCUITest `testFullscreenAndMore` passed |
@@ -412,7 +412,7 @@
 | 消息入口移到「我的」 | `ProfileView.topBar` 消息按钮置于设置齿轮左侧并显示未读角标；`SettingsView` / `SettingsSearch` 移除消息中心 | XCUITest `VerifyTests/testProfileAndSettingsEntries` passed：我的页存在「消息」「设置」按钮；设置页无「消息中心」 |
 | 深色「我的」卡片压暗 | `GlassCard` + `accountSection` 统一玻璃卡片，深色 0.10 底纹 + 0.36 黑压暗 | 实测截图 `bp-profile-dark-wall3.png` |
 | 首页顶部胶囊切换内容飞入 | `HomeView.switchFeed` 单层内容先退出再替换飞入；`selectedFeed` 立即响应选中态 | XCUITest `VerifyTests/testHomeTabsSwitchAndSwipe` passed：推荐→热门显示「每周必看」且选中态正确，切回推荐，左滑切到热门 |
-| 热门接口对齐 PiliPlus | `BiliService.weeklyIssues/weeklyVideos` 加 `web_location=333.934`、weekly Referer，先签名再普通请求 | ego-browser 实测 `/popular/series/list` code=0、403 期、最新 #404「年度套娃2026」；App 日志 `[Popular] weekly issue=404 name=2026第404期 12.11 - 12.17 added=50 total=50 hasMore=true`；XCUITest 热门页出现「每周必看」内容 |
+| 热门接口对齐 PiliPlus | 热门主列表 `BiliService.popularOutcome(page:)` 走 `/x/web-interface/popular`；每周必看 `weeklyIssues/weeklyVideos` 保留在分区子页，带 `web_location=333.934` 与 weekly Referer，先签名再普通请求 | ego-browser 实测 `/popular/series/list` code=0、403 期、最新 #404「年度套娃2026」；XCUITest `PopularTests` 日志主列表 page=1..14 每页 20 条；`PopularEntranceTests` 通过 |
 | 顶 / 底胶囊选中态统一 | `DesignSystem.SelectionToken`：`accent.fillColor.opacity(0.16)` 浅色底纹 + `accent.color` 文字/图标；Dock 选中改上下 6pt、左右 4pt 内收胶囊 | 实测截图 `bp-selection-light3.png`、`bp-follow-demo.png` |
 
 ## 使用约定

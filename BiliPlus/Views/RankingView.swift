@@ -15,6 +15,10 @@ struct RankingFeedView: View {
     }
 
     @State private var mode: Mode = RankingFeedView.initialMode
+    /// 从热门页入口进入时指定默认子页；未指定时沿用启动参数/默认排行榜
+    init(initialMode: Mode? = nil) {
+        _mode = State(initialValue: initialMode ?? RankingFeedView.initialMode)
+    }
     private static var initialMode: Mode {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("--screenshot-ranking-precious") { return .precious }

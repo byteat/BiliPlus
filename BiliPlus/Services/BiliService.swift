@@ -36,6 +36,24 @@ final class BiliService {
         }
     }
 
+    /// 热门主列表：对齐 PiliPlus HotController（`/x/web-interface/popular`，pn/ps 分页，ps=20）。
+    /// 失败时明确返回 failed，不用演示数据或推荐流冒充。
+    func popularOutcome(page: Int) async -> (videos: [Video], failed: Bool, message: String?) {
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/popular",
+                query: ["pn": "\(max(1, page))", "ps": "20"],
+                as: PopularList.self
+            )
+            guard envelope.code == 0, let list = envelope.data?.list else {
+                return ([], true, envelope.message ?? "热门接口返回异常（\(envelope.code)）")
+            }
+            return (list, false, nil)
+        } catch {
+            return ([], true, error.localizedDescription)
+        }
+    }
+
     /// 推荐流：按设置里的推荐来源调用 App 或 Web 推荐接口（详见 BiliService+Recommend.swift）。
     /// 失败时不再用热门接口冒充，由首页展示错误并提供重试。
     func recommended(page: Int = 1) async -> [Video] {
