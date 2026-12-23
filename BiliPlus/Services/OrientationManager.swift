@@ -39,8 +39,11 @@ final class OrientationManager {
 
     func exitPortrait() {
         NSLog("%@", "[Orientation] exitPortrait allowLandscape=\(allowLandscape)")
+        // 只有在确实处于横屏（或已允许横屏）退竖屏时才置防抖标志；
+        // 竖屏下调用 exitPortrait 不置标志，避免随后转横屏被误挡。
+        let wasLandscape = allowLandscape || (interfaceOrientation?.isLandscape == true)
         allowLandscape = false
-        isReturningToPortrait = true
+        isReturningToPortrait = wasLandscape
         orientationTask?.cancel()
         refreshSupportedOrientations()
         // 不再只在 0.2s 后请求一次：fullScreenCover 正在关闭时 presentedViewController 尚未让出，

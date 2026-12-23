@@ -50,6 +50,8 @@ struct PlayerView: View {
     @State private var controlsVisible = true
     @State private var hideControlsTask: Task<Void, Never>?
     @State private var showVolumeSlider = false
+    /// 音量滑块 3 秒无操作自动收起（交互时重置计时）
+    @State private var volumeSliderHideTask: Task<Void, Never>?
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
     /// 用户主动 seek 的目标值：缓冲到位前固定显示目标，避免 timeObserver 用旧进度把进度条弹回
@@ -129,19 +131,6 @@ struct PlayerView: View {
                     .exclusively(before: SpatialTapGesture(count: 1)
                         .onEnded { _ in toggleControls() })
             )
-
-            // 2.7 高能进度条：参考 IMG_6251 贴在视频画面底边的细线波峰，高能区半透明粉色填充。
-            // 位于控件层之下：控件自动隐藏后常驻可见，不拦截点击/拖动。
-            if SettingsStore.shared.showViewPoints, !viewPoints.isEmpty {
-                VStack(spacing: 0) {
-                    Spacer(minLength: 0)
-                    ViewPointWave(points: viewPoints, duration: PlayerStore.shared.duration)
-                        .frame(height: 24)
-                        .frame(maxWidth: .infinity)
-                }
-                .allowsHitTesting(false)
-                .accessibilityIdentifier("viewpoint-wave")
-            }
 
             // 3. 加载 / 失败状态
             if isLoadingStream {
@@ -265,6 +254,14 @@ struct PlayerView: View {
             viewPointListSheet
         }
         .preferredColorScheme(SettingsStore.shared.darkPlayer ? .dark : nil)
+        .onChange(of: showVolumeSlider) { _, shown in
+            scheduleVolumeSliderHide()
+            if shown { revealControls() }
+        }
+        .onDisappear {
+            volumeSliderHideTask?.cancel()
+            volumeSliderHideTask = nil
+        }
         .onAppear {
             setupPlayer()
             if ProcessInfo.processInfo.arguments.contains("--screenshot-danmaku-off") {
@@ -301,6 +298,11 @@ struct PlayerView: View {
         }
         .onChange(of: playbackStarted) { _, started in
             if started { hideControlsLater() }
+        }
+        // 只读诊断：首帧起播后展开音量滑块，用于截图核对左侧留白与 3 秒自动收起
+        .onChange(of: playbackStarted) { _, started in
+            guard started, ProcessInfo.processInfo.arguments.contains("--probe-volume") else { return }
+            withAnimation(reduceMotion ? nil : MotionToken.ui) { showVolumeSlider = true }
         }
         // UI 自动化探针：验证提交 seek 后进度条立即停在目标值、不回弹到旧进度
         .onChange(of: playbackStarted) { _, started in
@@ -478,19 +480,11 @@ struct PlayerView: View {
 
                         HStack(spacing: 0) {
                             if showVolumeSlider {
-                                Slider(
-                                    value: Binding(
-                                        get: { PlayerStore.shared.volume },
-                                        set: { newValue in
-                                            PlayerStore.shared.volume = newValue
-                                            player.volume = Float(newValue)
-                                        }
-                                    ),
-                                    in: 0...1
-                                )
-                                .frame(width: 76)
-                                .tint(.white)
-                                .accessibilityLabel("音量")
+                                CompactVolumeSlider(value: PlayerStore.shared.volume, onInteract: scheduleVolumeSliderHide) { newValue in
+                                    PlayerStore.shared.volume = newValue
+                                    player.volume = Float(newValue)
+                                }
+                                .padding(.leading, 8)
                             }
                             Button {
                                 withAnimation(reduceMotion ? nil : MotionToken.ui) { showVolumeSlider.toggle() }
@@ -629,19 +623,29 @@ struct PlayerView: View {
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white)
                 .frame(minWidth: 34, alignment: .leading)
-            PlaybackProgressBar(
-                position: displayedPosition,
-                duration: max(PlayerStore.shared.duration, 1),
-                onScrub: { target in
-                    scrubValue = target
-                    isScrubbing = true
-                    hideControlsTask?.cancel()
-                },
-                onCommit: { target in
-                    seekTo(target)
-                    revealControls()
+            VStack(spacing: 0) {
+                // 高能进度条：放在播放进度条正上方一行（与全屏一致），不与轨道交叉、不拦截点击
+                if SettingsStore.shared.showViewPoints, !viewPoints.isEmpty {
+                    ViewPointWave(points: viewPoints, duration: PlayerStore.shared.duration)
+                        .frame(height: 13)
+                        .frame(maxWidth: .infinity)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier("viewpoint-wave")
                 }
-            )
+                PlaybackProgressBar(
+                    position: displayedPosition,
+                    duration: max(PlayerStore.shared.duration, 1),
+                    onScrub: { target in
+                        scrubValue = target
+                        isScrubbing = true
+                        hideControlsTask?.cancel()
+                    },
+                    onCommit: { target in
+                        seekTo(target)
+                        revealControls()
+                    }
+                )
+            }
             Text("-" + timeText(Int(max(PlayerStore.shared.duration - displayedPosition, 0))))
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.white)
@@ -660,9 +664,9 @@ struct PlayerView: View {
             .hitArea44()
             .accessibilityLabel("更多")
         }
-        // 进度条行更紧凑：间距 8→5、胶囊高度 46→38、底部留白 8→4
+        // 进度条行紧凑排布；有高能波峰时胶囊自适应增高，避免裁切
         .padding(.horizontal, 6)
-        .frame(height: 38)
+        .frame(minHeight: 38)
         .appGlass(.capsule, onMedia: true)
     }
 
@@ -678,6 +682,19 @@ struct PlayerView: View {
     private func toggleControls() {
         withAnimation(reduceMotion ? nil : MotionToken.fade) { controlsVisible.toggle() }
         if controlsVisible { hideControlsLater() } else { hideControlsTask?.cancel() }
+    }
+
+    /// 音量滑块展开后 3 秒无操作自动收起；每次拖动/点击/再次切换都重置计时
+    private func scheduleVolumeSliderHide() {
+        volumeSliderHideTask?.cancel()
+        volumeSliderHideTask = nil
+        guard showVolumeSlider else { return }
+        volumeSliderHideTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, showVolumeSlider else { return }
+            withAnimation(reduceMotion ? nil : MotionToken.fade) { showVolumeSlider = false }
+            NSLog("%@", "[Player] volume slider auto-hidden after 3s")
+        }
     }
 
     private func revealControls() {
@@ -1471,6 +1488,8 @@ struct PlayerView: View {
     private func teardownPlayer() {
         loadWatchdog?.cancel()
         loadWatchdog = nil
+        volumeSliderHideTask?.cancel()
+        volumeSliderHideTask = nil
         clearPendingSeek()
         if let token = timeObserver {
             player.removeTimeObserver(token)
@@ -1592,6 +1611,73 @@ struct PlayerGestureCatcher: UIViewRepresentable {
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                                shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             otherGestureRecognizer is UIPanGestureRecognizer && otherGestureRecognizer !== gestureRecognizer
+        }
+    }
+}
+
+/// 播放器右上角紧凑音量滑块：2.5pt 细轨道 + 9pt 白色小圆点（按住放大到 11pt），
+/// 视觉宽度 60pt、命中区高度 44pt，替代系统默认粗轨道/大 thumb 的 Slider。
+private struct CompactVolumeSlider: View {
+    let value: Double
+    var onInteract: () -> Void = {}
+    let onChange: (Double) -> Void
+    @State private var dragging = false
+    @State private var dragValue: Double = 0
+
+    private var shown: Double { dragging ? dragValue : value }
+    private var thumbSize: CGFloat { dragging ? 11 : 9 }
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(geo.size.width, 1)
+            let ratio = min(max(shown, 0), 1)
+            // 轨道与圆点都落在滑块自身宽度内：ratio=0 时圆点贴左缘但不越过，ratio=1 时贴右缘但不越过
+            let trackWidth = max(width - thumbSize, 1)
+            let thumbX = trackWidth * ratio
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(Color.white.opacity(0.28))
+                    .frame(width: trackWidth, height: 2.5)
+                Capsule()
+                    .fill(Color.white)
+                    .frame(width: trackWidth * ratio, height: 2.5)
+                Circle()
+                    .fill(Color.white)
+                    .frame(width: thumbSize, height: thumbSize)
+                    .offset(x: thumbX)
+                    .shadow(color: .black.opacity(0.45), radius: 2, y: 0.5)
+            }
+            .frame(maxHeight: .infinity, alignment: .center)
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { gesture in
+                        let r = min(max(gesture.location.x / trackWidth, 0), 1)
+                        dragging = true
+                        dragValue = r
+                        onInteract()
+                        onChange(r)
+                    }
+                    .onEnded { gesture in
+                        let r = min(max(gesture.location.x / trackWidth, 0), 1)
+                        dragging = false
+                        dragValue = r
+                        onInteract()
+                        onChange(r)
+                    }
+            )
+        }
+        .frame(width: 60, height: 44)
+        .accessibilityElement()
+        .accessibilityLabel("音量")
+        .accessibilityValue("\(Int(shown * 100))%")
+        .accessibilityAdjustableAction { direction in
+            let step = 0.1
+            switch direction {
+            case .increment: onInteract(); onChange(min(shown + step, 1))
+            case .decrement: onInteract(); onChange(max(shown - step, 0))
+            @unknown default: break
+            }
         }
     }
 }

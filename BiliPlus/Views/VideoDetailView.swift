@@ -83,6 +83,7 @@ struct VideoDetailView: View {
             }
             .padding(.horizontal, 14)
 
+            ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
                     // 与 VStack 其它间距一致，统一 14pt
@@ -108,10 +109,26 @@ struct VideoDetailView: View {
                     DetailTabSwipeAnchor(onSwipe: handleDetailTabSwipe)
                         .allowsHitTesting(false)
                 )
+                if related.isEmpty {
+                    Color.clear.frame(height: 1).id("detail-bottom")
+                }
                 }
             }
+            // 内层 ScrollView 铺到屏幕物理底边，不受底部安全区截断
+            .ignoresSafeArea(edges: .bottom)
+            // 只读诊断：滚到底部验证内容穿过悬浮操作栏并在栏下方继续可见
+            .onAppear {
+                guard ProcessInfo.processInfo.arguments.contains("--probe-bottom-scroll") else { return }
+                for delay in [1.2, 3.5, 5.5] {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                        withAnimation(.none) { scrollProxy.scrollTo("detail-bottom", anchor: .bottom) }
+                    }
+                }
+            }
+            }
             .padding(.horizontal, 14)
-            .padding(.bottom, 110)
+            // 内容一直延伸到屏幕物理底边，穿过悬浮操作栏并在栏下方继续可见
+            .padding(.bottom, 0)
         }
         }
         .background {
@@ -125,12 +142,12 @@ struct VideoDetailView: View {
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
         }
-        .ignoresSafeArea(.container, edges: .top)
+        .ignoresSafeArea(.container, edges: [.top, .bottom])
         // 左缘向右滑返回上一页由全局 EdgeSwipeBackRegistry（UIScreenEdgePanGestureRecognizer）统一提供
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
-        // 底部操作栏浮在沉浸背景之上，内容可滚到栏与 Home 指示条下方；用 overlay 替代
-        // safeAreaInset，避免固定头重构后 ScrollView 与操作栏之间出现 34pt 空白断层。
+        // 底部操作栏悬浮于延伸到屏幕物理底边的卡片内容之上，栏下方仍留出 16pt 卡片内容可见；
+        // 根视图与内层 ScrollView 均忽略底部安全区，不再有 34pt 空白沉浸带。
         .overlay(alignment: .bottom) {
             Group {
                 if tab == .detail {
@@ -139,7 +156,7 @@ struct VideoDetailView: View {
                     commentBar
                 }
             }
-            .padding(.bottom, 34)
+            .padding(.bottom, 8)
         }
         .overlay(alignment: .topTrailing) {
             moreMenuLayer
@@ -207,7 +224,7 @@ struct VideoDetailView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
                     .appGlass(.capsule)
-                    .padding(.bottom, 76)
+                    .padding(.bottom, 54)
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
             }
         }
@@ -314,24 +331,40 @@ struct VideoDetailView: View {
         .onAppear {
             VideoTintSampler.shared.start()
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-            // 进入页面时设备已经横置且是常规横屏视频：直接进入全屏播放
+            // 进入页面时按设备当前物理方向决定全屏状态：横屏且常规横屏视频→全屏横屏；
+            // 竖屏→确保退出全屏、恢复正常竖屏播放器（不依赖界面方向，避免详情页未允许横屏时误判）
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 let o = UIDevice.current.orientation
-                if (o == .landscapeLeft || o == .landscapeRight), isHorizontalVideo,
-                   !PlayerStore.shared.fullscreenPresented,
-                   !OrientationManager.shared.isReturningToPortrait,
-                   !OrientationManager.shared.isInterfacePortrait {
-                    PlayerStore.shared.fullscreenPresented = true
+                if (o == .landscapeLeft || o == .landscapeRight), isHorizontalVideo {
+                    if !PlayerStore.shared.fullscreenPresented,
+                       !OrientationManager.shared.isReturningToPortrait {
+                        PlayerStore.shared.fullscreenPresented = true
+                    }
+                } else if o.isPortrait {
+                    if PlayerStore.shared.fullscreenPresented {
+                        // 已请求横屏（allowLandscape=true）时不要打断全屏旋转；
+                        // 仅界面仍竖屏且未请求横屏时才退回普通播放器
+                        if !OrientationManager.shared.allowLandscape {
+                            PlayerStore.shared.fullscreenPresented = false
+                            OrientationManager.shared.exitPortrait()
+                        }
+                    } else {
+                        OrientationManager.shared.exitPortrait()
+                    }
                 }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
             let o = UIDevice.current.orientation
-            guard o == .landscapeLeft || o == .landscapeRight else { return }
-            guard isHorizontalVideo, !PlayerStore.shared.fullscreenPresented else { return }
-            guard !OrientationManager.shared.isReturningToPortrait,
-                  !OrientationManager.shared.isInterfacePortrait else { return }
-            PlayerStore.shared.fullscreenPresented = true
+            if o == .landscapeLeft || o == .landscapeRight {
+                guard isHorizontalVideo, !PlayerStore.shared.fullscreenPresented,
+                      !OrientationManager.shared.isReturningToPortrait else { return }
+                PlayerStore.shared.fullscreenPresented = true
+            } else if o.isPortrait {
+                guard PlayerStore.shared.fullscreenPresented else { return }
+                PlayerStore.shared.fullscreenPresented = false
+                OrientationManager.shared.exitPortrait()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: .biliPlusOpenComments)) { _ in
             tab = .comments
@@ -563,7 +596,7 @@ struct VideoDetailView: View {
                 .contentShape(Capsule())
             }
             .buttonStyle(PressableButtonStyle())
-            .appGlass(.capsule, chrome: true)
+            .appGlass(.capsule)
             .accessibilityLabel("发弹幕")
 
             HStack(spacing: 0) {
@@ -582,14 +615,11 @@ struct VideoDetailView: View {
             }
             .padding(.horizontal, 4)
             .frame(height: 50)
-            .appGlass(.capsule, chrome: true)
+            .appGlass(.capsule)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 6)
-        // 底部操作栏浮在沉浸背景之上，不带白底，透出视频取色
-        .background {
-            Capsule().fill(.clear)
-        }
+        // 底部操作栏与下方区域透出 VideoAmbientBackground 沉浸取色，不使用 chrome 实底
     }
 
     private func barButton(_ system: String, count: Int, active: Bool, label: String, action: @escaping () -> Void) -> some View {
@@ -1392,6 +1422,8 @@ struct VideoDetailView: View {
                     VideoCard(video: video)
                 }
             }
+            // 相关推荐网格底边即滚动底边，滚到底时最后一行卡片紧贴屏幕物理底边
+            .id("detail-bottom")
         }
     }
 

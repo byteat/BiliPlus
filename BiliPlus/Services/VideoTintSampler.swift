@@ -16,6 +16,8 @@ final class VideoTintSampler {
 
     /// 视频上半部分的实时模糊底图（标题栏用，nil 表示暂无可用画面）
     private(set) var topBlurImage: UIImage?
+    /// 视频顶部窄条（约 14% 高度）的实时模糊底图（标题栏优先使用，与播放器上边缘色调贴合）
+    private(set) var topStripBlurImage: UIImage?
     /// 整帧的实时模糊底图（详情页全屏环境背景用）
     private(set) var ambientBlurImage: UIImage?
     /// 视频上半部分平均色（nil 表示暂无可用画面）
@@ -37,6 +39,7 @@ final class VideoTintSampler {
     private weak var attachedItem: AVPlayerItem?
     private var samplingTask: Task<Void, Never>?
     private var smoothedGrid: [Double]?
+    private var smoothedTopStripGrid: [Double]?
     private var smoothedAmbientGrid: [Double]?
     private var consumers = 0
 
@@ -61,9 +64,11 @@ final class VideoTintSampler {
         samplingTask = nil
         detach()
         topBlurImage = nil
+        topStripBlurImage = nil
         ambientBlurImage = nil
         topTint = nil
         smoothedGrid = nil
+        smoothedTopStripGrid = nil
         smoothedAmbientGrid = nil
     }
 
@@ -117,6 +122,28 @@ final class VideoTintSampler {
         topTint = Color(.sRGB, red: r, green: g, blue: b, opacity: 1)
         isDarkTint = luminance < 0.5
 
+        // 顶部窄条取色（24×6，约顶部 14% 高度）：供标题栏与播放器上边缘无缝衔接，
+        // 不受视频下半部分暗色/亮色拉低或冲淡。
+        if var strip = Self.sampleTopStripGrid(buffer) {
+            if let prev = smoothedTopStripGrid, prev.count == strip.count {
+                for index in strip.indices {
+                    strip[index] = prev[index] * 0.65 + strip[index] * 0.35
+                }
+            }
+            smoothedTopStripGrid = strip
+            topStripBlurImage = Self.makeImage(from: strip, width: Self.gridWidth, height: 3)
+            if ProcessInfo.processInfo.arguments.contains("--probe-top-strip") {
+                var sr = 0.0, sg = 0.0, sb = 0.0
+                var i = 0
+                while i + 2 < strip.count {
+                    sr += strip[i]; sg += strip[i + 1]; sb += strip[i + 2]
+                    i += 3
+                }
+                let n = Double(strip.count / 3)
+                NSLog("%@", String(format: "[TintProbe] strip avg=(%.0f,%.0f,%.0f) top=(%.0f,%.0f,%.0f)", sr / n * 255, sg / n * 255, sb / n * 255, r * 255, g * 255, b * 255))
+            }
+        }
+
         // 整帧环境底图：16×16 网格，供详情页整页背景做实时模糊取色
         if var ambient = Self.sampleGrid(buffer, gw: 16, gh: 16, regionHeight: CVPixelBufferGetHeight(buffer)) {
             if let prev = smoothedAmbientGrid, prev.count == ambient.count {
@@ -132,6 +159,12 @@ final class VideoTintSampler {
     /// 把视频帧上半部分划分为 24×12 网格，每格求平均色（YUV420）。
     private static func sampleTopHalfGrid(_ buffer: CVPixelBuffer) -> [Double]? {
         sampleGrid(buffer, gw: gridWidth, gh: gridHeight, regionHeight: max(1, CVPixelBufferGetHeight(buffer) / 2))
+    }
+
+    /// 视频顶部 4% 窄条划分为 24×4 网格，每格求平均色（YUV420），与播放器上边缘色带精确对应
+    private static func sampleTopStripGrid(_ buffer: CVPixelBuffer) -> [Double]? {
+        let stripHeight = max(1, Int(Double(CVPixelBufferGetHeight(buffer)) * 0.02))
+        return sampleGrid(buffer, gw: gridWidth, gh: 3, regionHeight: stripHeight)
     }
 
     /// 把视频帧指定高度区域划分为 gw×gh 网格，每格求平均色。
@@ -231,20 +264,29 @@ struct ImmersiveVideoTitleBackdrop: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                // 与整页 VideoAmbientBackground 同源：优先用视频整帧取色，
-                // 让标题栏与下方详情卡片、整页背景颜色连贯，而不是独立灰底。
                 (colorScheme == .dark ? Color.black : Color(uiColor: .systemBackground))
-                if !reduceTransparency, let image = sampler.ambientBlurImage ?? sampler.topBlurImage {
+                // 优先视频顶部窄条实时取色（500ms 平滑刷新），与播放器上边缘色带对齐
+                if !reduceTransparency, let image = sampler.topStripBlurImage ?? sampler.topBlurImage ?? sampler.ambientBlurImage {
                     Image(uiImage: image)
                         .resizable()
-                        .scaledToFill()
-                        .frame(width: geo.size.width, height: geo.size.height)
-                        .scaleEffect(1.18)
-                        .blur(radius: 18)
-                        .saturation(1.25)
-                        .clipped()
-                    // 深色下与整页 VideoAmbientBackground 一致的压暗浓度，保证状态栏/标题栏与下方连续
-                    (colorScheme == .dark ? Color.black : Color.white).opacity(colorScheme == .dark ? 0.82 : 0.36)
+                        // 顶部窄条网格为 24×3 宽幅色带：直接拉伸铺满（不用 scaledToFill），
+                        // 否则按高度等比放大后裁掉左右两侧，会丢失视频画面的横向色彩分布、
+                        // 变成整条均匀灰，与下方视频顶边形成色差断层。
+                        // 超出边界 15%/80% 只为给 blur 留出采样余量，不裁切色带。
+                        .frame(width: geo.size.width * 1.15, height: geo.size.height * 1.8)
+                        .blur(radius: 24)
+                        .saturation(1.32)
+                        // 顶部窄条网格平均色略低于视频实际顶边，轻微提亮以消除与播放器上边缘的亮度断层
+                        .brightness(0.06)
+                    // 可读性蒙层：深色 0.36→0.04、浅色 0.26→0.02，
+                    // 向播放器上边缘逐渐归零以消除色差断层，同时状态栏文字保持可读。
+                    LinearGradient(
+                        colors: colorScheme == .dark
+                            ? [Color.black.opacity(0.32), Color.black.opacity(0.02)]
+                            : [Color.white.opacity(0.24), Color.white.opacity(0.02)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
                 }
             }
         }

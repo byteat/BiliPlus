@@ -777,7 +777,7 @@ struct FollowView: View {
                     .accessibilityIdentifier("dyn-comment-\(item.id)")
 
                     Button {
-                        addToWatchLater(item)
+                        toggleWatchLater(item)
                     } label: {
                         capsuleLabel(
                             symbol: inWatchLater ? "clock.fill" : "clock",
@@ -786,7 +786,7 @@ struct FollowView: View {
                         )
                     }
                     .buttonStyle(PressableButtonStyle())
-                    .accessibilityLabel(inWatchLater ? "已加入稍后再看" : "添加到稍后再看")
+                    .accessibilityLabel(inWatchLater ? "已加入稍后再看，点击移出" : "添加到稍后再看")
                     .accessibilityIdentifier("dyn-watchlater-\(item.id)")
 
                     if let shareURL {
@@ -839,9 +839,13 @@ struct FollowView: View {
         .contentShape(Capsule())
     }
 
-    private func addToWatchLater(_ item: DynamicItem) {
+    /// 动态页稍后再看：支持再次点击移出，点击当下即给轻震动反馈（不等待网络结果）
+    private func toggleWatchLater(_ item: DynamicItem) {
+        if SettingsStore.shared.vibrationFeedback {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        }
         guard AccountStore.shared.isSignedIn else {
-            notice = "请先登录后加入稍后再看"
+            notice = "请先登录后操作稍后再看"
             showNotice = true
             return
         }
@@ -850,12 +854,26 @@ struct FollowView: View {
             showNotice = true
             return
         }
-        if watchLaterAdded.contains(item.id) { return }
+        let alreadyAdded = isInWatchLater(item)
+        let bvid = video.bvid
         Task {
-            let result = await BiliService.shared.addToWatchLater(aid: video.aid, bvid: video.bvid)
+            let result: ActionResult
+            if alreadyAdded {
+                result = await BiliService.shared.removeFromWatchLater(aid: video.aid)
+            } else {
+                result = await BiliService.shared.addToWatchLater(aid: video.aid, bvid: bvid)
+            }
             if result.ok {
-                watchLaterAdded.insert(item.id)
-                if let bvid = item.video?.bvid, !bvid.isEmpty { watchLaterBVIDs.insert(bvid) }
+                if alreadyAdded {
+                    watchLaterAdded.remove(item.id)
+                    if !bvid.isEmpty { watchLaterBVIDs.remove(bvid) }
+                    notice = "已移出稍后再看"
+                } else {
+                    watchLaterAdded.insert(item.id)
+                    if !bvid.isEmpty { watchLaterBVIDs.insert(bvid) }
+                    notice = "已加入稍后再看"
+                }
+                showNotice = true
             } else {
                 notice = result.message
                 showNotice = true
