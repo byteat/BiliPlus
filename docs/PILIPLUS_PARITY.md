@@ -434,7 +434,7 @@
 | 项目 | 实现与文件 | 复核结果（iPhone 17 · Xcode 27.3 · 模拟器 + XCUITest） |
 |---|---|---|
 | Dock 角标白框错位 | `RootTabView` 把 `.offset` 移到 `.overlay` 描边之后，白框与红色角标一起移动 | 截图：红色角标 bbox (907..948, 2297..2338) 中心 (927.5, 2317.5)；左右白框外沿 902..953 中心同为 927.5，四侧均紧贴白框 |
-| UP 头像栏随滚动收起/展开 | `FollowView` 改用 `onScrollGeometryChange` 的滚动偏移方向判断（内容上移 >8pt 且偏移 >24 → 收起；偏移回落 >8pt → 展开；回顶展开；切换后 0.25s 内忽略高度变化抖动），移除手势方向判断 | XCUITest `FinalRoundTests` passed：上滑后「全部动态」按钮消失（收起）、继续上滑保持收起、下滑后重新出现（展开）；首卡 y 684.67→收起后 87.0pt |
+| 顶部「动态」标题 + UP 头像栏随滚动收起/展开 | `FollowView` 用 `onScrollGeometryChange` 滚动偏移方向判断（内容上移 >8pt 且偏移 >24 → 收起；偏移回落 >8pt → 展开；回顶展开；切换后 0.25s 内忽略高度变化抖动）；收起时大标题与头像栏一起隐藏，headerHeight 193→62pt | XCUITest `FinalRoundTests` passed：上滑后「动态」标题与「全部动态」按钮同时消失、继续上滑保持收起、下滑后两者重新出现（展开）；首卡点赞按钮 y 658.33→收起后 -0.33pt（列表随滚动上移） |
 | UP 头像栏居中与溢出 | 头像 44→40pt、项宽 52→46pt、间距 12→6pt、内边距 10→8pt、头像栏高 74→70pt；`GeometryReader` + `frame(minWidth: geo.size.width, alignment: .center)` 内容不足一屏时水平居中；`clipShape(Capsule())` 裁切溢出 | 截图 ASCII 检查：7 个头像项（全部 + 6 位 UP）在 378pt 胶囊内完整显示并左右居中，右侧无截断溢出 |
 | 顶部胶囊切换动画对齐首页 | `FollowView.topBar` 选中底纹加 `matchedGeometryEffect(id: "followTab", in: tabNamespace)`，`switchKind` 以 `MotionToken.selection` 驱动 `selectedKind`，与 `HomeView` 同一写法 | 源码与 `FinalRoundTests` 切换选中态验证；动画与首页同款弹簧（未逐帧录屏量化） |
 | 切换内容同步出现 | `AuthorBadgeStore.prefetch(mids:)` 与 `RemoteImageLoader.prefetch(_:)`（合并同 URL 请求、每批 6 并发）；`CoverImage`/`AsyncAvatar` 初始化直接读缓存首帧显示；`FollowView.switchKind` 先等目标分段徽标+图片预取完成且旧内容退出后再整块替换；列表更新后后台预取 | XCUITest `FinalRoundTests` passed：切换视频/综合后徽标已就绪（标签「等级 LV6，大会员」）；预取路径经 `[AuthorBadge]` 日志确认 |

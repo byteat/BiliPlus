@@ -9,9 +9,11 @@ struct FollowView: View {
 
     /// UP 头像栏展开高度（40pt 头像 + 4pt 间距 + 13pt 名称 + 上下 6pt 内边距）
     private let avatarBarHeight: CGFloat = 70
-    /// 固定顶栏高度：上内边距 4 + 顶栏 48 + 间距 10 + 标题 41 + 间距 10 + 头像栏（收起为 0）+ 下内边距 10
+    /// 固定顶栏高度：展开时 = 上内边距 4 + 顶栏 48 + 间距 10 + 标题 41 + 间距 10 + 头像栏 + 下内边距 10；
+    /// 收起时「动态」大标题与 UP 头像栏一起隐藏，只保留顶栏。
     private var headerHeight: CGFloat {
-        4 + 48 + 10 + 41 + 10 + (avatarCollapsed ? 0 : avatarBarHeight) + 10
+        if avatarCollapsed { return 4 + 48 + 10 }
+        return 4 + 48 + 10 + 41 + 10 + avatarBarHeight + 10
     }
 
     /// 默认分段读取设置「动态页默认显示」（综合 / 视频 / 追番）
@@ -420,13 +422,14 @@ struct FollowView: View {
         VStack(alignment: .leading, spacing: 10) {
             topBar
                 .frame(height: 48)
-            Text("动态")
-                .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(.primary)
-                .padding(.leading, 4)
-                .frame(height: 41, alignment: .leading)
-                .accessibilityAddTraits(.isHeader)
             if !avatarCollapsed {
+                Text("动态")
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .padding(.leading, 4)
+                    .frame(height: 41, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                    .transition(.opacity)
                 avatarBar
                     .frame(height: avatarBarHeight)
                     .transition(.opacity)
