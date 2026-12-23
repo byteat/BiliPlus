@@ -12,7 +12,7 @@ extension BiliService {
     func sponsorSegments(bvid: String, cid: Int) async -> [SponsorSegment] {
         guard SettingsStore.shared.enableSponsorBlock, !bvid.isEmpty, cid > 0 else { return [] }
         let rawServer = SettingsStore.shared.skipServer.trimmingCharacters(in: .whitespacesAndNewlines)
-        let server = rawServer.isEmpty ? "https://www.bsbsb.top" : rawServer
+        let server = rawServer.isEmpty ? Self.defaultSponsorBlockServer : rawServer
         guard var components = URLComponents(string: server + "/api/skipSegments") else { return [] }
         components.queryItems = [
             URLQueryItem(name: "videoID", value: bvid),
@@ -70,4 +70,7 @@ extension BiliService {
         // 默认归类为恰饭广告（由用户开关控制）
         return enabled.contains("恰饭广告") ? "恰饭广告" : nil
     }
+
+    /// 空降助手内置默认主节点（社区 servers.v4.json 首位；旧 www.bsbsb.top 已关停 404）
+    static let defaultSponsorBlockServer = "https://bsb.prts.cc"
 }

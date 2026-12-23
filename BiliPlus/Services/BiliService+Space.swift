@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 struct UploaderProfile: Identifiable, Hashable {
     let mid: Int
@@ -8,8 +9,33 @@ struct UploaderProfile: Identifiable, Hashable {
     let level: Int
     let follower: Int
     let following: Int
+    var officialVerify: OfficialVerifyInfo? = nil
+    var isVip: Bool = false
+    /// 空间 space_tag(type=location) 的所在地/IP 属地
+    var ipLocation: String = ""
+    /// 空间 space_tag(type=real_name) 的实名/认证实名信息
+    var realNameInfo: String = ""
+    /// 粉丝勋章名称（live_fans_wearing.detail_v2.medal_name / medal_name）
+    var medalName: String = ""
+    var medalLevel: Int = 0
+    /// 充电人数（/x/v2/space 的 elec.total）
+    var chargeCount: Int = 0
+    var chargeAvatars: [String] = []
 
     var id: Int { mid }
+}
+
+struct ChargeRankItem: Identifiable, Hashable {
+    let mid: Int
+    let name: String
+    let avatar: String
+    let days: Int
+    var id: Int { mid }
+}
+
+struct ChargeRankPage {
+    let total: Int
+    let items: [ChargeRankItem]
 }
 
 struct MemberVideoPage {
@@ -22,6 +48,8 @@ struct MemberVideoPage {
 }
 
 private struct SpaceCardPayload: Decodable {
+    struct OfficialVerify: Decodable { let type: Int?; let desc: String? }
+    struct VIP: Decodable { let status: Int?; let type: Int? }
     struct Card: Decodable {
         struct LevelInfo: Decodable { let currentLevel: Int?
             private enum CodingKeys: String, CodingKey { case currentLevel = "current_level" }
@@ -33,12 +61,107 @@ private struct SpaceCardPayload: Decodable {
         let fans: Int?
         let attention: Int?
         let levelInfo: LevelInfo?
+        let officialVerify: OfficialVerify?
+        let vip: VIP?
         private enum CodingKeys: String, CodingKey {
             case mid, name, face, sign, fans, attention
             case levelInfo = "level_info"
+            case officialVerify = "official_verify"
+            case vip
         }
     }
     let card: Card?
+}
+
+/// /x/web-interface/card 的认证字段（供评论区/动态徽标缓存）
+private struct ExtendedUserCardPayload: Decodable {
+    struct OfficialVerify: Decodable { let type: Int?; let desc: String? }
+    struct VIP: Decodable { let status: Int?; let type: Int? }
+    struct Card: Decodable {
+        struct LevelInfo: Decodable {
+            let currentLevel: Int?
+            private enum CodingKeys: String, CodingKey { case currentLevel = "current_level" }
+        }
+        let levelInfo: LevelInfo?
+        let vip: VIP?
+        let officialVerify: OfficialVerify?
+        private enum CodingKeys: String, CodingKey {
+            case levelInfo = "level_info"
+            case vip
+            case officialVerify = "official_verify"
+        }
+    }
+    let card: Card?
+}
+
+/// App 空间接口 /x/v2/space 数据（PiliPlus 同源字段）
+private struct SpaceDetailData: Decodable {
+    struct OfficialVerify: Decodable { let type: Int?; let desc: String?; let spliceTitle: String?
+        private enum CodingKeys: String, CodingKey { case type, desc; case spliceTitle = "splice_title" }
+    }
+    struct VIP: Decodable { let status: Int?; let type: Int? }
+    struct LevelInfo: Decodable { let currentLevel: Int?
+        private enum CodingKeys: String, CodingKey { case currentLevel = "current_level" }
+    }
+    struct SpaceTag: Decodable { let type: String?; let title: String? }
+    struct DetailV2: Decodable {
+        let medalName: String?
+        let medalColorName: String?
+        let level: Int?
+        private enum CodingKeys: String, CodingKey {
+            case medalName = "medal_name"
+            case medalColorName = "medal_color_name"
+            case level
+        }
+    }
+    struct LiveFansWearing: Decodable { let detailV2: DetailV2?
+        private enum CodingKeys: String, CodingKey { case detailV2 = "detail_v2" }
+    }
+    struct Card: Decodable {
+        let name: String?
+        let face: String?
+        let sign: String?
+        let fans: Int?
+        let attention: Int?
+        let levelInfo: LevelInfo?
+        let officialVerify: OfficialVerify?
+        let vip: VIP?
+        let spaceTag: [SpaceTag]?
+        let liveFansWearing: LiveFansWearing?
+        let medalName: String?
+        private enum CodingKeys: String, CodingKey {
+            case name, face, sign, fans, attention, vip
+            case levelInfo = "level_info"
+            case officialVerify = "official_verify"
+            case spaceTag = "space_tag"
+            case liveFansWearing = "live_fans_wearing"
+            case medalName = "medal_name"
+        }
+    }
+    struct ElecUser: Decodable { let mid: Int?; let uname: String?; let avatar: String? }
+    struct Elec: Decodable { let total: Int?; let list: [ElecUser]? }
+    let card: Card?
+    let elec: Elec?
+}
+
+/// /x/upower/up/member/rank/v2 充电榜单
+private struct ChargeRankData: Decodable {
+    struct RankInfo: Decodable {
+        let mid: Int?
+        let nickname: String?
+        let avatar: String?
+        let day: Int?
+    }
+    struct LevelInfo: Decodable {
+        let memberTotal: Int?
+        private enum CodingKeys: String, CodingKey { case memberTotal = "member_total" }
+    }
+    let rankInfo: [RankInfo]?
+    let levelInfo: [LevelInfo]?
+    private enum CodingKeys: String, CodingKey {
+        case rankInfo = "rank_info"
+        case levelInfo = "level_info"
+    }
 }
 
 private struct MemberInfoData: Decodable {
@@ -107,6 +230,14 @@ extension BiliService {
         var level = 0
         var follower = 0
         var following = 0
+        var officialVerify: OfficialVerifyInfo?
+        var isVip = false
+        var ipLocation = ""
+        var realNameInfo = ""
+        var medalName = ""
+        var medalLevel = 0
+        var chargeCount = 0
+        var chargeAvatars: [String] = []
 
         if mid > 0 {
             // `/x/web-interface/card` 为公开名片接口，包含昵称/头像/签名/等级/粉丝与关注数，不受空间风控影响
@@ -123,6 +254,11 @@ extension BiliService {
                     level = card.levelInfo?.currentLevel ?? 0
                     follower = card.fans ?? 0
                     following = card.attention ?? 0
+                    if let ov = card.officialVerify, let type = ov.type, type >= 0,
+                       let desc = ov.desc, !desc.isEmpty {
+                        officialVerify = OfficialVerifyInfo(type: type, desc: desc)
+                    }
+                    isVip = (card.vip?.status ?? 0) == 1 || (card.vip?.type ?? 0) > 0
                 }
             } catch {
                 // fallback 到传入的信息
@@ -141,6 +277,39 @@ extension BiliService {
                     // ignore
                 }
             }
+            // App 空间接口提供认证、space_tag（IP属地/实名）、粉丝勋章、充电人数；失败时保留名片结果
+            if let detail = await spaceDetail(mid: mid) {
+                if let card = detail.card {
+                    if let value = card.name, !value.isEmpty { name = value }
+                    if let value = card.face, !value.isEmpty { face = value }
+                    if let value = card.sign, !value.isEmpty { sign = value }
+                    if let value = card.levelInfo?.currentLevel, value > 0 { level = value }
+                    if let value = card.fans, value > 0 { follower = value }
+                    if let value = card.attention, value > 0 { following = value }
+                    if let ov = card.officialVerify, let type = ov.type, type >= 0 {
+                        let desc = ov.spliceTitle ?? ov.desc ?? ""
+                        if !desc.isEmpty { officialVerify = OfficialVerifyInfo(type: type, desc: desc) }
+                    }
+                    if let vip = card.vip { isVip = (vip.status ?? 0) == 1 || (vip.type ?? 0) > 0 }
+                    for tag in card.spaceTag ?? [] {
+                        let title = tag.title ?? ""
+                        guard !title.isEmpty else { continue }
+                        switch tag.type {
+                        case "location": ipLocation = title
+                        case "real_name": realNameInfo = title
+                        default: break
+                        }
+                    }
+                    if let detailV2 = card.liveFansWearing?.detailV2 {
+                        medalName = detailV2.medalName ?? ""
+                        medalLevel = detailV2.level ?? 0
+                    } else if let name = card.medalName {
+                        medalName = name
+                    }
+                }
+                if let total = detail.elec?.total, total > 0 { chargeCount = total }
+                chargeAvatars = (detail.elec?.list ?? []).compactMap { $0.avatar }.filter { !$0.isEmpty }
+            }
         }
 
         return UploaderProfile(
@@ -150,8 +319,122 @@ extension BiliService {
             sign: sign,
             level: level,
             follower: follower,
-            following: following
+            following: following,
+            officialVerify: officialVerify,
+            isVip: isVip,
+            ipLocation: ipLocation,
+            realNameInfo: realNameInfo,
+            medalName: medalName,
+            medalLevel: medalLevel,
+            chargeCount: chargeCount,
+            chargeAvatars: chargeAvatars
         )
+    }
+
+    /// App 空间接口（PiliPlus 同源）：提供 space_tag / 粉丝勋章 / 充电人数等网页名片没有的字段
+    private func spaceDetail(mid: Int) async -> SpaceDetailData? {
+        var params: [String: String] = [
+            "build": "8430300",
+            "version": "8.43.0",
+            "c_locale": "zh_CN",
+            "channel": "master",
+            "mobi_app": "android",
+            "platform": "android",
+            "s_locale": "zh_CN",
+            "vmid": "\(mid)",
+            "statistics": "{\"appId\":1,\"platform\":3,\"version\":\"8.43.0\",\"abtest\":\"\"}",
+        ]
+        // App 端接口要求 appkey/ts/sign 签名（与官方 Android 客户端一致）
+        params["appkey"] = "dfca71928277209b"
+        params["ts"] = "\(Int(Date().timeIntervalSince1970))"
+        // 与 Dart Uri.encodeComponent 一致：仅保留 A-Z a-z 0-9 -_.!~*'()
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._!~*'()")
+        func encode(_ value: String) -> String {
+            value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+        }
+        let canonical = params.keys.sorted().map { "\(encode($0))=\(encode(params[$0] ?? ""))" }.joined(separator: "&")
+        let payload = canonical + "b5475a8825547a4fc26c7d518eaaa02e"
+        let digest = Insecure.MD5.hash(data: Data(payload.utf8))
+        params["sign"] = digest.map { String(format: "%02x", $0) }.joined()
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/v2/space",
+                query: params,
+                host: "https://app.bilibili.com",
+                userAgent: "Mozilla/5.0 BiliDroid/8.43.0 (bbcallen@gmail.com) os/android model/android mobi_app/android build/8430300 channel/master innerVer/8430300 osVer/15 network/2",
+                extraHeaders: [
+                    "env": "prod",
+                    "app-key": "android64",
+                    "x-bili-aurora-zone": "sh001",
+                    "bili-http-engine": "cronet",
+                ],
+                as: SpaceDetailData.self
+            )
+            guard envelope.code == 0 else { return nil }
+            return envelope.data
+        } catch {
+            return nil
+        }
+    }
+
+    /// 充电详情榜单（点击充电人数后展示，真实接口）
+    func chargeRank(mid: Int, page: Int = 1) async -> ChargeRankPage {
+        guard mid > 0 else { return ChargeRankPage(total: 0, items: []) }
+        var query: [String: String] = [
+            "up_mid": "\(mid)",
+            "pn": "\(max(1, page))",
+            "ps": "100",
+            "mobi_app": "web",
+            "web_location": "333.1196",
+        ]
+        if let csrf = CredentialStore.current?.biliJCT { query["csrf"] = csrf }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/upower/up/member/rank/v2",
+                query: query,
+                as: ChargeRankData.self
+            )
+            guard envelope.code == 0, let data = envelope.data else {
+                return ChargeRankPage(total: 0, items: [])
+            }
+            let items = (data.rankInfo ?? []).compactMap { row -> ChargeRankItem? in
+                guard let uid = row.mid, uid > 0 else { return nil }
+                return ChargeRankItem(
+                    mid: uid,
+                    name: row.nickname ?? "充电用户 \(uid)",
+                    avatar: row.avatar ?? "",
+                    days: row.day ?? 0
+                )
+            }
+            let total = (data.levelInfo ?? []).reduce(0) { $0 + ($1.memberTotal ?? 0) }
+            return ChargeRankPage(total: max(total, items.count), items: items)
+        } catch {
+            return ChargeRankPage(total: 0, items: [])
+        }
+    }
+
+    /// 带官方认证的名片徽标（评论区/动态按 mid 缓存复用）
+    func userBadgeWithOfficial(mid: Int) async -> AuthorBadge? {
+        guard mid > 0 else { return nil }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/card",
+                query: ["mid": "\(mid)"],
+                as: ExtendedUserCardPayload.self
+            )
+            guard envelope.code == 0, let card = envelope.data?.card else { return nil }
+            let level = card.levelInfo?.currentLevel ?? 0
+            let isVip = (card.vip?.status ?? 0) == 1 || (card.vip?.type ?? 0) > 0
+            var official: OfficialVerifyInfo?
+            if let ov = card.officialVerify, let type = ov.type, type >= 0,
+               let desc = ov.desc, !desc.isEmpty {
+                official = OfficialVerifyInfo(type: type, desc: desc)
+            }
+            return AuthorBadge(level: level, isVip: isVip, officialVerify: official)
+        } catch {
+            return nil
+        }
     }
 
     func memberVideos(mid: Int, page: Int, uploader: Uploader, keyword: String = "") async -> MemberVideoPage {

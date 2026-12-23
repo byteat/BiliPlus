@@ -21,7 +21,7 @@ final class RemoteImageLoader {
         )
         configuration.timeoutIntervalForRequest = 12
         session = URLSession(configuration: configuration)
-        cache.countLimit = 300
+        cache.countLimit = 600
     }
 
     static func resolvedURL(from raw: String) -> URL? {
@@ -71,8 +71,9 @@ final class RemoteImageLoader {
                 guard let http = response as? HTTPURLResponse,
                       (200..<300).contains(http.statusCode)
                 else { return nil }
-                // 下载已在后台线程，同步解码同样不占主线程；解码后交给内存缓存
-                return UIImage(data: data)
+                // 下载与解码都在后台线程：preparingForDisplay() 提前把压缩图解码成位图，
+                // 避免 SwiftUI 首次渲染 Image(uiImage:) 时在主线程解码导致滚动掉帧。
+                return UIImage(data: data)?.preparingForDisplay()
             } catch {
                 return nil
             }

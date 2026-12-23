@@ -47,6 +47,14 @@ struct FavoriteFolder: Identifiable, Hashable {
     let coverURL: String
 }
 
+/// 官方认证信息（来自 official_verify / official）：type 0 个人认证、1 机构认证、-1 无认证
+struct OfficialVerifyInfo: Hashable {
+    let type: Int
+    let desc: String
+
+    var isVerified: Bool { type >= 0 && !desc.isEmpty }
+}
+
 struct AccountProfile: Identifiable, Hashable, Codable {
     let mid: Int
     let name: String

@@ -24,12 +24,19 @@ struct ProfileView: View {
     }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 16) {
+        // iPhone 17（402×874pt）：去掉 ScrollView，按可用高度自适应间距与预览卡高度，
+        // 一页内完整呈现顶栏/资料卡/快捷入口/稍后再看/观看记录，不出现滚动条。
+        GeometryReader { geo in
+            let usable = geo.size.height - 4 - 83 // 顶部留白 + 底部 Dock/指示条
+            let compact = usable < 750
+            let sectionSpacing: CGFloat = compact ? 12 : 16
+            let coverHeight: CGFloat = compact ? 74 : 98
+
+            VStack(spacing: sectionSpacing) {
                 topBar
 
                 if AccountStore.shared.isSignedIn {
-                    profileSection
+                    profileSection(compact: compact)
                 } else {
                     guestCard
                 }
@@ -42,30 +49,28 @@ struct ProfileView: View {
                     .font(.caption.weight(.medium))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, 6)
                     .liquidGlassButton(.capsule, insetY: 4)
                 }
 
-                quickEntries
+                quickEntries(compact: compact)
 
                 if AccountStore.shared.isSignedIn {
-                    watchLaterSection
-                    historySection
+                    watchLaterSection(coverHeight: coverHeight, sectionSpacing: sectionSpacing)
+                    historySection(coverHeight: coverHeight, sectionSpacing: sectionSpacing)
                 }
             }
             .padding(.horizontal, 14)
             .padding(.top, 4)
-            .padding(.bottom, 104)
+            .padding(.bottom, 83)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .ignoresSafeArea(.container, edges: .bottom)
+        .background(WallpaperBackground())
         .toolbar(.hidden, for: .navigationBar)
         .fullScreenCover(isPresented: $showLogin) {
             LoginView()
         }
         .task {
-            await reload()
-        }
-        .refreshable {
             await reload()
         }
     }
@@ -122,14 +127,14 @@ struct ProfileView: View {
 
     // MARK: - 资料卡（头像、昵称 + 等级徽标、硬币/经验与进度条、数据行）
 
-    private var profileSection: some View {
+    private func profileSection(compact: Bool) -> some View {
         // 头像、昵称、等级/大会员、硬币、经验、关注/粉丝整卡可点，进入本人的 UP 空间
         NavigationLink(value: Route.user(Uploader(id: profile.mid, name: profile.name, face: profile.avatar))) {
             GlassCard(cornerRadius: 22) {
-                VStack(spacing: 16) {
+                VStack(spacing: compact ? 12 : 16) {
                     HStack(alignment: .center, spacing: 14) {
-                        AsyncAvatar(url: profile.avatar, size: 64)
-                        VStack(alignment: .leading, spacing: 6) {
+                        AsyncAvatar(url: profile.avatar, size: compact ? 56 : 64)
+                        VStack(alignment: .leading, spacing: compact ? 4 : 6) {
                             HStack(spacing: 6) {
                                 Text(profile.name)
                                     .font(.title3.bold())
@@ -170,7 +175,7 @@ struct ProfileView: View {
                         stat("硬币", "\(profile.coins)")
                     }
                 }
-                .padding(16)
+                .padding(compact ? 14 : 16)
             }
         }
         .buttonStyle(PressableButtonStyle())
@@ -209,7 +214,7 @@ struct ProfileView: View {
 
     // MARK: - 四宫格快捷入口（离线缓存 / 观看记录 / 我的收藏 / 稍后再看）
 
-    private var quickEntries: some View {
+    private func quickEntries(compact: Bool) -> some View {
         GlassCard(cornerRadius: 20) {
             HStack(spacing: 0) {
                 quickEntry("离线缓存", "arrow.down.circle.fill", .downloads)
@@ -217,7 +222,7 @@ struct ProfileView: View {
                 quickEntry("我的收藏", "star.fill", .favorites)
                 quickEntry("稍后再看", "clock.fill", .watchLater)
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, compact ? 10 : 12)
             .padding(.horizontal, 4)
         }
     }
@@ -237,7 +242,7 @@ struct ProfileView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 52)
+            .frame(minHeight: 50)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())
@@ -246,8 +251,8 @@ struct ProfileView: View {
 
     // MARK: - 稍后再看预览
 
-    private var watchLaterSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
+    private func watchLaterSection(coverHeight: CGFloat, sectionSpacing: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: sectionSpacing - 2) {
             HStack(spacing: 6) {
                 NavigationLink(value: Route.watchLater) {
                     HStack(spacing: 6) {
@@ -292,7 +297,7 @@ struct ProfileView: View {
             } else {
                 LazyVGrid(columns: previewColumns, alignment: .leading, spacing: 12) {
                     ForEach(Array(watchLaterPreview.prefix(2))) { video in
-                        previewCard(video: video, badge: video.durationLabel, progress: nil)
+                        previewCard(video: video, badge: video.durationLabel, progress: nil, coverHeight: coverHeight)
                     }
                 }
             }
@@ -302,9 +307,9 @@ struct ProfileView: View {
 
     // MARK: - 观看记录预览
 
-    private var historySection: some View {
+    private func historySection(coverHeight: CGFloat, sectionSpacing: CGFloat) -> some View {
         let entries = Array(AccountStore.shared.history.prefix(2))
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: sectionSpacing - 2) {
             HStack(spacing: 6) {
                 NavigationLink(value: Route.history) {
                     HStack(spacing: 6) {
@@ -350,7 +355,7 @@ struct ProfileView: View {
                         let badge = entry.progress >= 0.98
                             ? "已看完"
                             : "\(timeText(Int(entry.duration * entry.progress)))/\(timeText(Int(entry.duration)))"
-                        previewCard(video: entry.video, badge: badge, progress: entry.progress)
+                        previewCard(video: entry.video, badge: badge, progress: entry.progress, coverHeight: coverHeight)
                     }
                 }
             }
@@ -363,12 +368,12 @@ struct ProfileView: View {
     }
 
     /// 参考图右半部分的卡片：封面（右下角时长/进度胶囊，观看记录带底部进度线）+ 两行标题
-    private func previewCard(video: Video, badge: String, progress: Double?) -> some View {
+    private func previewCard(video: Video, badge: String, progress: Double?, coverHeight: CGFloat) -> some View {
         NavigationLink(value: Route.video(video)) {
             VStack(alignment: .leading, spacing: 6) {
                 ZStack(alignment: .bottomTrailing) {
                     Color.clear
-                        .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                        .frame(height: coverHeight)
                         .overlay(
                             CoverImage(url: video.coverURL, cornerRadius: 12, expand: false)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -396,9 +401,10 @@ struct ProfileView: View {
                             .padding(.horizontal, 5)
                             .padding(.vertical, 2)
                             .background(.black.opacity(0.62), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                            .padding(6)
+                        .padding(6)
                     }
                 }
+                .frame(height: coverHeight)
                 Text(video.title)
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.primary)

@@ -1,5 +1,31 @@
 import SwiftUI
 
+/// 仅被顶栏读取的滚动偏移：与列表 body 隔离，滚动每帧只重绘顶栏，不重建整份动态卡片树。
+@MainActor
+@Observable
+private final class DynamicScrollMetrics {
+    var offset: CGFloat = 0
+}
+
+/// 过滤结果的非观察缓存：避免滚动之外的状态刷新反复遍历整份动态列表。
+private final class DynamicFilterCache {
+    var version = -1
+    var tag = ""
+    var antiGoods = false
+    var keywords = ""
+    var items: [DynamicItem] = []
+}
+
+/// 让 content() 在自身 body 内求值，从而把 @Observable 读取隔离到这个小视图。
+private struct ScrollMetricsReader<Content: View>: View {
+    let metrics: DynamicScrollMetrics
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+    }
+}
+
 struct FollowView: View {
     private struct PendingFollow {
         let mid: Int
@@ -30,12 +56,11 @@ struct FollowView: View {
     @State private var pullDistance: CGFloat = 0
     @State private var isPullRefreshing = false
     /// 只有列表滚动到顶部时，向下拖动才触发下拉刷新（避免中途上滑回顶误触发）
-    @State private var isScrolledAtTop = true
     /// 本次下拉手势是否从顶部开始（中途滑到顶部的手势不算）
     @State private var pullEligible = false
     @State private var pullRejected = false
-    /// 当前滚动偏移：驱动「动态」标题淡出与分段胶囊上移吸顶
-    @State private var scrollOffset: CGFloat = 0
+    @State private var headerMetrics = DynamicScrollMetrics()
+    @State private var filterCache = DynamicFilterCache()
     @State private var followOverrides: [Int: Bool] = [:]
     @State private var likedIDs: Set<String> = []
     @State private var followConfirmation: PendingFollow?
@@ -63,22 +88,36 @@ struct FollowView: View {
 
     /// 应用动态设置里的筛选、关键词过滤，再按标签过滤。
     private var filteredItems: [DynamicItem] {
-        var list = store.items
         let tag = SettingsStore.shared.dynFilterTag
+        let antiGoods = SettingsStore.shared.antiGoodsDyn
+        let keywords = SettingsStore.shared.dynKeywordFilter
+        let version = store.itemsVersion
+        if filterCache.version == version,
+           filterCache.tag == tag,
+           filterCache.antiGoods == antiGoods,
+           filterCache.keywords == keywords {
+            return filterCache.items
+        }
+        var list = store.items
         if tag == "video" { list = list.filter { $0.video != nil } }
         if tag == "image" { list = list.filter { !$0.imageURLs.isEmpty } }
-        if SettingsStore.shared.antiGoodsDyn {
+        if antiGoods {
             list = list.filter { !$0.text.contains("带货") && !$0.text.contains("广告") }
         }
-        let keywords = SettingsStore.shared.dynKeywordFilter
+        let keywordList = keywords
             .split(separator: ",")
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        if !keywords.isEmpty {
+        if !keywordList.isEmpty {
             list = list.filter { item in
-                !keywords.contains { item.text.localizedCaseInsensitiveContains($0) }
+                !keywordList.contains { item.text.localizedCaseInsensitiveContains($0) }
             }
         }
+        filterCache.version = version
+        filterCache.tag = tag
+        filterCache.antiGoods = antiGoods
+        filterCache.keywords = keywords
+        filterCache.items = list
         return list
     }
 
@@ -200,8 +239,7 @@ struct FollowView: View {
         .onScrollGeometryChange(for: CGFloat.self) { geo in
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, offset in
-            isScrolledAtTop = offset <= 2
-            scrollOffset = offset
+            headerMetrics.offset = offset
         }
         .toolbar(.hidden, for: .navigationBar)
         // 左右滑切换顶部综合/视频/追番，不切换底部 Dock；按钮在滑动期间不响应
@@ -237,7 +275,7 @@ struct FollowView: View {
                     guard value.translation.height > 0,
                           value.translation.height > abs(value.translation.width) * 1.5 else { return }
                     if !pullEligible, !pullRejected {
-                        if isScrolledAtTop { pullEligible = true } else { pullRejected = true }
+                        if headerMetrics.offset <= 2 { pullEligible = true } else { pullRejected = true }
                     }
                     guard pullEligible else { return }
                     pullDistance = min(value.translation.height * 0.5, 72)
@@ -260,7 +298,9 @@ struct FollowView: View {
         )
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
-                fixedHeader
+                ScrollMetricsReader(metrics: headerMetrics) {
+                    fixedHeader
+                }
                 if isPullRefreshing || pullDistance > 8 {
                     HStack(spacing: 6) {
                         if isPullRefreshing {
@@ -383,16 +423,17 @@ struct FollowView: View {
             }
         } else {
             LazyVStack(alignment: .leading, spacing: 14) {
-                ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
+                let tailIDs = Set(list.suffix(3).map(\.id))
+                ForEach(list, id: \.id) { item in
                     dynamicCard(item)
                         // 距底部还剩 3 条时预取下一页，滑到接近底部时无感续载
                         // 只对末尾 3 条挂预取任务，避免每张卡都创建并反复重启任务
-                        .task(id: index >= list.count - 3 ? "\(item.id)-\(store.items.count)" : "none") {
-                            if index >= list.count - 3 {
+                        .task(id: tailIDs.contains(item.id) ? "\(item.id)-\(store.itemsVersion)" : "none") {
+                            if tailIDs.contains(item.id) {
                                 await store.loadMore()
                             }
                         }
-                }
+                    }
                 if store.isLoadingMore {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
@@ -591,12 +632,12 @@ struct FollowView: View {
 
     /// 分段胶囊可上移的最大距离：标题行 48 + 行间距 10
     private var pillsLift: CGFloat {
-        min(max(scrollOffset, 0), 58)
+        min(max(headerMetrics.offset, 0), 58)
     }
 
     /// 标题随滚动在 0…40pt 内淡出
     private var titleOpacity: Double {
-        max(0, 1 - Double(min(max(scrollOffset, 0), 40)) / 40)
+        max(0, 1 - Double(min(max(headerMetrics.offset, 0), 40)) / 40)
     }
 
     // MARK: - 顶部：玻璃胶囊分段
@@ -681,57 +722,18 @@ struct FollowView: View {
         let cardShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                AsyncAvatar(url: item.avatar, size: 44)
-                    .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 0.8))
-                    .task(id: item.authorMid) {
-                        await AuthorBadgeStore.shared.load(mid: item.authorMid)
-                    }
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(item.author)
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(SettingsStore.shared.accent.color)
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(nil)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let badge = AuthorBadgeStore.shared.badge(for: item.authorMid) {
-                            LevelBadge(level: badge.level, isVip: badge.isVip)
-                        }
-                    }
-                    Text(item.timeText)
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
+            DynamicAuthorHeader(
+                item: item,
+                following: following,
+                followBusy: followBusy,
+                onFollowTap: {
+                    followConfirmation = PendingFollow(
+                        mid: item.authorMid,
+                        author: item.author,
+                        willFollow: !following
+                    )
                 }
-                Spacer(minLength: 4)
-                if SettingsStore.shared.showFollowStatus && item.authorMid > 0 {
-                    Button {
-                        followConfirmation = PendingFollow(
-                            mid: item.authorMid,
-                            author: item.author,
-                            willFollow: !following
-                        )
-                    } label: {
-                        Text(following ? "已关注" : "+ 关注")
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(following ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
-                            .padding(.horizontal, 14)
-                            .frame(minHeight: 44)
-                            .background {
-                                ListGlassPillSurface(
-                                    shape: Capsule(),
-                                    selected: following,
-                                    accent: SettingsStore.shared.accent.color
-                                )
-                                .padding(.vertical, 6)
-                            }
-                            .animation(reduceMotion ? nil : MotionToken.lens, value: following)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                    .disabled(followBusy)
-                }
-            }
+            )
 
             DynamicContentView(item: item, textLineLimit: 6)
 
@@ -899,6 +901,70 @@ struct FollowView: View {
                 showNotice = true
             }
             followBusy = false
+        }
+    }
+}
+
+/// 作者行独立成子视图：徽标从全局缓存按需读取并写入本地 @State，
+/// 避免 AuthorBadgeStore 每次新增一个 mid 就触发所有可见动态卡重绘。
+private struct DynamicAuthorHeader: View {
+    let item: DynamicItem
+    let following: Bool
+    let followBusy: Bool
+    let onFollowTap: () -> Void
+    @State private var badge: AuthorBadge?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            AsyncAvatar(url: item.avatar, size: 44)
+                .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 0.8))
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(item.author)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SettingsStore.shared.accent.color)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let badge {
+                        if let official = badge.officialVerify, official.isVerified {
+                            OfficialVerifyBadge(type: official.type, size: 14)
+                        }
+                        LevelBadge(level: badge.level, isVip: badge.isVip)
+                    }
+                }
+                Text(item.timeText)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            if SettingsStore.shared.showFollowStatus && item.authorMid > 0 {
+                Button(action: onFollowTap) {
+                    Text(following ? "已关注" : "+ 关注")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(following ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 44)
+                        .background {
+                            ListGlassPillSurface(
+                                shape: Capsule(),
+                                selected: following,
+                                accent: SettingsStore.shared.accent.color
+                            )
+                            .padding(.vertical, 6)
+                        }
+                        .animation(reduceMotion ? nil : MotionToken.lens, value: following)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(followBusy)
+            }
+        }
+        .task(id: item.authorMid) {
+            await AuthorBadgeStore.shared.load(mid: item.authorMid)
+            badge = AuthorBadgeStore.shared.badge(for: item.authorMid)
         }
     }
 }

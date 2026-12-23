@@ -264,6 +264,8 @@ struct CommentsView: View {
         total = page.total
         nextOffset = page.nextOffset
         isEnd = page.isEnd || page.nextOffset.isEmpty
+        let mids = comments.flatMap { [$0.authorMid] + $0.replies.map(\.authorMid) }
+        Task { await AuthorBadgeStore.shared.prefetch(mids: mids) }
     }
 
     @MainActor
@@ -286,6 +288,7 @@ struct CommentsView: View {
         let cardShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         let location = (SettingsStore.shared.replyShowLocation && SettingsStore.shared.replyShowIP) ? comment.location : ""
         let meta = [comment.timeText, location].filter { !$0.isEmpty }.joined(separator: " · ")
+        let authorBadge = AuthorBadgeStore.shared.badges[comment.authorMid]
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
@@ -298,6 +301,9 @@ struct CommentsView: View {
                             .multilineTextAlignment(.leading)
                             .lineLimit(nil)
                             .fixedSize(horizontal: false, vertical: true)
+                        if let official = authorBadge?.officialVerify, official.isVerified {
+                            OfficialVerifyBadge(type: official.type, size: 15)
+                        }
                         LevelBadge(level: comment.level, isVip: comment.isVip)
                         if comment.isPinned {
                             Label("置顶", systemImage: "pin.fill")
@@ -351,20 +357,23 @@ struct CommentsView: View {
 
             HStack(spacing: 8) {
                 if replyTotal > 0 || !loadedReplies.isEmpty {
+                    // 展开/收起按钮固定宽度，文字由「查看(n)」变「收起」时按钮尺寸不跳变
                     Button {
                         toggleReplies(comment)
                     } label: {
                         if loadingReplies.contains(comment.id) {
-                            ProgressView().controlSize(.small).frame(minHeight: 40)
+                            ProgressView().controlSize(.small).frame(width: 96).frame(minHeight: 40)
                         } else {
                             commentPill(
                                 icon: "bubble.left",
                                 text: expandedReplies.contains(comment.id) ? "收起" : "查看(\(replyTotal))",
-                                active: expandedReplies.contains(comment.id)
+                                active: expandedReplies.contains(comment.id),
+                                fixedWidth: 96
                             )
                         }
                     }
                     .buttonStyle(PressableButtonStyle())
+                    .frame(width: 96)
                     .accessibilityLabel(expandedReplies.contains(comment.id) ? "收起回复" : "查看 \(replyTotal) 条回复")
                 }
                 Spacer(minLength: 4)
@@ -439,7 +448,7 @@ struct CommentsView: View {
         .overlay(cardShape.stroke(Color(uiColor: .separator).opacity(0.55), lineWidth: 0.5))
     }
 
-    private func commentPill(icon: String, text: String, active: Bool) -> some View {
+    private func commentPill(icon: String, text: String, active: Bool, fixedWidth: CGFloat? = nil) -> some View {
         HStack(spacing: 4) {
             Image(systemName: icon)
                 .font(.system(size: 12, weight: .medium))
@@ -447,29 +456,41 @@ struct CommentsView: View {
                 Text(text)
                     .font(.caption.weight(.medium))
                     .multilineTextAlignment(.center)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(fixedWidth == nil ? nil : 1)
+                    .fixedSize(horizontal: false, vertical: fixedWidth == nil)
             }
         }
         .foregroundStyle(active ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary.opacity(0.82))
-        .padding(.horizontal, text.isEmpty ? 10 : 12)
+        .padding(.horizontal, text.isEmpty ? 10 : (fixedWidth == nil ? 12 : 4))
+        .frame(width: fixedWidth)
         .frame(minHeight: 40)
         .liquidGlassButton(.capsule, selected: active, accent: SettingsStore.shared.accent.color, insetY: 4)
         .contentShape(Capsule())
     }
 
     private func replyRow(_ reply: Comment) -> some View {
-        HStack(alignment: .top, spacing: 6) {
+        let location = (SettingsStore.shared.replyShowLocation && SettingsStore.shared.replyShowIP && reply.location != "置顶")
+            ? reply.location : ""
+        let authorBadge = AuthorBadgeStore.shared.badges[reply.authorMid]
+        return HStack(alignment: .top, spacing: 6) {
             AsyncAvatar(url: reply.avatar, size: 22)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(reply.author)
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(reply.isUploader ? uploaderNameColor : Color.primary)
+                    if let official = authorBadge?.officialVerify, official.isVerified {
+                        OfficialVerifyBadge(type: official.type, size: 12)
+                    }
                     LevelBadge(level: reply.level, isVip: reply.isVip)
                 }
                 CommentRichText(content: reply.content, emotes: reply.emotes, fontSize: 13, lineLimit: nil)
                     .foregroundStyle(.secondary)
+                if !location.isEmpty {
+                    Text(location)
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
             }
             Spacer(minLength: 0)
         }

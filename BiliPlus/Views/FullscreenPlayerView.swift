@@ -15,6 +15,7 @@ struct FullscreenPlayerView: View {
     @State private var controlsVisible = true
     @State private var showMore = false
     @State private var showDanmakuSettings = false
+    @State private var downloadRequest: DownloadRequest?
     @State private var notice: String?
     /// 上下滑调亮度前的原始亮度，离开全屏时恢复
     @State private var brightnessBeforeGesture: CGFloat?
@@ -206,6 +207,7 @@ struct FullscreenPlayerView: View {
         .sheet(isPresented: $showDanmakuSettings) {
             NavigationStack { DanmakuSettingsView() }
         }
+        .sheet(item: $downloadRequest) { DownloadQualitySheet(request: $0) }
         .animation(reduceMotion ? nil : MotionToken.menu, value: showMore)
         .onAppear {
             if ProcessInfo.processInfo.arguments.contains("--screenshot-fullscreen-more") {
@@ -365,9 +367,17 @@ struct FullscreenPlayerView: View {
             .buttonStyle(.plain)
 
             Button {
+                showMore = false
+                NotificationCenter.default.post(name: .biliPlusRefreshDanmaku, object: nil)
+                flash("正在刷新弹幕…")
+            } label: {
+                fsRow(symbol: "arrow.clockwise", title: "刷新弹幕", detail: nil, chevron: false)
+            }
+            .buttonStyle(.plain)
+
+            Button {
                 let cid = currentCID
-                DownloadManager.shared.enqueue(video, cid: cid, quality: SettingsStore.shared.downloadQuality)
-                flash("已开始下载")
+                downloadRequest = DownloadRequest(video: video, cid: cid)
             } label: {
                 fsRow(symbol: "arrow.down.circle", title: "下载", detail: SettingsStore.shared.downloadQuality, chevron: false)
             }
@@ -395,7 +405,10 @@ struct FullscreenPlayerView: View {
                 fsExpandableRow(id: "quality", symbol: "rectangle.on.rectangle.angled", title: "清晰度",
                                 detail: PlayerStore.shared.playerQualityOptions.first { $0.qn == PlayerStore.shared.playerQualityQN }?.label,
                                 options: PlayerStore.shared.playerQualityOptions.map { ($0.label, $0.qn) },
-                                isSelected: { $0 == PlayerStore.shared.playerQualityQN }) { qn in
+                                isSelected: { $0 == PlayerStore.shared.playerQualityQN },
+                                badgeFor: { qn in
+                                    PlayerStore.shared.playerQualityOptions.first { $0.qn == qn }?.requiresVip ?? false
+                                }) { qn in
                     PlayerStore.shared.playerSelectQuality?(qn)
                 }
             }
@@ -418,7 +431,7 @@ struct FullscreenPlayerView: View {
     @State private var expandedRow: String?
 
     @ViewBuilder
-    private func fsExpandableRow<T: Equatable>(id: String, symbol: String, title: String, detail: String?, options: [(String, T)], isSelected: @escaping (T) -> Bool, onSelect: @escaping (T) -> Void) -> some View {
+    private func fsExpandableRow<T: Equatable>(id: String, symbol: String, title: String, detail: String?, options: [(String, T)], isSelected: @escaping (T) -> Bool, badgeFor: ((T) -> Bool)? = nil, onSelect: @escaping (T) -> Void) -> some View {
         Button {
             withAnimation(reduceMotion ? nil : MotionToken.ui) {
                 expandedRow = expandedRow == id ? nil : id
@@ -443,6 +456,10 @@ struct FullscreenPlayerView: View {
                                 .frame(width: 18)
                             Text(label).font(.subheadline).foregroundStyle(.primary)
                             Spacer(minLength: 4)
+                            if let badgeFor, badgeFor(value) {
+                                VipBigBadge(size: 16)
+                                    .accessibilityHidden(true)
+                            }
                         }
                         .padding(.horizontal, 10)
                         .frame(minHeight: 40)

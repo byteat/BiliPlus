@@ -105,7 +105,7 @@ struct DanmakuOverlay: View {
                     guard bottomFreeAt <= item.time else { continue }
                     bottomFreeAt = item.time + 4
                     result.append(Scheduled(id: item.id, item: item, lane: 0, width: width, start: item.time, duration: 4))
-                case .unsupported:
+                case .unsupported, .advanced:
                     continue
                 }
             }
@@ -170,8 +170,25 @@ struct DanmakuOverlay: View {
         // 弹幕屏蔽规则（设置 → 弹幕设置）：关键词 + 正则；规则或输入变化时缓存键随之变化，立即重新排班
         let blockKeywords = SettingsStore.shared.danmakuBlockKeywords
         let blockRegex = SettingsStore.shared.danmakuBlockRegex
-        let blockKey = blockKeywords + "\u{1F}" + blockRegex
-        let visible = DanmakuBlockFilter.apply(items, keywords: blockKeywords, regexPattern: blockRegex)
+        let blockWeight = SettingsStore.shared.danmakuWeight
+        let blockTypes = SettingsStore.shared.danmakuBlockTypes
+        let syncedRules = SettingsStore.shared.danmakuSyncedRules
+        let selfUID = AccountStore.shared.isSignedIn ? AccountStore.shared.profile.mid : 0
+        let blockKey = [
+            blockKeywords, blockRegex, "\(blockWeight)",
+            blockTypes.sorted().map(String.init).joined(separator: ","),
+            syncedRules.map { "\($0.type):\($0.filter)" }.joined(separator: "|"),
+            "\(selfUID)",
+        ].joined(separator: "\u{1F}")
+        let visible = DanmakuBlockFilter.apply(
+            items,
+            keywords: blockKeywords,
+            regexPattern: blockRegex,
+            weight: blockWeight,
+            blockTypes: blockTypes,
+            syncedRules: syncedRules,
+            selfUID: selfUID
+        )
         return cache.entries(
             items: visible,
             size: size,
@@ -349,8 +366,7 @@ struct DanmakuOverlay: View {
     }
 }
 
-/// 弹幕屏蔽规则：关键词（逗号/空格/换行分隔，大小写不敏感）与正则（每行一个，非法正则忽略）。
-/// 注：当前弹幕来自 protobuf 分段接口，未解析发送者 uid，因此「用户黑名单」不在本实现范围内。
+/// 弹幕屏蔽规则：本地关键词/正则 + 云端同步规则 + 智能云屏蔽等级 + 按类型屏蔽 + midHash 用户屏蔽。
 enum DanmakuBlockFilter {
     static func keywords(from raw: String) -> [String] {
         raw.split(whereSeparator: { $0 == "," || $0 == "，" || $0 == " " || $0 == "\n" || $0 == "、" })
@@ -365,11 +381,46 @@ enum DanmakuBlockFilter {
             .compactMap { pattern in (try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])) }
     }
 
-    static func apply(_ items: [DanmakuItem], keywords rawKeywords: String, regexPattern rawRegex: String) -> [DanmakuItem] {
-        let keywords = keywords(from: rawKeywords)
-        let regexes = regexes(from: rawRegex)
-        guard !keywords.isEmpty || !regexes.isEmpty else { return items }
+    static func apply(
+        _ items: [DanmakuItem],
+        keywords rawKeywords: String,
+        regexPattern rawRegex: String,
+        weight: Int = 0,
+        blockTypes: Set<Int> = [],
+        syncedRules: [DanmakuFilterRule] = [],
+        selfUID: Int = 0
+    ) -> [DanmakuItem] {
+        var keywords = keywords(from: rawKeywords)
+        var regexPatterns = rawRegex.split(separator: "\n").map(String.init).filter { !$0.isEmpty }
+        var blockedHashes: Set<String> = []
+        for rule in syncedRules {
+            switch rule.type {
+            case 0: keywords.append(rule.filter)
+            case 1: regexPatterns.append(rule.filter)
+            case 2: blockedHashes.insert(rule.filter)
+            default: break
+            }
+        }
+        let regexes = regexPatterns.compactMap { raw -> NSRegularExpression? in
+            // PiliPlus 规则格式 /pattern/（忽略大小写）
+            let pattern = raw.hasPrefix("/") && raw.hasSuffix("/") && raw.count > 2
+                ? String(raw.dropFirst().dropLast()) : raw
+            return try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive])
+        }
+        let ownHash = selfUID > 0 ? DanmakuCRC32.hex("\(selfUID)") : ""
+        guard !keywords.isEmpty || !regexes.isEmpty || weight > 0 || !blockTypes.isEmpty || !blockedHashes.isEmpty else {
+            return items
+        }
         return items.filter { item in
+            // 跳过自己发的弹幕
+            if !ownHash.isEmpty, item.midHash == ownHash { return true }
+            if weight > 0, item.weight < weight { return false }
+            if blockTypes.contains(2), item.mode == .scrolling { return false }
+            if blockTypes.contains(5), item.mode == .top { return false }
+            if blockTypes.contains(4), item.mode == .bottom { return false }
+            if blockTypes.contains(6), item.colorful { return false }
+            if blockTypes.contains(7), item.modeRaw == 7 { return false }
+            if !blockedHashes.isEmpty, blockedHashes.contains(item.midHash) { return false }
             if keywords.contains(where: { item.content.localizedCaseInsensitiveContains($0) }) { return false }
             for regex in regexes {
                 let range = NSRange(location: 0, length: (item.content as NSString).length)

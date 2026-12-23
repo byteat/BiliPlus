@@ -32,7 +32,7 @@ struct HomeSettingsView: View {
                     Text("标题关键词屏蔽").font(.body)
                     Spacer()
                     TextField("逗号分隔", text: settingsBinding(\.recommendTitleKeywords))
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(.center)
                         .autocorrectionDisabled()
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -52,7 +52,7 @@ struct HomeSettingsView: View {
                     Text("分区关键词屏蔽").font(.body)
                     Spacer()
                     TextField("逗号分隔，如 王者荣耀,原神", text: settingsBinding(\.recommendPartitionKeywords))
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(.center)
                         .autocorrectionDisabled()
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -345,7 +345,7 @@ struct LayoutSettingsView: View {
                 RowDivider()
                 PlainPickerRow(
                     title: "UP 空间默认标签",
-                    options: [("投稿", "uploads"), ("主页", "home"), ("动态", "dynamics"), ("收藏", "favorites")],
+                    options: [("投稿", "uploads"), ("动态", "dynamics"), ("收藏", "favorites")],
                     selection: settingsBinding(\.userProfileDefaultTab)
                 )
             }
@@ -479,6 +479,7 @@ struct PlaybackSettingsView: View {
 // MARK: - 弹幕设置
 
 struct DanmakuSettingsView: View {
+    @State private var showSyncRules = false
     private let colors: [(String, String)] = [
         ("白色", "#FFFFFF"), ("红色", "#FE0302"), ("黄色", "#FFD302"),
         ("绿色", "#00CD00"), ("蓝色", "#4266BE"), ("粉色", "#CC0273"),
@@ -552,7 +553,7 @@ struct DanmakuSettingsView: View {
                     Text("关键词屏蔽").font(.body)
                     Spacer()
                     TextField("逗号分隔", text: settingsBinding(\.danmakuBlockKeywords))
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(.center)
                         .autocorrectionDisabled()
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -567,7 +568,7 @@ struct DanmakuSettingsView: View {
                     Text("正则屏蔽").font(.body)
                     Spacer()
                     TextField("每行一个正则", text: settingsBinding(\.danmakuBlockRegex))
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(.center)
                         .autocorrectionDisabled()
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -577,9 +578,60 @@ struct DanmakuSettingsView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
+                RowDivider()
+                PlainSliderRow(
+                    title: "智能云屏蔽等级",
+                    value: Binding(
+                        get: { Double(SettingsStore.shared.danmakuWeight) },
+                        set: { SettingsStore.shared.danmakuWeight = Int($0.rounded()) }
+                    ),
+                    range: 0...11,
+                    step: 1
+                ) { "\(Int($0)) 级 · 屏蔽低于此权重" }
+                RowDivider()
+                ForEach(Array(danmakuBlockTypeOptions.enumerated()), id: \.element.0) { index, option in
+                    PlainToggleRow(
+                        title: "屏蔽\(option.1)",
+                        isOn: Binding(
+                            get: { SettingsStore.shared.danmakuBlockTypes.contains(option.0) },
+                            set: { enabled in
+                                if enabled { SettingsStore.shared.danmakuBlockTypes.insert(option.0) }
+                                else { SettingsStore.shared.danmakuBlockTypes.remove(option.0) }
+                            }
+                        )
+                    )
+                    if index < danmakuBlockTypeOptions.count - 1 { RowDivider() }
+                }
+                RowDivider()
+                Button {
+                    showSyncRules = true
+                } label: {
+                    HStack {
+                        Text("同步屏蔽词").font(.body)
+                        Spacer()
+                        Text("\(SettingsStore.shared.danmakuSyncedRules.count) 条规则")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("danmaku-sync-rules")
             }
-            SettingsFooterText(text: "命中关键词或正则的弹幕渲染时被过滤，改动即时生效；来源为 protobuf 分段接口未解析发送者 uid，暂不支持按用户屏蔽。")
+            SettingsFooterText(text: "本地关键词/正则与云端同步屏蔽词合并生效；智能云屏蔽按弹幕权重过滤，按类型可屏蔽滚动/顶部/底部/彩色/高级弹幕。")
         }
+        .sheet(isPresented: $showSyncRules) {
+            NavigationStack { DanmakuBlockRulesView() }
+        }
+    }
+
+    private var danmakuBlockTypeOptions: [(Int, String)] {
+        [(2, "滚动弹幕"), (5, "顶部弹幕"), (4, "底部弹幕"), (6, "彩色弹幕"), (7, "高级弹幕")]
     }
 
     private var preview: some View {
@@ -596,6 +648,131 @@ struct DanmakuSettingsView: View {
             }
         }
         .frame(height: 110)
+    }
+}
+
+/// 云端同步屏蔽词管理：拉取 /x/dm/filter/user、新增与删除规则，与本地规则合并生效
+private struct DanmakuBlockRulesView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var rules: [DanmakuFilterRule] = SettingsStore.shared.danmakuSyncedRules
+    @State private var message = ""
+    @State private var showMessage = false
+    @State private var loading = false
+    @State private var newType = 0
+    @State private var newFilter = ""
+
+    private let typeOptions: [(Int, String)] = [(0, "关键词"), (1, "正则"), (2, "用户")]
+
+    var body: some View {
+        List {
+            Section("新增规则") {
+                Picker("类型", selection: $newType) {
+                    ForEach(typeOptions, id: \.0) { Text($0.1).tag($0.0) }
+                }
+                HStack {
+                    TextField(newType == 2 ? "用户 UID 或 midHash" : (newType == 1 ? "正则表达式" : "关键词"), text: $newFilter)
+                        .multilineTextAlignment(.center)
+                        .autocorrectionDisabled()
+                    Button("添加") { Task { await addRule() } }
+                        .disabled(newFilter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || loading)
+                }
+            }
+            Section("云端规则（\(rules.count)）") {
+                if rules.isEmpty {
+                    Text(AccountStore.shared.isSignedIn ? "暂无云端屏蔽规则，点右上角拉取" : "请先登录后拉取云端屏蔽规则")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(rules) { rule in
+                        HStack(spacing: 8) {
+                            Text(typeLabel(rule.type))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 36, alignment: .leading)
+                            Text(rule.filter)
+                                .font(.subheadline)
+                                .lineLimit(2)
+                            Spacer(minLength: 4)
+                            Button(role: .destructive) {
+                                Task { await deleteRule(rule) }
+                            } label: {
+                                Image(systemName: "trash")
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("删除规则 \(rule.filter)")
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .background(WallpaperBackground())
+        .navigationTitle("同步屏蔽词")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task { await fetchRules() }
+                } label: {
+                    if loading { ProgressView().controlSize(.small) }
+                    else { Text("拉取") }
+                }
+                .disabled(loading)
+            }
+        }
+        .alert("提示", isPresented: $showMessage) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(message)
+        }
+        .task { await fetchRules() }
+    }
+
+    private func typeLabel(_ type: Int) -> String {
+        switch type {
+        case 0: return "关键词"
+        case 1: return "正则"
+        case 2: return "用户"
+        default: return "其他"
+        }
+    }
+
+    @MainActor
+    private func fetchRules() async {
+        loading = true
+        defer { loading = false }
+        let page = await BiliService.shared.danmakuFilterRules()
+        if page.success {
+            rules = page.rules
+            SettingsStore.shared.danmakuSyncedRules = page.rules
+        } else {
+            message = page.message
+            showMessage = true
+        }
+    }
+
+    @MainActor
+    private func addRule() async {
+        loading = true
+        defer { loading = false }
+        let result = await BiliService.shared.addDanmakuFilterRule(type: newType, filter: newFilter)
+        message = result.message
+        showMessage = true
+        if result.ok {
+            newFilter = ""
+            await fetchRules()
+        }
+    }
+
+    @MainActor
+    private func deleteRule(_ rule: DanmakuFilterRule) async {
+        loading = true
+        defer { loading = false }
+        let result = await BiliService.shared.deleteDanmakuFilterRules(ids: [rule.id])
+        message = result.message
+        showMessage = true
+        if result.ok { await fetchRules() }
     }
 }
 
@@ -629,7 +806,7 @@ struct ReplySettingsView: View {
                     Text("评论关键词屏蔽").font(.body)
                     Spacer()
                     TextField("逗号分隔", text: settingsBinding(\.replyKeywordFilter))
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(.center)
                         .autocorrectionDisabled()
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
@@ -682,7 +859,7 @@ struct DynamicSettingsView: View {
                     Text("动态关键词过滤").font(.body)
                     Spacer()
                     TextField("以逗号分隔", text: settingsBinding(\.dynKeywordFilter))
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(.center)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .padding(.horizontal, 10)
@@ -783,7 +960,7 @@ struct SponsorBlockView: View {
                     Text("自定义空降服务器").font(.body)
                     Spacer()
                     TextField("留空使用内置", text: settingsBinding(\.skipServer))
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(.center)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
@@ -795,7 +972,7 @@ struct SponsorBlockView: View {
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
             }
-            SettingsFooterText(text: "默认仅跳过「恰饭广告」片段。")
+            SettingsFooterText(text: "默认仅跳过「恰饭广告」片段；留空使用内置主节点 https://bsb.prts.cc，已填写时以自定义服务器为准。")
         }
     }
 }
@@ -972,7 +1149,7 @@ struct NetworkSettingsView: View {
                     Text("代理").font(.body)
                     Spacer()
                     TextField("host:port", text: settingsBinding(\.proxyHost))
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(.center)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .padding(.horizontal, 10)
@@ -1117,32 +1294,46 @@ struct StorageSettingsView: View {
 
 // MARK: - 关于
 
+/// 直接加载真实 AppIcon 资源，84×84、圆角 18.8pt，不填渐变底色
+private struct AboutAppIcon: View {
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                RoundedRectangle(cornerRadius: 18.8, style: .continuous)
+                    .fill(Color(uiColor: .secondarySystemFill))
+            }
+        }
+        .frame(width: 84, height: 84)
+        .clipShape(RoundedRectangle(cornerRadius: 18.8, style: .continuous))
+        .shadow(color: .black.opacity(0.18), radius: 8, y: 4)
+        .task { image = Self.load() }
+    }
+
+    private static func load() -> UIImage? {
+        if let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconName") as? String,
+           let icon = UIImage(named: name) {
+            return icon
+        }
+        if let icon = UIImage(named: "AppIcon") { return icon }
+        if let path = Bundle.main.path(forResource: "appicon-1024", ofType: "png"),
+           let icon = UIImage(contentsOfFile: path) {
+            return icon
+        }
+        return nil
+    }
+}
+
 struct AboutView: View {
     var body: some View {
         SettingsPageScaffold(title: L10n.t("关于 BiliPlus", "About BiliPlus")) {
             VStack(spacing: 12) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 22, style: .continuous)
-                        .fill(
-                            LinearGradient(
-                                colors: [SettingsStore.shared.accent.color, SettingsStore.shared.accent.color.opacity(0.65)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                        .frame(width: 84, height: 84)
-                    // 与实际 AppIcon 一致：电视轮廓 + 播放三角
-                    ZStack {
-                        Image(systemName: "tv.fill")
-                            .font(.system(size: 52, weight: .semibold))
-                            .foregroundStyle(.white)
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 18, weight: .bold))
-                            .foregroundStyle(SettingsStore.shared.accent.color)
-                            .offset(y: 1)
-                    }
-                }
-                .shadow(color: SettingsStore.shared.accent.color.opacity(0.3), radius: 12, y: 6)
+                AboutAppIcon()
                 Text("BiliPlus")
                     .font(.title2.bold())
                 Text("版本 \(AppVersion.short) (Build \(AppVersion.build))")

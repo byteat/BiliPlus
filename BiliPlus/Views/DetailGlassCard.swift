@@ -19,7 +19,6 @@ struct DetailGlassCard<Content: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        let transparency = SettingsStore.shared.detailCardGlassOpacity
         content
             .background {
                 DetailGlassBackground(shape: AnyShape(shape))
@@ -37,16 +36,26 @@ struct DetailGlassCard<Content: View>: View {
 struct DetailGlassBackground: View {
     let shape: AnyShape
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         if reduceTransparency {
             shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
         } else {
             ZStack {
-                // 可调遮挡层：transparency 越高越透，背后封面图透出越多（与卡片共用同一设置项）
-                shape.fill(Color(uiColor: .systemBackground).opacity(1 - SettingsStore.shared.detailCardGlassOpacity))
-                // 真正的玻璃材质层，采样其下方的封面图
-                shape.glassEffect(Glass.regular, in: shape)
+                if colorScheme == .dark {
+                    // 深色：玻璃采样下方沉浸底色后叠加压暗层，避免卡片发白发灰、与沉浸背景形成断层
+                    let opacity = SettingsStore.shared.detailCardGlassOpacity
+                    shape.fill(Color.black.opacity(0.30 + (1 - opacity) * 0.24))
+                    shape.glassEffect(Glass.regular, in: shape)
+                    shape.fill(Color.black.opacity(0.50))
+                } else {
+                    // 可调遮挡层：transparency 越高越透，背后封面图透出越多（与卡片共用同一设置项）
+                    shape.fill(Color(uiColor: .systemBackground).opacity(1 - SettingsStore.shared.detailCardGlassOpacity))
+                    // 真正的玻璃材质层，采样其下方的封面图
+                    shape.glassEffect(Glass.regular, in: shape)
+                    shape.fill(Color.white.opacity(0.26))
+                }
             }
         }
     }

@@ -36,18 +36,19 @@ struct AudioOnlyPlayerView: View {
                 WallpaperBackground()
 
                 if let video {
-                    VStack(spacing: 0) {
-                        header
-                        ScrollView(.vertical, showsIndicators: false) {
-                            VStack(spacing: 20) {
-                                cover(video)
+                    GeometryReader { geo in
+                        VStack(spacing: 0) {
+                            header
+                            VStack(spacing: 14) {
+                                cover(video, containerWidth: geo.size.width - 40)
                                 information(video)
                                 statistics(video)
+                                Spacer(minLength: 0)
                                 controls
                             }
                             .padding(.horizontal, 20)
-                            .padding(.top, 12)
-                            .padding(.bottom, 32)
+                            .padding(.top, 8)
+                            .padding(.bottom, 12)
                         }
                     }
                 } else {
@@ -64,6 +65,10 @@ struct AudioOnlyPlayerView: View {
             guard PlayerStore.shared.sleepAfterCurrent else { return }
             PlayerStore.shared.close()
             PlayerStore.shared.audioOnly = false
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
+            // 听视频期间进后台兜底停一次自动画中画，音频由后台音频会话继续播放
+            PlayerPictureInPictureRef.shared.suppressPiPIfNeeded()
         }
     }
 
@@ -94,24 +99,24 @@ struct AudioOnlyPlayerView: View {
             Button {
                 showSleep = true
             } label: {
-                Image(systemName: "moon.zzz")
+                Image(systemName: sleepActive ? "moon.zzz.fill" : "moon.zzz")
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(sleepActive ? SettingsStore.shared.accent.color : .primary)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(PressableButtonStyle())
-            .accessibilityLabel("定时退出")
+            .accessibilityLabel(sleepActive ? "定时退出已启用，\(sleepStatusText)" : "定时退出")
         }
         .padding(.horizontal, 10)
     }
 
     // MARK: - 封面与信息
 
-    private func cover(_ video: Video) -> some View {
+    private func cover(_ video: Video, containerWidth: CGFloat) -> some View {
         CoverImage(url: video.coverURL, cornerRadius: 22, expand: false, tapToZoom: true)
-            .frame(width: 220, height: 124)
-            .aspectRatio(16 / 9, contentMode: .fit)
+            .frame(width: coverWidth(containerWidth), height: coverWidth(containerWidth) * 9 / 16)
+            .clipped()
             .overlay {
                 RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .stroke(Color(uiColor: .separator), lineWidth: 0.5)
@@ -120,18 +125,23 @@ struct AudioOnlyPlayerView: View {
             .accessibilityLabel("视频封面")
     }
 
+    private func coverWidth(_ containerWidth: CGFloat) -> CGFloat {
+        // 80% 屏宽（iPhone 17 402pt → 约 321.6pt），不写死机型尺寸
+        containerWidth * 0.80
+    }
+
     private func information(_ video: Video) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             Text(video.title)
-                .font(.headline)
+                .font(.title3.bold())
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
 
             HStack(spacing: 6) {
-                AsyncAvatar(url: video.uploader.face, size: 22)
+                AsyncAvatar(url: video.uploader.face, size: 34)
                 Text(video.uploader.name)
-                    .font(.footnote)
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
                     .lineLimit(nil)
@@ -146,7 +156,7 @@ struct AudioOnlyPlayerView: View {
                 }
                 // 已显示完整发布时间（含时分），不再重复显示 relativeDate
             }
-            .font(.caption2)
+            .font(.footnote)
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
         }
@@ -181,14 +191,14 @@ struct AudioOnlyPlayerView: View {
     private func statContent(symbol: String, count: Int) -> some View {
         VStack(spacing: 4) {
             Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
+                .font(.system(size: 20, weight: .medium))
                 .foregroundStyle(.primary)
             Text(compactNumber(count))
-                .font(.caption2.weight(.medium))
+                .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
         }
-        .frame(maxWidth: .infinity, minHeight: 44)
+        .frame(maxWidth: .infinity, minHeight: 50)
         .contentShape(Rectangle())
     }
 
@@ -214,6 +224,7 @@ struct AudioOnlyPlayerView: View {
                 }
             )
             .tint(SettingsStore.shared.accent.color)
+            .frame(height: 40)
             .accessibilityLabel("播放进度")
             .accessibilityValue("\(timeText(Int(current))) / \(timeText(Int(total)))")
 
@@ -222,34 +233,62 @@ struct AudioOnlyPlayerView: View {
                 Spacer()
                 Text(timeText(Int(total)))
             }
-            .font(.caption2)
+            .font(.footnote)
             .foregroundStyle(.secondary)
             .monospacedDigit()
 
             // 主播放控件单独一行：后退 / 播放 / 前进
-            HStack(spacing: 36) {
-                circleButton("gobackward.10", label: "后退 10 秒") { seek(by: -10) }
+            HStack(spacing: 52) {
+                circleButton("gobackward.10", label: "后退 10 秒", size: 52) { seek(by: -10) }
 
                 circleButton(
                     PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill",
                     label: PlayerStore.shared.isPlaying ? "暂停" : "播放",
-                    size: 62
+                    size: 72
                 ) {
                     PlayerStore.shared.toggle()
                 }
 
-                circleButton("goforward.10", label: "前进 10 秒") { seek(by: 10) }
+                circleButton("goforward.10", label: "前进 10 秒", size: 52) { seek(by: 10) }
             }
             .frame(maxWidth: .infinity)
 
             // 辅助控件单独一行：倍速 / 播放列表 / 定时退出
-            HStack(spacing: 40) {
+            HStack(spacing: 48) {
                 speedButton
-                circleButton("list.bullet", label: "播放列表") { showPlaylist = true }
-                circleButton("moon.zzz", label: "定时退出") { showSleep = true }
+                circleButton("list.bullet", label: "播放列表", size: 48) { showPlaylist = true }
+                sleepButton
             }
             .frame(maxWidth: .infinity)
         }
+    }
+
+    private var sleepButton: some View {
+        Button { showSleep = true } label: {
+            VStack(spacing: 2) {
+                Image(systemName: sleepActive ? "moon.zzz.fill" : "moon.zzz")
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(sleepActive ? SettingsStore.shared.accent.color : .primary)
+                Text(sleepActive ? sleepStatusText : "定时")
+                    .font(.caption2.weight(.medium))
+                    .foregroundStyle(sleepActive ? SettingsStore.shared.accent.color : .secondary)
+                    .lineLimit(1)
+            }
+            .frame(width: 56, height: 56)
+            .appGlass(.circle)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .accessibilityLabel(sleepActive ? "定时退出已启用，\(sleepStatusText)，点按调整" : "定时退出")
+    }
+
+    private var sleepStatusText: String {
+        if PlayerStore.shared.sleepAfterCurrent { return "播完" }
+        if let deadline = PlayerStore.shared.sleepDeadline {
+            let minutes = max(1, Int(ceil(deadline.timeIntervalSinceNow / 60)))
+            return "\(minutes)分"
+        }
+        return "定时"
     }
 
     private var speedButton: some View {
@@ -259,9 +298,9 @@ struct AudioOnlyPlayerView: View {
             PlayerStore.shared.setSpeed(options[(index + 1) % options.count])
         } label: {
             Text(speedText(PlayerStore.shared.speed))
-                .font(.caption2.weight(.semibold))
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(.primary)
-                .frame(width: 44, height: 44)
+                .frame(width: 48, height: 48)
                 .appGlass(.circle)
                 .contentShape(Rectangle())
         }

@@ -304,7 +304,12 @@ struct VideoAmbientBackground: View {
 
     var body: some View {
         ZStack {
-            WallpaperBackground()
+            // 深色模式初始即纯黑，首帧取色完成前不会出现亮色白闪
+            if colorScheme == .dark {
+                Color.black
+            } else {
+                WallpaperBackground()
+            }
             if !reduceTransparency, let image = sampler.ambientBlurImage {
                 GeometryReader { geo in
                     Image(uiImage: image)
@@ -317,19 +322,19 @@ struct VideoAmbientBackground: View {
                         .clipped()
                 }
                 .ignoresSafeArea()
-                (colorScheme == .dark ? Color.black : Color.white)
-                    // 深色下压暗亮色视频取色，避免下部背景发亮破坏对比度（浅色保持原样）
-                    .opacity(colorScheme == .dark ? 0.82 : 0.30)
-                    .ignoresSafeArea()
-                if colorScheme == .dark {
-                    // 从下往上再压暗，让深色详情页下部接近深灰/黑，仅保留轻微视频取色
-                    LinearGradient(
-                        colors: [Color.black.opacity(0), Color.black.opacity(0.28)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .ignoresSafeArea()
-                }
+            }
+            (colorScheme == .dark ? Color.black : Color.white)
+                // 深色下压暗亮色视频取色，确保首帧前后对比度一致（浅色保持原样）
+                .opacity(colorScheme == .dark ? 0.82 : (sampler.ambientBlurImage == nil ? 0 : 0.30))
+                .ignoresSafeArea()
+            if colorScheme == .dark {
+                // 从下往上再压暗，让深色详情页下部接近深灰/黑，仅保留轻微视频取色
+                LinearGradient(
+                    colors: [Color.black.opacity(0), Color.black.opacity(0.28)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
             }
         }
         .ignoresSafeArea()

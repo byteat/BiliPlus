@@ -1,10 +1,11 @@
 import Foundation
 
-struct DanmakuItem: Identifiable, Hashable {
-    enum Mode: Int {
+struct DanmakuItem: Identifiable, Hashable, Codable {
+    enum Mode: Int, Codable {
         case scrolling = 1
         case bottom = 4
         case top = 5
+        case advanced = 7
         case unsupported = 0
     }
 
@@ -14,9 +15,40 @@ struct DanmakuItem: Identifiable, Hashable {
     let fontScale: Int
     let color: UInt32
     let content: String
+    /// 原始弹幕类型（用于识别 mode=7 高级弹幕）
+    var modeRaw: Int = 1
+    /// 智能云屏蔽权重（protobuf field 9）
+    var weight: Int = 0
+    /// 发送者 midHash（protobuf field 6，CRC32 hex）
+    var midHash: String = ""
+    /// 是否彩色/会员弹幕（protobuf field 24）
+    var colorful: Bool = false
 
     var isRenderable: Bool {
         mode == .scrolling || mode == .bottom || mode == .top
+    }
+}
+
+/// midHash 与同步用户屏蔽规则共用的 IEEE CRC32（对齐 PiliPlus getCrc32）
+enum DanmakuCRC32 {
+    static func hex(_ text: String) -> String {
+        let table: [UInt32] = {
+            var result = [UInt32](repeating: 0, count: 256)
+            for i in 0..<256 {
+                var c = UInt32(i)
+                for _ in 0..<8 {
+                    c = (c & 1) == 1 ? (0xEDB88320 ^ (c >> 1)) : (c >> 1)
+                }
+                result[i] = c
+            }
+            return result
+        }()
+        var crc: UInt32 = 0xFFFFFFFF
+        for byte in Array(text.utf8) {
+            crc = table[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8)
+        }
+        crc ^= 0xFFFFFFFF
+        return String(crc, radix: 16)
     }
 }
 
@@ -123,6 +155,9 @@ enum DanmakuDecoder {
         var fontSize: UInt64 = 25
         var color: UInt64 = 0xFFFFFF
         var content = ""
+        var weight: UInt64 = 0
+        var midHash = ""
+        var colorful: UInt64 = 0
         do {
             while let tag = try reader.readTag() {
                 switch (tag.field, tag.wire) {
@@ -136,8 +171,14 @@ enum DanmakuDecoder {
                     fontSize = try reader.readVarint()
                 case (5, .varint):
                     color = try reader.readVarint()
+                case (6, .lengthDelimited):
+                    midHash = String(decoding: try reader.readBytes(), as: UTF8.self)
                 case (7, .lengthDelimited):
                     content = String(decoding: try reader.readBytes(), as: UTF8.self)
+                case (9, .varint):
+                    weight = try reader.readVarint()
+                case (24, .varint):
+                    colorful = try reader.readVarint()
                 default:
                     try reader.skip(tag.wire)
                 }
@@ -153,7 +194,11 @@ enum DanmakuDecoder {
             mode: DanmakuItem.Mode(rawValue: Int(modeRaw)) ?? .unsupported,
             fontScale: Int(fontSize),
             color: UInt32(truncatingIfNeeded: color),
-            content: trimmed
+            content: trimmed,
+            modeRaw: Int(modeRaw),
+            weight: Int(weight),
+            midHash: midHash,
+            colorful: colorful != 0
         )
     }
 }

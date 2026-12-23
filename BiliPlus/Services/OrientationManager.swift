@@ -5,6 +5,8 @@ import UIKit
 final class OrientationManager {
     static let shared = OrientationManager()
     private(set) var allowLandscape = false
+    /// 听视频页内存态竖屏锁：冷启动默认 false，为 true 时屏蔽重力感应自动横屏
+    private(set) var portraitLock = false
     /// 从全屏横屏回竖屏的转场期间为 true，供详情页避免因瞬时方向通知再次自动进全屏
     private(set) var isReturningToPortrait = false
     private var orientationTask: Task<Void, Never>?
@@ -23,6 +25,7 @@ final class OrientationManager {
     }
 
     func enterLandscape() {
+        guard !portraitLock else { return }
         NSLog("%@", "[Orientation] enterLandscape")
         allowLandscape = true
         isReturningToPortrait = false
@@ -34,6 +37,17 @@ final class OrientationManager {
             try? await Task.sleep(nanoseconds: 800_000_000)
             guard let self, !Task.isCancelled, self.allowLandscape else { return }
             await self.drive(toLandscape: true, mask: .landscapeRight, maxAttempts: 4, interval: 300_000_000)
+        }
+    }
+
+    /// 设置/解除听视频竖屏锁；加锁时强制回竖屏
+    func setPortraitLock(_ locked: Bool) {
+        guard portraitLock != locked else { return }
+        portraitLock = locked
+        if locked {
+            exitPortrait()
+        } else {
+            refreshSupportedOrientations()
         }
     }
 

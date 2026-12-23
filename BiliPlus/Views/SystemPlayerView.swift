@@ -25,9 +25,13 @@ struct SystemPlayerView: UIViewRepresentable {
         view.playerLayer.videoGravity = .resizeAspect
         view.backgroundColor = .black
         if allowsPiP, AVPictureInPictureController.isPictureInPictureSupported() {
-            let controller = AVPictureInPictureController(playerLayer: view.playerLayer)
-            context.coordinator.pip = controller
-            PlayerPictureInPictureRef.shared.controller = controller
+            if let controller = AVPictureInPictureController(playerLayer: view.playerLayer) {
+                if PlayerPictureInPictureRef.shared.autoPiPSuppressed {
+                    controller.canStartPictureInPictureAutomaticallyFromInline = false
+                }
+                context.coordinator.pip = controller
+                PlayerPictureInPictureRef.shared.controller = controller
+            }
         }
         return view
     }
@@ -64,4 +68,28 @@ final class PlayerLayerView: UIView {
 final class PlayerPictureInPictureRef {
     static let shared = PlayerPictureInPictureRef()
     weak var controller: AVPictureInPictureController?
+    /// 内存态自动 PiP 抑制（听视频页为 true，退出或冷启动自动恢复）
+    private(set) var autoPiPSuppressed = false
+    private var savedAutoPiP: Bool?
+
+    func setAutoPiPSuppressed(_ suppressed: Bool) {
+        guard autoPiPSuppressed != suppressed else { return }
+        autoPiPSuppressed = suppressed
+        guard let controller else { return }
+        if suppressed {
+            savedAutoPiP = controller.canStartPictureInPictureAutomaticallyFromInline
+            controller.canStartPictureInPictureAutomaticallyFromInline = false
+            if controller.isPictureInPictureActive { controller.stopPictureInPicture() }
+        } else {
+            controller.canStartPictureInPictureAutomaticallyFromInline = savedAutoPiP ?? true
+            savedAutoPiP = nil
+        }
+    }
+
+    /// 进后台兜底：听视频期间即使系统重新触发自动 PiP 也立即停止
+    func suppressPiPIfNeeded() {
+        guard autoPiPSuppressed, let controller else { return }
+        controller.canStartPictureInPictureAutomaticallyFromInline = false
+        if controller.isPictureInPictureActive { controller.stopPictureInPicture() }
+    }
 }

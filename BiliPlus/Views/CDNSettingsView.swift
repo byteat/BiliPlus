@@ -59,19 +59,12 @@ struct CDNSettingsView: View {
             SettingsFooterText(text: "测速对每条线路发送 HEAD 请求，记录首包耗时；不可达显示「不可达」。自动模式使用测速最快且可达的线路，手动模式使用你选中的线路。")
 
             SectionHeader(title: "手动线路")
-            // 每个候选线路是一枚可选玻璃按钮：选中项 = 强调色轻染玻璃 + 强调色对勾
-            GlassEffectContainer(spacing: 8) {
-                VStack(spacing: 8) {
-                    ForEach(CDNService.candidates) { cdn in
-                        glassChoiceRow(
-                            title: cdn.name,
-                            subtitle: cdn.host,
-                            selected: SettingsStore.shared.cdnMode == "manual" && SettingsStore.shared.selectedCDN == cdn.host
-                        ) {
-                            SettingsStore.shared.cdnMode = "manual"
-                            SettingsStore.shared.selectedCDN = cdn.host
-                        }
-                    }
+            // 19 条候选线路使用静态轻量列表行（零逐行 .glassEffect / .glass），
+            // 既避免巨型 GlassEffectContainer 造成点击失效与掉帧，也让选中态即时更新
+            SettingsGroup {
+                ForEach(Array(CDNService.candidates.enumerated()), id: \.element.id) { index, cdn in
+                    manualCDNRow(cdn)
+                    if index < CDNService.candidates.count - 1 { RowDivider() }
                 }
             }
             SettingsGroup {
@@ -79,7 +72,7 @@ struct CDNSettingsView: View {
                     Text("自定义域名").font(.body)
                     Spacer()
                     TextField("留空不使用", text: settingsBinding(\.customCDN))
-                        .multilineTextAlignment(.trailing)
+                        .multilineTextAlignment(.center)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
@@ -137,6 +130,37 @@ struct CDNSettingsView: View {
         let host = SettingsStore.shared.selectedCDN
         guard !host.isEmpty else { return "未选择，使用 B 站默认线路" }
         return CDNService.candidates.first { $0.host == host }?.name ?? host
+    }
+
+    private func manualCDNRow(_ cdn: BilibiliCDN) -> some View {
+        let selected = SettingsStore.shared.cdnMode == "manual" && SettingsStore.shared.selectedCDN == cdn.host
+        return Button {
+            SettingsStore.shared.cdnMode = "manual"
+            SettingsStore.shared.selectedCDN = cdn.host
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(cdn.name)
+                        .font(.body)
+                        .foregroundStyle(selected ? SettingsStore.shared.accent.color : .primary)
+                    Text(cdn.host)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(SettingsStore.shared.accent.color)
+                }
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? [.isSelected] : [])
+        .accessibilityIdentifier("cdn-manual-\(cdn.id)")
     }
 
     private func cdnRow(_ cdn: BilibiliCDN) -> some View {

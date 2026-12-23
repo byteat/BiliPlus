@@ -309,7 +309,9 @@ struct RootTabView: View {
             if let bvid = pendingDownloadBVID {
                 pendingDownloadBVID = nil
                 if let video = await BiliService.shared.video(bvid: bvid) {
-                    DownloadManager.shared.enqueue(video, quality: SettingsStore.shared.downloadQuality)
+                    let stream = await BiliService.shared.playStream(for: video, cid: nil)
+                    let qn = stream?.qualities.first { $0.label == SettingsStore.shared.downloadQuality }?.qn
+                    DownloadManager.shared.enqueue(video, quality: SettingsStore.shared.downloadQuality, preferredQN: qn)
                     if let delay = downloadPauseAfter {
                         try? await Task.sleep(for: .seconds(delay))
                         if let task = DownloadManager.shared.tasks.first {
@@ -447,22 +449,26 @@ struct RootTabView: View {
 // MARK: - UP 主空间 / 收藏类简单页面
 
 private enum UserProfileTab: String, CaseIterable, Identifiable {
-    case home = "主页"
     case uploads = "投稿"
     case dynamics = "动态"
     case favorites = "收藏"
     var id: String { rawValue }
 }
 
+private struct SpaceSharePayload: Identifiable {
+    let id = UUID()
+    let items: [Any]
+}
+
 struct UserProfileView: View {
     let uploader: Uploader
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var tab: UserProfileTab = {
         let args = ProcessInfo.processInfo.arguments
         if let index = args.firstIndex(of: "--screenshot-user-tab"), args.indices.contains(index + 1) {
             switch args[index + 1] {
-            case "home": return .home
             case "uploads": return .uploads
             case "dynamics": return .dynamics
             case "favorites": return .favorites
@@ -471,7 +477,6 @@ struct UserProfileView: View {
         }
         switch SettingsStore.shared.userProfileDefaultTab {
         case "dynamics": return .dynamics
-        case "home": return .home
         default: return .uploads
         }
     }()
@@ -500,9 +505,21 @@ struct UserProfileView: View {
     @State private var isLoadingFavorites = false
     @State private var favoritesLoaded = false
     @State private var showBlockConfirm = false
+    @FocusState private var searchFocused: Bool
+    @State private var showMoreMenu = false
+    @State private var sharePayload: SpaceSharePayload?
+    @State private var chatSession: IMSession?
+    @State private var showChargeSheet = false
+    @State private var chargeRank = ChargeRankPage(total: 0, items: [])
+    @State private var isLoadingCharge = false
+    @State private var chargeFailed = false
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isSelf: Bool {
+        uploader.id > 0 && uploader.id == AccountStore.shared.profile.mid
     }
 
     private var gridColumns: [GridItem] {
@@ -520,8 +537,6 @@ struct UserProfileView: View {
                 SegmentedPills(items: UserProfileTab.allCases, label: { $0.rawValue }, selection: $tab)
 
                 switch tab {
-                case .home:
-                    homeSection
                 case .uploads:
                     uploadsSection
                 case .dynamics:
@@ -536,19 +551,21 @@ struct UserProfileView: View {
         .background(WallpaperBackground())
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "搜索 TA 的投稿")
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索 TA 的内容")
+        .focused($searchFocused)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button(role: .destructive) {
-                        showBlockConfirm = true
-                    } label: {
-                        Label("拉黑 UP 主", systemImage: "hand.raised.fill")
-                    }
+                Button {
+                    withAnimation { showMoreMenu.toggle() }
                 } label: {
                     Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 18, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
                 }
+                .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel("更多操作")
+                .accessibilityIdentifier("space-more-button")
             }
         }
         .confirmationDialog("拉黑这个 UP 主？", isPresented: $showBlockConfirm, titleVisibility: .visible) {
@@ -556,6 +573,16 @@ struct UserProfileView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("将调用 B 站接口把该 UP 主加入黑名单，其内容将不再展示。")
+        }
+        .overlay(alignment: .topTrailing) { moreMenuLayer }
+        .sheet(item: $sharePayload) { payload in
+            NativeShareSheet(items: payload.items)
+        }
+        .sheet(isPresented: $showChargeSheet) {
+            chargeDetailSheet
+        }
+        .navigationDestination(item: $chatSession) { session in
+            ChatView(session: session)
         }
         .task(id: uploader.id) { await load(reset: true) }
         .task(id: tab) {
@@ -569,8 +596,8 @@ struct UserProfileView: View {
         .task(id: query) {
             guard query != lastQuery else { return }
             lastQuery = query
-            if tab != .uploads { return }
             if !trimmedQuery.isEmpty {
+                if tab != .uploads { tab = .uploads }
                 try? await Task.sleep(for: .milliseconds(350))
             }
             guard !Task.isCancelled else { return }
@@ -578,7 +605,7 @@ struct UserProfileView: View {
         }
         .refreshable {
             switch tab {
-            case .home, .uploads:
+            case .uploads:
                 await load(reset: true)
             case .dynamics:
                 await loadDynamics(reset: true)
@@ -590,55 +617,6 @@ struct UserProfileView: View {
             Button("好", role: .cancel) {}
         } message: {
             Text(notice)
-        }
-    }
-
-    // MARK: - 主页
-
-    @ViewBuilder
-    private var homeSection: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            GlassCard(cornerRadius: 18) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("资料")
-                        .font(.subheadline.weight(.semibold))
-                    infoRow("UID", "\(profile?.mid ?? uploader.id)")
-                    infoRow("等级", "LV\(profile?.level ?? 0)")
-                    infoRow("粉丝", compactNumber(profile?.follower ?? 0))
-                    infoRow("关注", compactNumber(profile?.following ?? 0))
-                    infoRow("投稿", "\(total)")
-                    if let sign = profile?.sign, !sign.isEmpty {
-                        Divider().opacity(0.4)
-                        Text(sign)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(14)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-
-            if !videos.isEmpty {
-                SectionHeader(title: "最新投稿")
-                LazyVGrid(columns: gridColumns, spacing: 14) {
-                    ForEach(videos.prefix(4)) { video in
-                        VideoCard(video: video)
-                    }
-                }
-            }
-        }
-    }
-
-    private func infoRow(_ title: String, _ value: String) -> some View {
-        HStack {
-            Text(title)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-            Spacer()
-            Text(value)
-                .font(.footnote.weight(.medium))
-                .monospacedDigit()
         }
     }
 
@@ -884,40 +862,76 @@ struct UserProfileView: View {
 
     private var header: some View {
         GlassCard(cornerRadius: 20) {
-            VStack(spacing: 12) {
-                HStack(spacing: 14) {
-                    AsyncAvatar(url: profile?.face ?? uploader.face, size: 68)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(displayName)
-                            .font(.title3.bold())
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(nil)
-                            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
+                    AsyncAvatar(url: profile?.face ?? uploader.face, size: 64)
+                    VStack(alignment: .leading, spacing: 5) {
+                        HStack(spacing: 5) {
+                            Text(displayName)
+                                .font(.title3.bold())
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let official = profile?.officialVerify, official.isVerified {
+                                OfficialVerifyBadge(type: official.type, size: 16)
+                            }
+                            if profile?.isVip == true {
+                                VipBigBadge(size: 16)
+                            }
+                        }
                         HStack(spacing: 6) {
-                            if let level = profile?.level, level > 0 {
-                                PillLabel("LV\(level)", symbol: "diamond.fill")
-                            }
+                            LevelBadge(level: profile?.level ?? 0, isVip: profile?.isVip ?? false)
                             if let p = profile, p.mid > 0 {
-                                PillLabel("UID \(p.mid)")
+                                Text("UID \(p.mid)")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
                             }
+                        }
+                        if let official = profile?.officialVerify, official.isVerified {
+                            Text(official.desc)
+                                .font(.caption2)
+                                .foregroundStyle(biliPink)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    Spacer(minLength: 4)
-                    if uploader.id > 0 {
+                    Spacer(minLength: 0)
+                }
+
+                if uploader.id > 0, !isSelf {
+                    HStack(spacing: 8) {
+                        Spacer(minLength: 0)
                         Button {
-                            toggleFollow()
+                            openChat()
                         } label: {
-                            Text(followed ? "已关注" : "+ 关注")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(followed ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .liquidGlassButton(.capsule, selected: followed, accent: SettingsStore.shared.accent.color, insetY: 4)
-                                .frame(minHeight: 44)
-                                .contentShape(Rectangle())
+                            Image(systemName: "envelope")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Color.primary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Circle())
                         }
                         .buttonStyle(PressableButtonStyle())
-                        .disabled(followBusy)
+                        .liquidGlassButton(.circle, insetY: 4)
+                        .accessibilityLabel("发私信")
+                        followButton
+                    }
+                } else if uploader.id > 0, isSelf {
+                    HStack {
+                        Spacer(minLength: 0)
+                        Button {
+                            shareUploader()
+                        } label: {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Color.primary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                        .liquidGlassButton(.circle, insetY: 4)
+                        .accessibilityLabel("分享空间")
                     }
                 }
 
@@ -929,16 +943,259 @@ struct UserProfileView: View {
                         .lineLimit(3)
                 }
 
-                if let p = profile, p.mid > 0 {
-                    HStack {
-                        stat("投稿", "\(total)")
-                        stat("粉丝", compactNumber(p.follower))
-                        stat("关注", compactNumber(p.following))
-                    }
-                }
+                if let p = profile, p.mid > 0 { spaceInfoSection(p) }
             }
             .padding(16)
         }
+    }
+
+    private var followButton: some View {
+        Button {
+            toggleFollow()
+        } label: {
+            Text(followed ? "已关注" : "+ 关注")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(followed ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 9)
+                .liquidGlassButton(.capsule, selected: followed, accent: SettingsStore.shared.accent.color, insetY: 4)
+                .frame(minWidth: 84, minHeight: 46)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableButtonStyle())
+        .disabled(followBusy)
+    }
+
+    private func spaceInfoSection(_ p: UploaderProfile) -> some View {
+        VStack(spacing: 8) {
+            HStack {
+                stat("投稿", "\(total)")
+                stat("粉丝", compactNumber(p.follower))
+                stat("关注", compactNumber(p.following))
+            }
+            Divider().opacity(0.35)
+            if !p.ipLocation.isEmpty {
+                infoRow("IP 属地", p.ipLocation, symbol: "location.fill")
+            }
+            if !p.realNameInfo.isEmpty {
+                infoRow("实名信息", p.realNameInfo, symbol: "person.badge.checkmark")
+            }
+            if !p.medalName.isEmpty {
+                infoRow(
+                    "粉丝勋章",
+                    p.medalLevel > 0 ? "\(p.medalName) LV\(p.medalLevel)" : p.medalName,
+                    symbol: "rosette",
+                    tint: biliPink
+                )
+            }
+            if p.chargeCount > 0 {
+                infoRow(
+                    "充电",
+                    "\(compactNumber(p.chargeCount)) 人充电",
+                    symbol: "bolt.heart.fill",
+                    tint: biliPink,
+                    chevron: true
+                ) {
+                    showChargeSheet = true
+                }
+            }
+            if p.officialVerify?.isVerified == true, let desc = p.officialVerify?.desc {
+                HStack(alignment: .top, spacing: 6) {
+                    OfficialVerifyBadge(type: p.officialVerify?.type ?? 0, size: 14)
+                    Text("认证：\(desc)")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func infoRow(
+        _ title: String,
+        _ value: String,
+        symbol: String? = nil,
+        tint: Color? = nil,
+        chevron: Bool = false,
+        action: (() -> Void)? = nil
+    ) -> some View {
+        let row = HStack(spacing: 6) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.caption2)
+                    .foregroundStyle(tint ?? .secondary)
+            }
+            Text(title)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            Text(value)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(tint ?? .primary)
+                .multilineTextAlignment(.trailing)
+                .lineLimit(2)
+            if chevron {
+                Image(systemName: "chevron.right")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .contentShape(Rectangle())
+        return Group {
+            if let action {
+                Button(action: action) { row }.buttonStyle(.plain)
+            } else {
+                row
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title) \(value)")
+        .accessibilityAddTraits(action == nil ? [] : .isButton)
+    }
+
+    // MARK: - 右上角窄菜单、充电详情、私信与分享
+
+    private var moreMenuLayer: some View {
+        Group {
+            if showMoreMenu {
+                ZStack(alignment: .topTrailing) {
+                    Color.black.opacity(0.001)
+                        .ignoresSafeArea()
+                        .onTapGesture { withAnimation { showMoreMenu = false } }
+                    GlassCard(cornerRadius: 16) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            moreMenuItem("分享UP主", "square.and.arrow.up") { shareUploader() }
+                            if !isSelf, uploader.id > 0 {
+                                moreMenuItem("发私信", "bubble.left.and.bubble.right") { openChat() }
+                            }
+                            moreMenuItem("搜索 TA 的内容", "magnifyingglass") {
+                                withAnimation { showMoreMenu = false }
+                                tab = .uploads
+                                searchFocused = true
+                            }
+                            if !isSelf, uploader.id > 0 {
+                                Divider().padding(.vertical, 4)
+                                moreMenuItem("拉黑 UP 主", "hand.raised.fill", destructive: true) {
+                                    withAnimation { showMoreMenu = false }
+                                    showBlockConfirm = true
+                                }
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                    .frame(width: 168, alignment: .leading)
+                    .padding(.top, 62)
+                    .padding(.trailing, 8)
+                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92, anchor: .topTrailing)))
+                }
+            }
+        }
+    }
+
+    private func moreMenuItem(_ title: String, _ symbol: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation { showMoreMenu = false }
+            action()
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 14, weight: .medium))
+                Text(title)
+                    .font(.subheadline)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(minHeight: 40)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(destructive ? Color.red : Color.primary)
+        .accessibilityLabel(title)
+    }
+
+    private var chargeDetailSheet: some View {
+        NavigationStack {
+            Group {
+                if isLoadingCharge && chargeRank.items.isEmpty {
+                    ProgressView("正在加载充电详情…")
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 60)
+                } else if chargeRank.items.isEmpty {
+                    EmptyStateView(
+                        symbol: "bolt.heart",
+                        title: chargeFailed ? "充电详情加载失败" : "暂无充电详情",
+                        message: "接口未返回充电榜单或触发风控"
+                    )
+                } else {
+                    List {
+                        Section("充电榜 · \(compactNumber(max(chargeRank.total, chargeRank.items.count))) 人") {
+                            ForEach(chargeRank.items) { item in
+                                HStack(spacing: 10) {
+                                    AsyncAvatar(url: item.avatar, size: 32)
+                                    Text(item.name)
+                                        .font(.subheadline)
+                                        .lineLimit(1)
+                                    Spacer(minLength: 4)
+                                    Text("\(item.days) 天")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .monospacedDigit()
+                                }
+                            }
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                }
+            }
+            .background(WallpaperBackground())
+            .navigationTitle("充电详情")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showChargeSheet = false }
+                }
+            }
+            .task(id: uploader.id) { await loadChargeRank() }
+            .refreshable { await loadChargeRank() }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    @MainActor
+    private func loadChargeRank() async {
+        guard uploader.id > 0 else { return }
+        isLoadingCharge = true
+        defer { isLoadingCharge = false }
+        let page = await BiliService.shared.chargeRank(mid: uploader.id)
+        chargeRank = page
+        chargeFailed = page.items.isEmpty
+    }
+
+    private func openChat() {
+        guard uploader.id > 0 else { return }
+        guard AccountStore.shared.isSignedIn else {
+            notice = "请先登录后发送私信"
+            showNotice = true
+            return
+        }
+        chatSession = IMSession(
+            talkerID: uploader.id,
+            name: displayName,
+            faceURL: profile?.face ?? uploader.face,
+            lastMessage: "",
+            timestamp: 0,
+            unread: 0
+        )
+    }
+
+    private func shareUploader() {
+        withAnimation { showMoreMenu = false }
+        guard let url = URL(string: "https://space.bilibili.com/\(uploader.id)") else { return }
+        sharePayload = SpaceSharePayload(items: ["\(displayName) 的 B 站空间", url])
     }
 
     private func stat(_ title: String, _ value: String) -> some View {
@@ -1089,9 +1346,11 @@ final class RootTabSafeArea {
 
 // MARK: - 全局左缘右滑返回（非左右滑切换内容的页面）
 
-/// 在页面所在 UIViewController 的 view 上安装 UIScreenEdgePanGestureRecognizer(.left)。
-/// 同一控制器只安装一枚识别器（避免宿主与页面同时挂载导致一次滑动返回两级），
-/// 手势仅响应从左边缘开始、以水平方向为主的向右滑动；按钮与纵向 ScrollView 正常接收触摸。
+/// 左缘右滑返回：
+/// - NavigationStack 推入页：启用 UINavigationController 原生 interactivePopGestureRecognizer，页面实时跟手，
+///   不安装自定义识别器，因此也不会一次滑动返回两级、不产生振动；
+/// - sheet / 自定义 dismiss：同一控制器只安装一枚 UIScreenEdgePanGestureRecognizer(.left)，
+///   拖动过程中以 transform 实时跟手位移，松手超过阈值才 dismiss，未过阈值弹回；无振动。
 @MainActor
 private final class EdgeSwipeBackRegistry {
     static let shared = EdgeSwipeBackRegistry()
@@ -1113,32 +1372,42 @@ private final class EdgeSwipeBackRegistry {
         weak var entry: Entry?
 
         @objc func handle(_ gesture: UIScreenEdgePanGestureRecognizer) {
+            guard let view = gesture.view else { return }
+            let t = gesture.translation(in: view)
+            let horizontal = t.x >= 0 && abs(t.x) > abs(t.y) * 1.2
+
             switch gesture.state {
-            case .changed:
-                // 轻触反馈：超过阈值后先给一次轻微触感，松手时执行返回
-                if !didTriggeredHaptic, let view = gesture.view {
-                    let t = gesture.translation(in: view)
-                    if t.x > 60, abs(t.x) > abs(t.y) * 1.2 {
-                        didTriggeredHaptic = true
-                        if SettingsStore.shared.vibrationFeedback {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        }
-                    }
-                }
+            case .began, .changed:
+                // 实时跟手：sheet 整页随手指右移，纵向滚动与水平内部手势优先保持原样
+                view.transform = horizontal
+                    ? CGAffineTransform(translationX: min(t.x, max(view.bounds.width, 1)), y: 0)
+                    : .identity
             case .ended:
-                defer { didTriggeredHaptic = false }
-                guard let view = gesture.view else { return }
-                let t = gesture.translation(in: view)
-                guard t.x > 70, abs(t.x) > abs(t.y) * 1.2 else { return }
-                entry?.handlers.last?.1()
+                let velocity = gesture.velocity(in: view)
+                let shouldDismiss = horizontal && (t.x > 70 || velocity.x > 350)
+                if shouldDismiss {
+                    let width = max(view.bounds.width, 1)
+                    UIView.animate(withDuration: 0.22, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                        view.transform = CGAffineTransform(translationX: width, y: 0)
+                    } completion: { _ in
+                        view.transform = .identity
+                        self.entry?.handlers.last?.1()
+                    }
+                } else {
+                    resetTransform(view)
+                }
             case .cancelled, .failed:
-                didTriggeredHaptic = false
+                resetTransform(view)
             default:
                 break
             }
         }
 
-        private var didTriggeredHaptic = false
+        private func resetTransform(_ view: UIView) {
+            UIView.animate(withDuration: 0.20, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                view.transform = .identity
+            }
+        }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
             // 与纵向滚动、播放器内部手势共存；只有真正的左缘水平右滑才返回
@@ -1146,7 +1415,51 @@ private final class EdgeSwipeBackRegistry {
         }
     }
 
+    private let nativePopDelegate = NativePopGestureDelegate()
+
+    private final class NativePopGestureDelegate: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let nav = gestureRecognizer.view?.next as? UINavigationController else { return true }
+            return nav.viewControllers.count > 1 && nav.transitionCoordinator == nil
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
+        }
+    }
+
     private var entries: [ObjectIdentifier: Entry] = [:]
+
+    /// 判断控制器是否位于主 NavigationStack 的二级及更深层级（而非 sheet 自带的 NavigationStack）
+    private func navigationHost(for view: UIView) -> (host: UIViewController, nav: UINavigationController)? {
+        var responder: UIResponder? = view
+        while let current = responder {
+            if let vc = current as? UIViewController {
+                if let nav = vc.navigationController,
+                   nav.presentingViewController == nil,
+                   nav.viewControllers.count > 1,
+                   nav.viewControllers.first !== vc {
+                    return (vc, nav)
+                }
+                return nil
+            }
+            responder = current.next
+        }
+        return nil
+    }
+
+    func shouldUseNativePop(from view: UIView) -> Bool {
+        navigationHost(for: view) != nil
+    }
+
+    /// 恢复/启用原生交互式跟手返回；SwiftUI 在 navigationBarBackButtonHidden 下可能禁用该手势
+    func enableNativeInteractivePop(from view: UIView) {
+        guard let (_, nav) = navigationHost(for: view), let gesture = nav.interactivePopGestureRecognizer else { return }
+        gesture.isEnabled = true
+        if gesture.delegate !== nativePopDelegate {
+            gesture.delegate = nativePopDelegate
+        }
+    }
 
     func register(viewController: UIViewController, id: UUID, handler: @escaping () -> Void) {
         pruneDeallocated()
@@ -1202,6 +1515,7 @@ private struct EdgeSwipeBackAnchor: UIViewRepresentable {
     func updateUIView(_ uiView: EdgeSwipeAnchorView, context: Context) {
         context.coordinator.onBack = onBack
         context.coordinator.attach(from: uiView)
+        context.coordinator.refreshNativePop(from: uiView)
     }
 
     static func dismantleUIView(_ uiView: EdgeSwipeAnchorView, coordinator: Coordinator) {
@@ -1222,12 +1536,26 @@ private struct EdgeSwipeBackAnchor: UIViewRepresentable {
             guard !installed else { return }
             DispatchQueue.main.async { [weak self, weak view] in
                 guard let self, let view, view.window != nil else { return }
+                if EdgeSwipeBackRegistry.shared.shouldUseNativePop(from: view) {
+                    self.installed = true
+                    self.viewController = Self.enclosingViewController(from: view)
+                    EdgeSwipeBackRegistry.shared.enableNativeInteractivePop(from: view)
+                    return
+                }
                 guard let vc = Self.enclosingViewController(from: view) else { return }
                 self.installed = true
                 self.viewController = vc
                 EdgeSwipeBackRegistry.shared.register(viewController: vc, id: self.id) { [weak self] in
                     self?.onBack()
                 }
+            }
+        }
+
+        func refreshNativePop(from view: UIView) {
+            guard installed else { return }
+            Task { @MainActor [weak view] in
+                guard let view else { return }
+                EdgeSwipeBackRegistry.shared.enableNativeInteractivePop(from: view)
             }
         }
 

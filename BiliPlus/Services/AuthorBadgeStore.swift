@@ -4,6 +4,7 @@ import SwiftUI
 struct AuthorBadge: Hashable {
     let level: Int
     let isVip: Bool
+    var officialVerify: OfficialVerifyInfo? = nil
 }
 
 @MainActor
@@ -25,7 +26,7 @@ final class AuthorBadgeStore {
         guard mid > 0, badges[mid] == nil, !loading.contains(mid) else { return }
         loading.insert(mid)
         defer { loading.remove(mid) }
-        if let badge = await BiliService.shared.userBadge(mid: mid) {
+        if let badge = await BiliService.shared.userBadgeWithOfficial(mid: mid) {
             badges[mid] = badge
             NSLog("%@", "[AuthorBadge] mid=\(mid) level=\(badge.level) isVip=\(badge.isVip)")
         }

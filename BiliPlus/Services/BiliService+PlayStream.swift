@@ -6,6 +6,8 @@ private let pgcMirrorHosts = ["upos-sz-mirror08c.bilivideo.com", "upos-sz-mirror
 struct PlayQuality: Identifiable, Hashable {
     let qn: Int
     let label: String
+    /// 该清晰度是否需要大会员（来自 support_formats.superscript，或 UGC 会员档 qn≥112）
+    var requiresVip: Bool = false
     var id: Int { qn }
 }
 
@@ -176,10 +178,12 @@ private struct WbiPlayURLData: Decodable {
         let quality: Int?
         let newDescription: String?
         let displayDesc: String?
+        let superscript: String?
         private enum CodingKeys: String, CodingKey {
             case quality
             case newDescription = "new_description"
             case displayDesc = "display_desc"
+            case superscript
         }
     }
 
@@ -383,11 +387,13 @@ extension BiliService {
             let label = (format.newDescription?.isEmpty == false ? format.newDescription! : nil)
                 ?? (format.displayDesc?.isEmpty == false ? format.displayDesc! : nil)
                 ?? Self.qualityLabel(qn)
-            qualities.append(PlayQuality(qn: qn, label: label))
+            let superscript = format.superscript ?? ""
+            let requiresVip = superscript.contains("大会员") || qn >= 112
+            qualities.append(PlayQuality(qn: qn, label: label, requiresVip: requiresVip))
         }
         if qualities.isEmpty {
             for qn in Set(videos.map(\.qn)).sorted(by: >) {
-                qualities.append(PlayQuality(qn: qn, label: Self.qualityLabel(qn)))
+                qualities.append(PlayQuality(qn: qn, label: Self.qualityLabel(qn), requiresVip: qn >= 112))
             }
         }
         qualities.sort { $0.qn > $1.qn }

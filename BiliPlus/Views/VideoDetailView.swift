@@ -42,6 +42,7 @@ struct VideoDetailView: View {
     @State private var collapsedVideo = false
     @State private var showPages = false
     @State private var showDanmakuSettings = false
+    @State private var downloadRequest: DownloadRequest?
     @State private var savingCover = false
     @State private var inWatchLater = false
     /// 当前在看人数（/x/player/online/total 的 data.total），nil 时不显示
@@ -133,12 +134,13 @@ struct VideoDetailView: View {
         }
         .background {
             // 沉浸背景：视频实时取色 + 视频封面模糊铺底，固定头与滚动区共用，切换无断层
+            if colorScheme == .dark { Color.black.ignoresSafeArea() }
             VideoAmbientBackground()
             CoverImage(url: displayed.coverURL, cornerRadius: 0)
                 .blur(radius: 24)
                 // 深色下大幅降低亮色封面的模糊叠加，避免详情页下部发亮、与深色模式不匹配
                 .opacity(colorScheme == .dark ? 0.10 : 0.45)
-                .overlay(Color(uiColor: .systemBackground).opacity(0.12))
+                .overlay(Color(uiColor: .systemBackground).opacity(colorScheme == .dark ? 0.24 : 0.12))
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
         }
@@ -165,6 +167,9 @@ struct VideoDetailView: View {
             NavigationStack {
                 DanmakuSettingsView()
             }
+        }
+        .sheet(item: $downloadRequest) { request in
+            DownloadQualitySheet(request: request)
         }
         .sheet(isPresented: $showReport) {
             NavigationStack {
@@ -775,6 +780,10 @@ struct VideoDetailView: View {
                 isSelected: { qn in
                     guard let q = qn as? Int else { return false }
                     return q == PlayerStore.shared.playerQualityQN
+                },
+                badgeFor: { qn in
+                    guard let q = qn as? Int else { return false }
+                    return PlayerStore.shared.playerQualityOptions.first { $0.qn == q }?.requiresVip ?? false
                 }
             ) { qn in
                 PlayerStore.shared.playerSelectQuality?(qn as? Int ?? 0)
@@ -918,6 +927,7 @@ struct VideoDetailView: View {
         detail: String?,
         options: [(String, Any)],
         isSelected: @escaping (Any) -> Bool,
+        badgeFor: ((Any) -> Bool)? = nil,
         onSelect: @escaping (Any) -> Void
     ) -> some View {
         Button {
@@ -944,12 +954,16 @@ struct VideoDetailView: View {
                                 .foregroundStyle(isSelected(value) ? SettingsStore.shared.accent.color : .secondary)
                                 .frame(width: 20)
                             Text(label)
-                                .font(.body)
+                                .font(.subheadline)
                                 .foregroundStyle(.primary)
                             Spacer(minLength: 8)
+                            if let badgeFor, badgeFor(value) {
+                                VipBigBadge(size: 18)
+                                    .accessibilityHidden(true)
+                            }
                         }
                         .padding(.horizontal, 16)
-                        .frame(minHeight: 44)
+                        .frame(minHeight: 42)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -970,19 +984,19 @@ struct VideoDetailView: View {
 
     private func quickAction(_ title: String, symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: 5) {
                 Image(systemName: symbol)
-                    .font(.system(size: 19, weight: .medium))
+                    .font(.system(size: 21, weight: .medium))
                     .foregroundStyle(SettingsStore.shared.accent.color)
                 Text(title)
-                    .font(.caption2.weight(.medium))
+                    .font(.caption.weight(.medium))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.center)
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 52)
+            .frame(minHeight: 58)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())
@@ -992,18 +1006,18 @@ struct VideoDetailView: View {
     private func menuRow(symbol: String, title: String, detail: String?, chevron: Bool, checkmark: Bool = false, symbolColor: Color? = nil) -> some View {
         HStack(spacing: 12) {
             Image(systemName: checkmark ? "checkmark" : symbol)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.system(size: 15, weight: .semibold))
                 .foregroundStyle(checkmark ? Color.primary : (symbolColor ?? SettingsStore.shared.accent.color))
                 .frame(width: 24)
             Text(title)
-                .font(.body)
+                .font(.subheadline)
                 .foregroundStyle(.primary)
                 .multilineTextAlignment(.center)
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if let detail {
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(detail).font(.caption2).foregroundStyle(.secondary)
             }
             if chevron {
                 Image(systemName: "chevron.right")
@@ -1011,7 +1025,7 @@ struct VideoDetailView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .frame(minHeight: 46)
+        .frame(minHeight: 42)
         .contentShape(Rectangle())
     }
 
@@ -1084,10 +1098,8 @@ struct VideoDetailView: View {
                 toast = "已在下载队列中"
             }
         } else {
-            let quality = SettingsStore.shared.downloadQuality
             let cid = PlayerStore.shared.selectedPageID ?? (displayed.pages.first?.cid ?? displayed.cid)
-            DownloadManager.shared.enqueue(displayed, cid: cid > 0 ? cid : nil, quality: quality)
-            toast = "已开始下载 \(quality)"
+            downloadRequest = DownloadRequest(video: displayed, cid: cid > 0 ? cid : nil)
         }
     }
 

@@ -194,11 +194,14 @@ struct PlainPickerRow<Value: Hashable>: View {
                     Button {
                         selection.wrappedValue = option.value
                     } label: {
-                        if option.value == selection.wrappedValue {
-                            Label(option.label, systemImage: "checkmark")
-                        } else {
+                        // 同一个 Button 身份：选中只加对勾，不切换视图分支，避免 Menu 弹出项闪跳
+                        HStack(spacing: 8) {
                             Text(option.label)
+                            if option.value == selection.wrappedValue {
+                                Image(systemName: "checkmark")
+                            }
                         }
+                        .foregroundStyle(.primary)
                     }
                 }
             } label: {
@@ -213,13 +216,15 @@ struct PlainPickerRow<Value: Hashable>: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .frame(minWidth: 88, minHeight: 44)
                 .glassBadge(.capsule)
                 // Menu 标签会继承根部 .tint(accent) 把文字染成粉色（浅色下对比度不足）；
                 // 显式锁回 primary/secondary 保证浅色与深色下胶囊选项清晰可读
                 .tint(.primary)
             }
+            .tint(.primary)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)

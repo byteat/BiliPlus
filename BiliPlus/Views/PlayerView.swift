@@ -31,6 +31,8 @@ struct PlayerView: View {
     @State private var inWatchLater = false
     @State private var actionNotice: String?
     @State private var danmakuItems: [DanmakuItem] = []
+    @State private var danmakuRefreshing = false
+    @State private var downloadRequest: DownloadRequest?
     @State private var sponsorSegments: [SponsorSegment] = []
     /// 高能进度条：看点片段（type==2），无数据时为空
     @State private var viewPoints: [ViewPoint] = []
@@ -72,6 +74,58 @@ struct PlayerView: View {
         "\(currentCID)-\(selectedQuality)-\(pgcEpisode?.id ?? 0)-\(audioQuality)"
     }
 
+    private var reportSheet: some View {
+        NavigationStack {
+            List {
+                Section("举报原因") {
+                    ForEach([
+                        (1, "政治敏感"), (2, "色情低俗"), (3, "人身攻击"),
+                        (4, "广告垃圾"), (5, "引战"), (6, "其他")
+                    ], id: \.0) { reason in
+                        Button {
+                            reportReason = reason.0
+                        } label: {
+                            HStack {
+                                Text(reason.1).foregroundStyle(.primary)
+                                Spacer()
+                                if reportReason == reason.0 {
+                                    Image(systemName: "checkmark").foregroundStyle(.orange)
+                                }
+                            }
+                        }
+                    }
+                }
+                Section("补充说明（可选）") {
+                    TextField("请输入", text: $reportDetail)
+                }
+            }
+            .navigationTitle("举报视频")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { showReport = false }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("提交") {
+                        let reason = reportReason
+                        let detail = reportDetail
+                        reportDetail = ""
+                        showReport = false
+                        Task {
+                            let result = await BiliService.shared.reportVideo(
+                                aid: video.aid,
+                                reason: reason,
+                                content: detail.isEmpty ? nil : detail
+                            )
+                            showNotice(result.message)
+                        }
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
     private var displayedPosition: Double {
         isScrubbing ? scrubValue : (pendingSeekTarget ?? PlayerStore.shared.position)
     }
@@ -84,7 +138,12 @@ struct PlayerView: View {
     }
 
     var body: some View {
+        playerStage
+    }
+
+    private var stageContent: some View {
         ZStack {
+            DanmakuRefreshObserver(onRefresh: refreshDanmakuFromNotification)
             // 1. 视频画面：系统播放器只负责渲染（自定义叠层控件接管交互）。
             // 听视频模式由 RootTabView 的独立全屏页呈现，这里不再切换封面壳。
             SystemPlayerView(
@@ -181,63 +240,22 @@ struct PlayerView: View {
         }
         .animation(reduceMotion ? MotionToken.fade : .snappy(duration: 0.22), value: actionNotice)
         .clipped()
+    }
+
+    private func applyBehaviors<V: View>(_ content: V) -> some View {
+        applyTaskBehaviors(applyLifecycleBehaviors(applySheetBehaviors(content)))
+    }
+
+    private func applySheetBehaviors<V: View>(_ content: V) -> some View {
+        content
         .fullScreenCover(isPresented: Binding(
             get: { PlayerStore.shared.fullscreenPresented },
             set: { PlayerStore.shared.fullscreenPresented = $0 }
         )) {
             FullscreenPlayerView(video: video)
         }
-        .sheet(isPresented: $showReport) {
-            NavigationStack {
-                List {
-                    Section("举报原因") {
-                        ForEach([
-                            (1, "政治敏感"), (2, "色情低俗"), (3, "人身攻击"),
-                            (4, "广告垃圾"), (5, "引战"), (6, "其他")
-                        ], id: \.0) { reason in
-                            Button {
-                                reportReason = reason.0
-                            } label: {
-                                HStack {
-                                    Text(reason.1).foregroundStyle(.primary)
-                                    Spacer()
-                                    if reportReason == reason.0 {
-                                        Image(systemName: "checkmark").foregroundStyle(.orange)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Section("补充说明（可选）") {
-                        TextField("请输入", text: $reportDetail)
-                    }
-                }
-                .navigationTitle("举报视频")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("取消") { showReport = false }
-                    }
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("提交") {
-                            let reason = reportReason
-                            let detail = reportDetail
-                            reportDetail = ""
-                            showReport = false
-                            Task {
-                                let result = await BiliService.shared.reportVideo(
-                                    aid: video.aid,
-                                    reason: reason,
-                                    content: detail.isEmpty ? nil : detail
-                                )
-                                showNotice(result.message)
-                            }
-                        }
-                    }
-                }
-                .presentationDetents([.medium, .large])
-            }
-        }
+        .modifier(DownloadSheetModifier(request: $downloadRequest))
+        .sheet(isPresented: $showReport) { reportSheet }
         .sheet(isPresented: $showDanmakuComposer) {
             DanmakuComposerView(
                 bvid: video.bvid,
@@ -253,6 +271,10 @@ struct PlayerView: View {
         .sheet(isPresented: $showViewPointList) {
             viewPointListSheet
         }
+    }
+
+    private func applyLifecycleBehaviors<V: View>(_ content: V) -> some View {
+        content
         .preferredColorScheme(SettingsStore.shared.darkPlayer ? .dark : nil)
         .onChange(of: showVolumeSlider) { _, shown in
             scheduleVolumeSliderHide()
@@ -332,6 +354,10 @@ struct PlayerView: View {
             controlsVisible = true
             showNotice("定时已到，已暂停播放")
         }
+    }
+
+    private func applyTaskBehaviors<V: View>(_ content: V) -> some View {
+        content
         .task(id: streamTaskKey) {
             // M4：从 Mini 播放器回到同一视频/分 P/画质时，全局 AVPlayer 已有可播放画面，直接复用不重载
             if PlayerStore.shared.loadedStreamKey == streamTaskKey, player.currentItem != nil {
@@ -383,15 +409,7 @@ struct PlayerView: View {
             streamRetryCount = 0
             // 切 P 立即清空旧弹幕，避免旧 cid 的弹幕在新时间轴上闪现
             danmakuItems = []
-            let items = await BiliService.shared.danmaku(
-                cid: currentCID,
-                aid: video.aid,
-                duration: video.duration
-            )
-            NSLog("%@", "[Danmaku] loaded cid=\(currentCID) count=\(items.count) first=\(items.first?.time ?? -1) last=\(items.last?.time ?? -1)")
-            if !Task.isCancelled {
-                danmakuItems = items
-            }
+            await refreshDanmaku(forceOnline: false)
             let segments = await BiliService.shared.sponsorSegments(bvid: video.bvid, cid: currentCID)
             if !Task.isCancelled {
                 sponsorSegments = segments
@@ -425,32 +443,43 @@ struct PlayerView: View {
             handlePlaybackEnded()
         }
         .onReceive(player.publisher(for: \.timeControlStatus)) { status in
-            if status == .playing {
-                playbackStarted = true
-                loadWatchdog?.cancel()
-                loadWatchdog = nil
-                isLoadingStream = false
-                streamError = false
-            }
+            handleTimeControlStatus(status)
         }
         .onReceive(player.publisher(for: \.currentItem?.status)) { status in
-            guard status == .failed, let error = player.currentItem?.error, !streamError else { return }
-            NSLog("%@", "[Player] item failed cid=\(currentCID) error=\(error.localizedDescription) retry=\(streamRetryCount)")
-            // CDN 断连或 DASH 合流失败时切到 html5 合流 MP4 备用线路，最多再重试 1 次
-            if streamRetryCount < 2 {
-                streamRetryCount += 1
-                preferMuxed = true
-                showNotice(streamRetryCount == 1 ? "播放线路异常，正在切换备用线路…" : "备用线路异常，正在重试…")
-                Task {
-                    try? await Task.sleep(for: .milliseconds(300))
-                    await loadStream(cid: currentCID, forceMuxed: true)
-                }
-            } else {
-                streamErrorText = "视频源加载失败，点按重试"
-                streamError = true
-                showNotice("播放失败：\(error.localizedDescription)")
-            }
+            handleItemStatus(status)
         }
+    }
+
+    private func handleItemStatus(_ status: AVPlayerItem.Status?) {
+        guard status == .failed, let error = player.currentItem?.error, !streamError else { return }
+        NSLog("%@", "[Player] item failed cid=\(currentCID) error=\(error.localizedDescription) retry=\(streamRetryCount)")
+        // CDN 断连或 DASH 合流失败时切到 html5 合流 MP4 备用线路，最多再重试 1 次
+        if streamRetryCount < 2 {
+            streamRetryCount += 1
+            preferMuxed = true
+            showNotice(streamRetryCount == 1 ? "播放线路异常，正在切换备用线路…" : "备用线路异常，正在重试…")
+            Task {
+                try? await Task.sleep(for: .milliseconds(300))
+                await loadStream(cid: currentCID, forceMuxed: true)
+            }
+        } else {
+            streamErrorText = "视频源加载失败，点按重试"
+            streamError = true
+            showNotice("播放失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func handleTimeControlStatus(_ status: AVPlayer.TimeControlStatus) {
+        guard status == .playing else { return }
+        playbackStarted = true
+        loadWatchdog?.cancel()
+        loadWatchdog = nil
+        isLoadingStream = false
+        streamError = false
+    }
+
+    private var playerStage: some View {
+        applyBehaviors(stageContent)
     }
 
     // MARK: - 自定义叠层控件（参考 ref_6235）
@@ -796,8 +825,7 @@ struct PlayerView: View {
 
                 // 下载
                 Button {
-                    DownloadManager.shared.enqueue(video, cid: currentCID, quality: SettingsStore.shared.downloadQuality)
-                    showNotice("已开始下载")
+                    downloadRequest = DownloadRequest(video: video, cid: currentCID)
                 } label: {
                     Image(systemName: "arrow.down.to.line")
                         .font(.system(size: 11, weight: .semibold))
@@ -807,6 +835,8 @@ struct PlayerView: View {
                         .hitArea44()
                 }
                 .accessibilityLabel("下载")
+
+                danmakuRefreshButton
 
                 // 更多（稍后再看/不感兴趣/举报）
                 Menu {
@@ -1318,6 +1348,79 @@ struct PlayerView: View {
             if actionNotice == shown {
                 actionNotice = nil
             }
+        }
+    }
+
+    /// 加载弹幕：本地离线缓存优先；forceOnline=true 时强制在线拉取并覆盖离线缓存
+    @MainActor
+    private func refreshDanmaku(forceOnline: Bool) async {
+        let cid = currentCID
+        if !forceOnline {
+            let local = DownloadManager.shared.danmakuItems(for: video, cid: cid)
+            if !local.isEmpty {
+                danmakuItems = local
+                NSLog("%@", "[Danmaku] offline cid=\(cid) count=\(local.count)")
+                return
+            }
+        }
+        danmakuRefreshing = true
+        defer { danmakuRefreshing = false }
+        let items = await BiliService.shared.danmaku(
+            cid: cid,
+            aid: video.aid,
+            duration: video.duration
+        )
+        guard !Task.isCancelled, currentCID == cid else { return }
+        danmakuItems = items
+        if forceOnline, let task = DownloadManager.shared.task(for: video, cid: cid) {
+            DownloadManager.shared.saveDanmaku(items, for: task.id)
+            showNotice("弹幕已刷新，共 \(items.count) 条")
+        }
+        NSLog("%@", "[Danmaku] loaded cid=\(cid) count=\(items.count) first=\(items.first?.time ?? -1) last=\(items.last?.time ?? -1)")
+    }
+
+    private var danmakuRefreshButton: some View {
+        Button {
+            Task { await refreshDanmaku(forceOnline: true) }
+        } label: {
+            Group {
+                if danmakuRefreshing {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.white)
+                }
+            }
+            .frame(width: 26, height: 26)
+            .appGlass(.capsule, onMedia: true)
+            .hitArea44()
+        }
+        .accessibilityLabel("刷新弹幕")
+        .disabled(danmakuRefreshing)
+    }
+
+    private func refreshDanmakuFromNotification() {
+        Task { await refreshDanmaku(forceOnline: true) }
+    }
+
+    /// 独立监听全屏播放器刷新通知，避免在主视图 body 内叠加复杂 Combine 表达式
+    private struct DanmakuRefreshObserver: View {
+        let onRefresh: () -> Void
+        var body: some View {
+            Color.clear
+                .frame(width: 0, height: 0)
+                .onReceive(NotificationCenter.default.publisher(for: .biliPlusRefreshDanmaku)) { _ in
+                    onRefresh()
+                }
+                .allowsHitTesting(false)
+        }
+    }
+
+    private struct DownloadSheetModifier: ViewModifier {
+        @Binding var request: DownloadRequest?
+        func body(content: Content) -> some View {
+            content.sheet(item: $request) { DownloadQualitySheet(request: $0) }
         }
     }
 

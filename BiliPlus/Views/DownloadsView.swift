@@ -4,6 +4,8 @@ import SwiftUI
 struct DownloadsView: View {
     @State private var pendingDelete: DownloadTask?
     @State private var showClearConfirm = false
+    @State private var refreshingDanmakuID: String?
+    @State private var danmakuNotice: String?
 
     var body: some View {
         ScrollView {
@@ -68,7 +70,95 @@ struct DownloadsView: View {
         } message: {
             Text("将删除 \(DownloadManager.shared.finishedTasks.count) 个已下载视频的本地文件。")
         }
+        .alert("提示", isPresented: Binding(
+            get: { danmakuNotice != nil },
+            set: { if !$0 { danmakuNotice = nil } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: {
+            Text(danmakuNotice ?? "")
+        }
         .edgeSwipeBack()
+    }
+
+    private func finishedRow(_ task: DownloadTask) -> some View {
+        HStack(spacing: 10) {
+            NavigationLink(value: Route.video(task.video)) {
+                HStack(spacing: 10) {
+                    CoverImage(url: task.video.coverURL, cornerRadius: 8)
+                        .frame(width: 74, height: 46)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(task.video.title)
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(2)
+                        HStack(spacing: 6) {
+                            Text(task.video.uploader.name.isEmpty ? "UP 主" : task.video.uploader.name)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                            Text(task.video.durationLabel)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Text(task.quality)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(SettingsStore.shared.accent.color)
+                        }
+                        Text(fileSizeText(task))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableButtonStyle())
+
+            Button {
+                Task {
+                    guard refreshingDanmakuID != task.id else { return }
+                    refreshingDanmakuID = task.id
+                    let count = await DownloadManager.shared.refreshDanmaku(task.id)
+                    refreshingDanmakuID = nil
+                    danmakuNotice = "弹幕已更新，共 \(count) 条"
+                }
+            } label: {
+                if refreshingDanmakuID == task.id {
+                    ProgressView().controlSize(.small).frame(width: 36, height: 36)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.caption)
+                        .foregroundStyle(.primary)
+                        .frame(width: 36, height: 36)
+                }
+            }
+            .buttonStyle(PressableButtonStyle())
+            .liquidGlassButton(.circle)
+            .frame(width: 44, height: 44)
+            .contentShape(Rectangle())
+            .disabled(refreshingDanmakuID != nil)
+            .accessibilityLabel("更新弹幕 \(task.video.title)")
+
+            Button(role: .destructive) {
+                pendingDelete = task
+            } label: {
+                Image(systemName: "trash")
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .frame(width: 36, height: 36)
+                    .liquidGlassButton(.circle)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableButtonStyle())
+            .accessibilityLabel("删除下载 \(task.video.title)")
+        }
+        .padding(.vertical, 4)
     }
 
     @ViewBuilder
@@ -176,44 +266,7 @@ struct DownloadsView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(group.tasks) { task in
-                    // 行内两枚相邻玻璃控件：可播放胶囊 + 删除玻璃圆形（各自玻璃底，不放进 GlassEffectContainer）
-                    HStack(spacing: 8) {
-                        NavigationLink(value: Route.video(task.video)) {
-                            HStack(spacing: 6) {
-                                Image(systemName: "play.circle.fill")
-                                    .font(.caption2)
-                                    .foregroundStyle(SettingsStore.shared.accent.color)
-                                Text(task.quality)
-                                    .font(.caption2)
-                                    .foregroundStyle(.primary)
-                                Text("离线可播放 · \(fileSizeText(task))")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 44)
-                            .liquidGlassButton(.capsule, insetY: 4)
-                            .contentShape(Capsule())
-                        }
-                        .buttonStyle(PressableButtonStyle())
-                        Button(role: .destructive) {
-                            pendingDelete = task
-                        } label: {
-                            Image(systemName: "trash")
-                                .font(.caption)
-                                .foregroundStyle(.red)
-                                .frame(width: 36, height: 36)
-                                .liquidGlassButton(.circle)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(PressableButtonStyle())
-                        .accessibilityLabel("删除下载 \(task.video.title)")
-                    }
+                    finishedRow(task)
                 }
             }
             .padding(12)
@@ -235,5 +288,108 @@ struct DownloadsView: View {
         let bytes = DownloadManager.shared.fileSize(for: task)
         guard bytes > 0 else { return "未知大小" }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+}
+
+struct DownloadRequest: Identifiable {
+    let id = UUID()
+    let video: Video
+    let cid: Int?
+}
+
+/// 下载清晰度选择面板：真实 playStream.qualities + 会员档「大」图标 + 同时下载弹幕开关
+struct DownloadQualitySheet: View {
+    let request: DownloadRequest
+    @Environment(\.dismiss) private var dismiss
+    @State private var qualities: [PlayQuality] = []
+    @State private var selectedQN: Int = 64
+    @State private var withDanmaku = true
+    @State private var loading = true
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                if loading {
+                    ProgressView("正在获取可用清晰度…")
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 30)
+                } else {
+                    ScrollView {
+                        VStack(spacing: 6) {
+                            ForEach(qualities) { quality in
+                                let selected = selectedQN == quality.qn
+                                Button {
+                                    selectedQN = quality.qn
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: selected ? "checkmark.circle.fill" : "circle")
+                                            .font(.subheadline)
+                                            .foregroundStyle(selected ? SettingsStore.shared.accent.color : .secondary)
+                                        Text(quality.label)
+                                            .font(.body)
+                                            .foregroundStyle(.primary)
+                                        Spacer(minLength: 8)
+                                        if quality.requiresVip {
+                                            VipBigBadge(size: 18)
+                                        }
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .frame(minHeight: 46)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                if quality != qualities.last {
+                                    Divider().padding(.leading, 44)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                    }
+                }
+                Divider()
+                Toggle("同时下载弹幕", isOn: $withDanmaku)
+                    .font(.body)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+            .background(WallpaperBackground())
+            .navigationTitle("下载设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("开始下载") {
+                        let label = qualities.first { $0.qn == selectedQN }?.label
+                        DownloadManager.shared.enqueue(
+                            request.video,
+                            cid: request.cid,
+                            quality: label ?? SettingsStore.shared.downloadQuality,
+                            preferredQN: selectedQN,
+                            downloadDanmaku: withDanmaku
+                        )
+                        dismiss()
+                    }
+                    .disabled(loading)
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .task {
+            let stream = await BiliService.shared.playStream(for: request.video, cid: request.cid)
+            let list = stream?.qualities ?? [
+                PlayQuality(qn: 80, label: "1080P"),
+                PlayQuality(qn: 64, label: "720P"),
+                PlayQuality(qn: 32, label: "480P"),
+                PlayQuality(qn: 16, label: "360P"),
+            ]
+            qualities = list
+            selectedQN = list.first { $0.label == SettingsStore.shared.downloadQuality }?.qn
+                ?? list.first { $0.qn == 64 }?.qn ?? list.first?.qn ?? 64
+            loading = false
+        }
     }
 }

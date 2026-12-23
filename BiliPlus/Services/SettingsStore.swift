@@ -337,6 +337,12 @@ final class SettingsStore {
     var danmakuBlockKeywords: String { didSet { save() } }
     /// 弹幕正则屏蔽（每行一个正则，非法正则忽略）
     var danmakuBlockRegex: String { didSet { save() } }
+    /// 智能云屏蔽等级 0–11：屏蔽 weight 低于该值的弹幕
+    var danmakuWeight: Int { didSet { save() } }
+    /// 按弹幕类型屏蔽：2 滚动、5 顶部、4 底部、6 彩色、7 高级
+    var danmakuBlockTypes: Set<Int> { didSet { save() } }
+    /// 从 B 站账号同步的云端屏蔽规则（与本地关键词/正则合并生效）
+    var danmakuSyncedRules: [DanmakuFilterRule] { didSet { save() } }
 
     // 评论
     var replyDefaultSort: String { didSet { save() } }
@@ -491,6 +497,9 @@ final class SettingsStore {
         danmakuBold = bool("danmakuBold", true)
         danmakuBlockKeywords = string("danmakuBlockKeywords")
         danmakuBlockRegex = string("danmakuBlockRegex")
+        danmakuWeight = int("danmakuWeight", 0)
+        danmakuBlockTypes = Set(defaults.array(forKey: "danmakuBlockTypes") as? [Int] ?? [])
+        danmakuSyncedRules = Self.decodeRules(defaults.data(forKey: "danmakuSyncedRules"))
 
         replyDefaultSort = string("replyDefaultSort").isEmpty ? "hot" : string("replyDefaultSort")
         replyShowLocation = bool("replyShowLocation", true)
@@ -635,6 +644,9 @@ final class SettingsStore {
         defaults.set(danmakuBold, forKey: "danmakuBold")
         defaults.set(danmakuBlockKeywords, forKey: "danmakuBlockKeywords")
         defaults.set(danmakuBlockRegex, forKey: "danmakuBlockRegex")
+        defaults.set(danmakuWeight, forKey: "danmakuWeight")
+        defaults.set(Array(danmakuBlockTypes), forKey: "danmakuBlockTypes")
+        defaults.set(Self.encodeRules(danmakuSyncedRules), forKey: "danmakuSyncedRules")
 
         defaults.set(replyDefaultSort, forKey: "replyDefaultSort")
         defaults.set(replyShowLocation, forKey: "replyShowLocation")
@@ -894,6 +906,9 @@ final class SettingsStore {
         danmakuBold = bool("danmakuBold", true)
         danmakuBlockKeywords = string("danmakuBlockKeywords")
         danmakuBlockRegex = string("danmakuBlockRegex")
+        danmakuWeight = int("danmakuWeight", 0)
+        danmakuBlockTypes = Set(defaults.array(forKey: "danmakuBlockTypes") as? [Int] ?? [])
+        danmakuSyncedRules = Self.decodeRules(defaults.data(forKey: "danmakuSyncedRules"))
 
         replyDefaultSort = string("replyDefaultSort").isEmpty ? "hot" : string("replyDefaultSort")
         replyShowLocation = bool("replyShowLocation", true)
@@ -966,6 +981,15 @@ final class SettingsStore {
 
     func currentGlass() -> Glass {
         glassNavBar ? glassStyle.glass(accent: accent.color) : .identity
+    }
+
+    private static func encodeRules(_ rules: [DanmakuFilterRule]) -> Data? {
+        try? JSONEncoder().encode(rules)
+    }
+
+    private static func decodeRules(_ data: Data?) -> [DanmakuFilterRule] {
+        guard let data else { return [] }
+        return (try? JSONDecoder().decode([DanmakuFilterRule].self, from: data)) ?? []
     }
 
     func addSearch(_ keyword: String) {

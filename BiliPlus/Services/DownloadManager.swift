@@ -54,6 +54,78 @@ final class DownloadManager {
         return downloadsDirectory.appendingPathComponent("\(safeID).mp4")
     }
 
+    private func danmakuFileURL(for taskID: String) -> URL {
+        let safeID = taskID.replacingOccurrences(of: "/", with: "_")
+        return downloadsDirectory.appendingPathComponent("\(safeID).danmaku.json")
+    }
+
+    /// 离线弹幕文件（按任务 id）
+    func localDanmakuURL(for taskID: String) -> URL? {
+        let url = danmakuFileURL(for: taskID)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    /// 离线弹幕文件（按视频与分 P，播放器优先查本地）
+    func localDanmakuURL(for video: Video, cid: Int? = nil) -> URL? {
+        guard let task = task(for: video, cid: cid), task.downloadDanmaku,
+              let url = task.danmakuURL ?? localDanmakuURL(for: task.id),
+              FileManager.default.fileExists(atPath: url.path) else { return nil }
+        return url
+    }
+
+    /// 解码本地离线弹幕
+    func danmakuItems(for video: Video, cid: Int? = nil) -> [DanmakuItem] {
+        guard let url = localDanmakuURL(for: video, cid: cid),
+              let data = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([DanmakuItem].self, from: data)) ?? []
+    }
+
+    /// 把弹幕写入本地缓存（手动刷新或下载完成时调用）
+    func saveDanmaku(_ items: [DanmakuItem], for taskID: String) {
+        guard let data = try? JSONEncoder().encode(items) else { return }
+        let url = danmakuFileURL(for: taskID)
+        try? data.write(to: url, options: .atomic)
+        if let index = tasks.firstIndex(where: { $0.id == taskID }) {
+            tasks[index].danmakuURL = url
+            persist()
+        }
+    }
+
+    /// 强制在线拉取并覆盖本地弹幕缓存，返回条数
+    @discardableResult
+    func refreshDanmaku(_ taskID: String) async -> Int {
+        guard let task = tasks.first(where: { $0.id == taskID }) else { return 0 }
+        let cid = task.pageCID ?? task.video.pages.first?.cid ?? task.video.cid
+        let items = await BiliService.shared.danmaku(
+            cid: cid,
+            aid: task.video.aid,
+            duration: task.video.duration
+        )
+        if !items.isEmpty { saveDanmaku(items, for: taskID) }
+        return items.isEmpty ? (danmakuItems(for: task.video, cid: cid).count) : items.count
+    }
+
+    private func downloadDanmakuIfNeeded(for id: String) {
+        guard let task = tasks.first(where: { $0.id == id }), task.downloadDanmaku else { return }
+        let cid = task.pageCID ?? task.video.pages.first?.cid ?? task.video.cid
+        Task { [weak self] in
+            guard let self else { return }
+            let items = await BiliService.shared.danmaku(
+                cid: cid,
+                aid: task.video.aid,
+                duration: task.video.duration
+            )
+            await MainActor.run { self.saveDanmaku(items, for: id) }
+        }
+    }
+
+    private func deleteDanmakuFile(for id: String) {
+        if let url = tasks.first(where: { $0.id == id })?.danmakuURL {
+            try? FileManager.default.removeItem(at: url)
+        }
+        try? FileManager.default.removeItem(at: danmakuFileURL(for: id))
+    }
+
     /// 播放器优先使用本地文件；给定 cid 时优先匹配对应分 P。
     func localURL(for video: Video, cid: Int? = nil) -> URL? {
         if let cid, let task = tasks.first(where: { $0.video.id == video.id && $0.pageCID == cid && $0.state == .finished }),
@@ -84,6 +156,8 @@ final class DownloadManager {
 
     private func qn(for qualityLabel: String) -> Int {
         switch qualityLabel.uppercased() {
+        case "1080P 高码率", "1080P+", "1080P 高帧率": return 112
+        case "4K 超清", "4K": return 120
         case "1080P": return 80
         case "720P": return 64
         case "480P": return 32
@@ -94,7 +168,7 @@ final class DownloadManager {
 
     // MARK: - 下载流程
 
-    func enqueue(_ video: Video, cid: Int? = nil, quality: String? = nil) {
+    func enqueue(_ video: Video, cid: Int? = nil, quality: String? = nil, preferredQN: Int? = nil, downloadDanmaku: Bool = true) {
         let targetCID = cid ?? video.pages.first?.cid ?? video.cid
         let taskID = "\(video.id)-p\(targetCID)"
         if let existing = tasks.first(where: { $0.id == taskID }) {
@@ -109,7 +183,9 @@ final class DownloadManager {
             quality: quality ?? SettingsStore.shared.downloadQuality,
             id: taskID,
             pageCID: targetCID,
-            pageTitle: pageTitle
+            pageTitle: pageTitle,
+            preferredQN: preferredQN,
+            downloadDanmaku: downloadDanmaku
         )
         tasks.insert(task, at: 0)
         persist()
@@ -135,12 +211,13 @@ final class DownloadManager {
         tasks[index].errorMessage = nil
         let cid = tasks[index].pageCID ?? video.pages.first?.cid ?? video.cid
         let wantedQuality = tasks[index].quality
+        let targetQN = tasks[index].preferredQN ?? qn(for: wantedQuality)
         let destination = fileURL(for: id)
 
         guard let stream = await BiliService.shared.playStream(
             for: video,
             cid: cid > 0 ? cid : nil,
-            preferredQuality: qn(for: wantedQuality)
+            preferredQuality: targetQN
         ) else {
             fail(id, message: "无法获取视频地址（可能需要登录或视频受限）")
             return
@@ -151,7 +228,7 @@ final class DownloadManager {
         // 仅用于验证：--force-muxed-download 跳过 DASH 直下，直接走 html5 合流 + 独立音轨合流路径
         let forceMuxed = ProcessInfo.processInfo.arguments.contains("--force-muxed-download")
         if !forceMuxed,
-           let videoTrack = stream.bestVideoTrack(preferring: qn(for: wantedQuality)),
+           let videoTrack = stream.bestVideoTrack(preferring: targetQN),
            let audioTrack = stream.audioTrack(preference: SettingsStore.shared.downloadAudioQuality) {
             let actualLabel = stream.qualities.first { $0.qn == videoTrack.qn }?.label ?? (videoTrack.height > 0 ? "\(videoTrack.height)P" : tasks[index].quality)
             tasks[index].quality = actualLabel
@@ -231,6 +308,7 @@ final class DownloadManager {
             tasks[index].localURL = url
             tasks[index].errorMessage = nil
             persist()
+            downloadDanmakuIfNeeded(for: id)
         case .failure(let error):
             let realReason = Self.failureReason(error)
             // DASH 音视频轨全部失败时自动回退 html5 合流 MP4 再试一次
@@ -247,11 +325,11 @@ final class DownloadManager {
                         // html5 合流 MP4 往往只有视频轨：重新取 DASH 音频轨候选，单独下载后与视频合流
                         var audioURLs: [URL] = []
                         if let i = self.tasks.firstIndex(where: { $0.id == id }),
-                           let stream = await BiliService.shared.playStream(
-                               for: video,
-                               cid: cid > 0 ? cid : nil,
-                               preferredQuality: self.qn(for: self.tasks[i].quality)
-                           ),
+                            let stream = await BiliService.shared.playStream(
+                                for: video,
+                                cid: cid > 0 ? cid : nil,
+                                preferredQuality: self.tasks[i].preferredQN ?? self.qn(for: self.tasks[i].quality)
+                            ),
                            let track = stream.audioTrack(preference: SettingsStore.shared.downloadAudioQuality) {
                             audioURLs = [track.url] + track.fallbackURLs
                         }
@@ -337,6 +415,7 @@ final class DownloadManager {
         if let task = tasks.first(where: { $0.id == id }), let url = task.localURL {
             try? FileManager.default.removeItem(at: url)
         }
+        deleteDanmakuFile(for: id)
         tasks.removeAll { $0.id == id }
         muxedFallbackTried.remove(id)
         persist()
@@ -345,6 +424,7 @@ final class DownloadManager {
     func clearFinished() {
         for task in finishedTasks {
             if let url = task.localURL { try? FileManager.default.removeItem(at: url) }
+            deleteDanmakuFile(for: task.id)
         }
         tasks.removeAll { $0.state == .finished }
         persist()
@@ -354,6 +434,7 @@ final class DownloadManager {
     func deleteFinished(_ id: String) {
         guard let task = tasks.first(where: { $0.id == id }) else { return }
         if let url = task.localURL { try? FileManager.default.removeItem(at: url) }
+        deleteDanmakuFile(for: id)
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("BiliPlusDownload-\(id)", isDirectory: true)
         try? FileManager.default.removeItem(at: dir)
         tasks.removeAll { $0.id == id }
@@ -388,6 +469,9 @@ final class DownloadManager {
         var stateRaw: String?
         var progress: Double?
         var errorMessage: String?
+        var preferredQN: Int?
+        var danmakuFileName: String?
+        var downloadDanmaku: Bool?
     }
 
     private func persist() {
@@ -414,7 +498,10 @@ final class DownloadManager {
                 pageTitle: task.pageTitle,
                 stateRaw: task.state == .finished ? "finished" : (task.state == .failed ? "failed" : "paused"),
                 progress: task.progress,
-                errorMessage: task.errorMessage
+                errorMessage: task.errorMessage,
+                preferredQN: task.preferredQN,
+                danmakuFileName: task.danmakuURL?.lastPathComponent,
+                downloadDanmaku: task.downloadDanmaku
             )
         }
         if let data = try? JSONEncoder().encode(saved) {
@@ -438,6 +525,7 @@ final class DownloadManager {
             if (item.stateRaw ?? "finished") == "finished" {
                 let url = directory.appendingPathComponent(item.fileName)
                 guard FileManager.default.fileExists(atPath: url.path) else { continue }
+                let danmakuURL = item.danmakuFileName.map { directory.appendingPathComponent($0) }
                 tasks.append(
                     DownloadTask(
                         video: video,
@@ -448,7 +536,10 @@ final class DownloadManager {
                         localURL: url,
                         createdAt: item.createdAt,
                         pageCID: item.pageCID,
-                        pageTitle: item.pageTitle
+                        pageTitle: item.pageTitle,
+                        preferredQN: item.preferredQN,
+                        danmakuURL: danmakuURL,
+                        downloadDanmaku: item.downloadDanmaku ?? true
                     )
                 )
             } else {
@@ -463,7 +554,9 @@ final class DownloadManager {
                         createdAt: item.createdAt,
                         pageCID: item.pageCID,
                         pageTitle: item.pageTitle,
-                        errorMessage: "上次退出时未完成，点继续恢复下载"
+                        errorMessage: "上次退出时未完成，点继续恢复下载",
+                        preferredQN: item.preferredQN,
+                        downloadDanmaku: item.downloadDanmaku ?? true
                     )
                 )
             }

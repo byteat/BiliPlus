@@ -8,6 +8,8 @@ final class DynamicFeedStore {
     static let shared = DynamicFeedStore()
 
     var items: [DynamicItem] = []
+    /// items 内容版本号：用于视图侧缓存过滤结果，避免每次 body 重算整份筛选
+    var itemsVersion = 0
     var nextOffset = ""
     var hasMore = false
     var isLoading = false
@@ -29,6 +31,7 @@ final class DynamicFeedStore {
         guard accountMid != mid else { return }
         accountMid = mid
         items.removeAll()
+        itemsVersion += 1
         nextOffset = ""
         hasMore = false
         loaded = false
@@ -101,12 +104,17 @@ final class DynamicFeedStore {
         loadFailed = page.failed
         if reset {
             items = page.items
+            itemsVersion += 1
             if markSeen, let topID = page.items.first?.id {
                 AccountStore.shared.markDynamicsSeen(topID: topID)
             }
         } else {
             let existing = Set(items.map(\.id))
-            items.append(contentsOf: page.items.filter { !existing.contains($0.id) })
+            let fresh = page.items.filter { !existing.contains($0.id) }
+            if !fresh.isEmpty {
+                items.append(contentsOf: fresh)
+                itemsVersion += 1
+            }
         }
         nextOffset = page.offset
         hasMore = page.hasMore && !page.offset.isEmpty

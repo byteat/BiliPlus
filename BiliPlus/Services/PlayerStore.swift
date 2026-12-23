@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import MediaPlayer
 
 /// 全局播放器状态：视频详情页与悬浮 Mini 播放器共享同一份状态与同一个 AVPlayer，
 /// 离开详情页进入 Mini 播放器时音频不中断。
@@ -30,7 +31,13 @@ final class PlayerStore {
     /// 发弹幕请求计数：底部悬浮栏点击后 +1，PlayerView 监听并弹出弹幕输入面板
     var composerRequestToken = 0
     /// 听视频：隐藏画面只保留音频
-    var audioOnly = false
+    var audioOnly = false {
+        didSet {
+            // 统一在内存态切换竖屏锁与自动 PiP 抑制，覆盖所有退出路径；冷启动默认 false 自动恢复
+            OrientationManager.shared.setPortraitLock(audioOnly)
+            PlayerPictureInPictureRef.shared.setAutoPiPSuppressed(audioOnly)
+        }
+    }
     /// 从听视频页点击评论数后，通知视频详情页切到评论分段
     var pendingOpenComments = false
     /// 定时退出：当前视频播放结束后退出听视频页并停止播放
@@ -50,6 +57,14 @@ final class PlayerStore {
     /// 定时退出 App：到点暂停播放并发出通知（iOS 不允许 App 自行退出进程）
     var sleepDeadline: Date?
     private var sleepTask: Task<Void, Never>?
+    /// 锁屏信息更新节流（1 秒）与 AVPlayer 周期观察者
+    private var lastNowPlayingUpdate = Date.distantPast
+    private var nowPlayingTimeObserver: Any?
+
+    init() {
+        setupRemoteCommands()
+        setupNowPlayingTimeObserver()
+    }
 
     func scheduleSleep(minutes: Int?) {
         sleepTask?.cancel()
@@ -86,6 +101,10 @@ final class PlayerStore {
     /// 把当前 isPlaying / speed 同步到 AVPlayer（Mini 播放器里切换播放/暂停、长按倍速都依赖它）。
     func syncRate() {
         player.rate = isPlaying ? Float(speed) : 0
+        if isPlaying {
+            activateAudioSession()
+        }
+        updateNowPlayingInfo()
     }
 
     func play(_ video: Video, pageID: Int? = nil) {
@@ -112,6 +131,8 @@ final class PlayerStore {
         isPlaying = SettingsStore.shared.autoPlayOnEnter
         isMini = false
         syncRate()
+        activateAudioSession()
+        refreshTrackCommandAvailability()
     }
 
     /// 续播进度：已下载视频（自动保存进度开启）或「记住播放进度」开启时读取。
@@ -147,6 +168,16 @@ final class PlayerStore {
     func seek(to seconds: Double) {
         guard current != nil else { return }
         position = min(max(seconds, 0), duration)
+        updateNowPlayingInfo()
+    }
+
+    /// 锁屏控制中心拖动进度：同步 AVPlayer 的真实播放位置
+    func seekPlayback(to seconds: Double) {
+        guard current != nil else { return }
+        let target = min(max(seconds, 0), duration > 0 ? duration : seconds)
+        position = target
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        updateNowPlayingInfo(force: true)
     }
 
     func setSpeed(_ value: Double) {
@@ -178,6 +209,8 @@ final class PlayerStore {
         moreMenuPresented = false
         fullscreenPresented = false
         syncRate()
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        removeRemoteCommands()
     }
 
     var currentPage: VideoPage? {
@@ -204,4 +237,169 @@ final class PlayerStore {
 extension Notification.Name {
     static let biliPlusSleepTimerFired = Notification.Name("biliPlusSleepTimerFired")
     static let biliPlusOpenComments = Notification.Name("biliPlusOpenComments")
+}
+
+// MARK: - 锁屏 / 后台播放（看视频与听视频共用同一 AVPlayer）
+
+extension PlayerStore {
+    /// 激活后台音频会话：静音键下仍有声、锁屏/后台不被挂起；听视频页的自动 PiP 抑制独立于本会话
+    func activateAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(
+                .playback,
+                mode: .moviePlayback,
+                options: [.allowBluetooth, .allowAirPlay, .defaultToSpeaker]
+            )
+            try session.setActive(true)
+        } catch {
+            NSLog("%@", "[AudioSession] activate failed: \(error.localizedDescription)")
+        }
+    }
+
+    private func setupNowPlayingTimeObserver() {
+        nowPlayingTimeObserver = player.addPeriodicTimeObserver(
+            forInterval: CMTime(seconds: 1, preferredTimescale: 600),
+            queue: .main
+        ) { [weak self] time in
+            Task { @MainActor in
+                guard let self, self.current != nil else { return }
+                self.position = time.seconds.isFinite ? time.seconds : 0
+                self.updateNowPlayingInfo()
+            }
+        }
+    }
+
+    /// 更新锁屏控制中心信息；force=true 时跳过 1 秒节流
+    func updateNowPlayingInfo(force: Bool = false) {
+        let center = MPNowPlayingInfoCenter.default()
+        guard let video = current else {
+            center.nowPlayingInfo = nil
+            return
+        }
+        let now = Date()
+        if !force, now.timeIntervalSince(lastNowPlayingUpdate) < 0.9 { return }
+        lastNowPlayingUpdate = now
+
+        let itemDuration = player.currentItem?.duration.seconds ?? 0
+        let total = duration > 0 ? duration : (itemDuration.isFinite && itemDuration > 0 ? itemDuration : 0)
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: video.title,
+            MPMediaItemPropertyArtist: video.uploader.name,
+            MPMediaItemPropertyAlbumTitle: "BiliPlus",
+            MPMediaItemPropertyPlaybackDuration: total,
+            MPNowPlayingInfoPropertyElapsedPlaybackTime: position,
+            MPNowPlayingInfoPropertyPlaybackRate: isPlaying ? speed : 0,
+        ]
+        if let image = RemoteImageLoader.shared.cachedImage(for: video.coverURL) {
+            info[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+        } else if !video.coverURL.isEmpty {
+            let url = video.coverURL
+            Task.detached(priority: .utility) {
+                let image = await RemoteImageLoader.shared.image(for: url)
+                await MainActor.run {
+                    guard self.current?.coverURL == url, let image else { return }
+                    var updated = MPNowPlayingInfoCenter.default().nowPlayingInfo ?? [:]
+                    updated[MPMediaItemPropertyArtwork] = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
+                    MPNowPlayingInfoCenter.default().nowPlayingInfo = updated
+                }
+            }
+        }
+        center.nowPlayingInfo = info
+    }
+
+    private func setupRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        center.playCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            Task { @MainActor in self.setPlaying(true) }
+            return .success
+        }
+        center.pauseCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            Task { @MainActor in self.setPlaying(false) }
+            return .success
+        }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            Task { @MainActor in self.toggle() }
+            return .success
+        }
+        center.changePlaybackPositionCommand.addTarget { [weak self] event in
+            guard let self else { return .commandFailed }
+            let target = (event as? MPChangePlaybackPositionCommandEvent)?.positionTime ?? 0
+            Task { @MainActor in self.seekPlayback(to: target) }
+            return .success
+        }
+        center.seekForwardCommand.addTarget { [weak self] event in
+            guard let self else { return .commandFailed }
+            Task { @MainActor in self.seekPlayback(to: self.position + 10) }
+            return .success
+        }
+        center.seekBackwardCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            Task { @MainActor in self.seekPlayback(to: self.position - 10) }
+            return .success
+        }
+        center.skipForwardCommand.preferredIntervals = [10]
+        center.skipForwardCommand.addTarget { [weak self] event in
+            guard let self else { return .commandFailed }
+            let delta = (event as? MPSkipIntervalCommandEvent)?.interval ?? 10
+            Task { @MainActor in self.seekPlayback(to: self.position + delta) }
+            return .success
+        }
+        center.skipBackwardCommand.preferredIntervals = [10]
+        center.skipBackwardCommand.addTarget { [weak self] event in
+            guard let self else { return .commandFailed }
+            let delta = (event as? MPSkipIntervalCommandEvent)?.interval ?? 10
+            Task { @MainActor in self.seekPlayback(to: self.position - delta) }
+            return .success
+        }
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            Task { @MainActor in self.switchPage(offset: -1) }
+            return .success
+        }
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            guard let self else { return .commandFailed }
+            Task { @MainActor in self.switchPage(offset: 1) }
+            return .success
+        }
+        refreshTrackCommandAvailability()
+    }
+
+    private func removeRemoteCommands() {
+        let center = MPRemoteCommandCenter.shared()
+        [
+            center.playCommand, center.pauseCommand, center.togglePlayPauseCommand,
+            center.changePlaybackPositionCommand, center.seekForwardCommand,
+            center.seekBackwardCommand, center.skipForwardCommand, center.skipBackwardCommand,
+            center.previousTrackCommand, center.nextTrackCommand,
+        ].forEach { $0.removeTarget(nil) }
+    }
+
+    private func refreshTrackCommandAvailability() {
+        let hasPages = (current?.pages.count ?? 0) > 1
+        let center = MPRemoteCommandCenter.shared()
+        center.previousTrackCommand.isEnabled = hasPages
+        center.nextTrackCommand.isEnabled = hasPages
+    }
+
+    private func setPlaying(_ playing: Bool) {
+        guard current != nil else { return }
+        if isPlaying != playing {
+            isPlaying = playing
+            syncRate()
+        }
+    }
+
+    private func switchPage(offset: Int) {
+        guard let video = current, video.pages.count > 1,
+              let currentIndex = video.pages.firstIndex(where: { $0.cid == selectedPageID })
+        else { return }
+        let targetIndex = currentIndex + offset
+        guard video.pages.indices.contains(targetIndex) else { return }
+        play(video, pageID: video.pages[targetIndex].cid)
+        refreshTrackCommandAvailability()
+    }
 }

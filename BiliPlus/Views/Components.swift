@@ -775,7 +775,50 @@ struct PillLabel: View {
     }
 }
 
-/// 用户等级徽标：LV0–LV6，颜色随等级由浅到深，LV6 为 B 站粉 #FB7299；大会员在右侧显示「大」标识。
+/// B 站粉主色：#FB7299（认证图标、等级前闪电、大会员「大」徽标共用）
+let biliPink = Color(red: 0.984, green: 0.447, blue: 0.600)
+
+/// 大会员「大」徽标：用于等级徽标与清晰度会员标识，size 与所在行高相称。
+struct VipBigBadge: View {
+    var size: CGFloat = 16
+
+    var body: some View {
+        Text("大")
+            .font(.system(size: size * 0.64, weight: .heavy))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(
+                LinearGradient(
+                    colors: [Color(red: 1.0, green: 0.56, blue: 0.72), biliPink],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: RoundedRectangle(cornerRadius: size * 0.25, style: .continuous)
+            )
+            .accessibilityLabel("大会员")
+    }
+}
+
+/// 认证图标：参考 PiliPlus 的认证徽标但改用 B 站粉圆角盾形 + 对勾，个人/机构以图标区分。
+/// 复用在 UP 主空间、评论区（动态页由管理员按同一组件接入）。
+struct OfficialVerifyBadge: View {
+    let type: Int
+    var size: CGFloat = 15
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+                .fill(biliPink)
+            Image(systemName: type == 1 ? "building.2.fill" : "checkmark")
+                .font(.system(size: size * 0.62, weight: .black))
+                .foregroundStyle(.white)
+        }
+        .frame(width: size, height: size)
+            .accessibilityLabel(type == 1 ? "机构认证" : "个人认证")
+    }
+}
+
+/// 等级徽标：闪电图标为 B 站粉，LV0–LV6 数字随等级由浅到深、LV6 为 B 站粉 #FB7299；大会员在右侧显示「大」标识。
 struct LevelBadge: View {
     let level: Int
     var isVip: Bool = false
@@ -789,7 +832,7 @@ struct LevelBadge: View {
         case 3: return Color(red: 0.88, green: 0.57, blue: 0.66)   // #E091A8
         case 4: return Color(red: 0.92, green: 0.52, blue: 0.63)   // #EB84A1
         case 5: return Color(red: 0.95, green: 0.49, blue: 0.61)   // #F27D9C
-        default: return Color(red: 0.984, green: 0.447, blue: 0.600) // #FB7299 B 站粉
+        default: return biliPink // #FB7299 B 站粉
         }
     }
 
@@ -797,31 +840,25 @@ struct LevelBadge: View {
         let lv = max(0, level)
         let tint = Self.tint(for: lv)
         HStack(spacing: 3) {
-            Text("LV\(lv)")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(tint)
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1.5)
-                .background(tint.opacity(lv >= 6 ? 0.20 : 0.14), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            HStack(spacing: 2) {
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 9, weight: .heavy))
+                    .foregroundStyle(biliPink)
+                Text("LV\(lv)")
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(tint)
+            }
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1.5)
+            .background(biliPink.opacity(lv >= 6 ? 0.18 : 0.11), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
             if isVip {
-                Text("大")
-                    .font(.system(size: 10, weight: .heavy))
-                    .foregroundStyle(.white)
-                    .frame(width: 16, height: 16)
-                    .background(
-                        LinearGradient(
-                            colors: [Color(red: 1.0, green: 0.56, blue: 0.72), Color(red: 0.984, green: 0.447, blue: 0.600)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        in: RoundedRectangle(cornerRadius: 4, style: .continuous)
-                    )
-                    .accessibilityHidden(true)
+                VipBigBadge(size: 16)
             }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(isVip ? "等级 LV\(lv)，大会员" : "等级 LV\(lv)")
         .accessibilityIdentifier("user-level-badge")
+        .fixedSize()
     }
 }
 
