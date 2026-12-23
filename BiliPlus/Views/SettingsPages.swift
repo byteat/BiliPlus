@@ -869,6 +869,8 @@ struct DownloadSettingsView: View {
 // MARK: - 账号与隐私
 
 struct PrivacySettingsView: View {
+    @State private var showLogin = false
+
     var body: some View {
         SettingsPageScaffold(title: L10n.t("账号与隐私", "Account & Privacy")) {
             SectionHeader(title: L10n.t("播放与历史", "Playback & History"))
@@ -893,6 +895,23 @@ struct PrivacySettingsView: View {
                     }
                     .padding(14)
                     RowDivider()
+                    Button {
+                        showLogin = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "person.badge.plus")
+                                .font(.body)
+                                .foregroundStyle(SettingsStore.shared.accent.color)
+                            Text("添加账号").font(.body).foregroundStyle(.primary)
+                            Spacer()
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 11)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("settings-add-account")
+                    RowDivider()
                     Button(role: .destructive) {
                         AccountStore.shared.signOut()
                     } label: {
@@ -910,6 +929,9 @@ struct PrivacySettingsView: View {
                 SettingsFooterText(text: "当前未登录。请在「设置」顶部账号卡片或「我的」页面扫码登录。")
             }
             SettingsFooterText(text: "登录凭证只保存在系统钥匙串（Keychain）中，所有请求直接发给 B 站官方接口。")
+        }
+        .fullScreenCover(isPresented: $showLogin) {
+            LoginView()
         }
     }
 }

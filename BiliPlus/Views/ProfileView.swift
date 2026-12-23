@@ -51,7 +51,6 @@ struct ProfileView: View {
                 if AccountStore.shared.isSignedIn {
                     watchLaterSection
                     historySection
-                    accountSection
                 }
             }
             .padding(.horizontal, 14)
@@ -406,77 +405,6 @@ struct ProfileView: View {
         }
         .buttonStyle(PressableButtonStyle())
         .accessibilityLabel(video.title)
-    }
-
-    // MARK: - 账号（多账号切换 / 添加账号 / 退出）
-
-    private var accountSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionHeader(title: "账号")
-            GlassCard(cornerRadius: 16) {
-                VStack(spacing: 0) {
-                ForEach(AccountStore.shared.savedAccounts, id: \.mid) { account in
-                    Button {
-                        guard account.mid != AccountStore.shared.profile.mid else { return }
-                        Task { _ = await AccountStore.shared.switchAccount(mid: account.mid) }
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: "person.crop.circle.fill")
-                                .font(.title3)
-                                .foregroundStyle(accent)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(account.name.isEmpty ? "B 站用户" : account.name)
-                                    .font(.body)
-                                    .foregroundStyle(.primary)
-                                    .lineLimit(1)
-                                Text("UID \(account.mid)")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            if account.mid == AccountStore.shared.profile.mid {
-                                Text("当前")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(accent)
-                            }
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 11)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(PressableButtonStyle())
-                    .accessibilityLabel("切换到 \(account.name.isEmpty ? "B 站用户" : account.name)")
-                    RowDivider()
-                }
-                Button {
-                    showLogin = true
-                } label: {
-                    HStack(spacing: 12) {
-                        Image(systemName: "person.badge.plus")
-                            .font(.title3)
-                            .foregroundStyle(accent)
-                        Text("添加账号")
-                            .font(.body)
-                            .foregroundStyle(.primary)
-                        Spacer()
-                    }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PressableButtonStyle())
-                }
-            }
-
-            Button(role: .destructive) {
-                AccountStore.shared.signOut()
-            } label: {
-                Text("退出当前账号")
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-            }
-            .buttonStyle(.bordered)
-        }
     }
 
     // MARK: - 数据加载

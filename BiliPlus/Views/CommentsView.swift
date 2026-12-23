@@ -445,7 +445,7 @@ struct CommentsView: View {
                     cardShape.glassEffect(Glass.regular, in: cardShape)
                     // 浅色下玻璃材质偏灰，叠一层白提亮；深色保持原样
                     if colorScheme != .dark {
-                        cardShape.fill(Color.white.opacity(0.72))
+                        cardShape.fill(Color.white.opacity(0.30))
                     }
                 }
             }

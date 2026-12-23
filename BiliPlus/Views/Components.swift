@@ -174,7 +174,7 @@ struct GlassCard<Content: View>: View {
                             shape.fill(Color.black.opacity(0.36))
                         } else {
                             // 浅色下玻璃材质偏灰，叠一层白提亮，卡片保持干净通透
-                            shape.fill(Color.white.opacity(0.72))
+                            shape.fill(Color.white.opacity(0.30))
                         }
                     }
                 }
