@@ -9,41 +9,48 @@ struct CDNSettingsView: View {
     var body: some View {
         SettingsPageScaffold(title: "CDN 设置") {
             SectionHeader(title: "线路选择")
-            SettingsGroup {
-                PlainChoiceRow(title: "自动选择（测速最快）", subtitle: autoSubtitle, selected: SettingsStore.shared.cdnMode == "auto") {
-                    SettingsStore.shared.cdnMode = "auto"
-                }
-                RowDivider()
-                PlainChoiceRow(title: "手动选择", subtitle: manualSubtitle, selected: SettingsStore.shared.cdnMode == "manual") {
-                    SettingsStore.shared.cdnMode = "manual"
+            // 线路模式选择：两枚原生玻璃按钮；当前选中项带强调色轻染与对勾，按下/长按由系统交互式玻璃反馈
+            GlassEffectContainer(spacing: 8) {
+                VStack(spacing: 8) {
+                    glassChoiceRow(title: "自动选择（测速最快）", subtitle: autoSubtitle, selected: SettingsStore.shared.cdnMode == "auto") {
+                        SettingsStore.shared.cdnMode = "auto"
+                    }
+                    glassChoiceRow(title: "手动选择", subtitle: manualSubtitle, selected: SettingsStore.shared.cdnMode == "manual") {
+                        SettingsStore.shared.cdnMode = "manual"
+                    }
                 }
             }
 
             SectionHeader(title: "测速")
-            SettingsGroup {
-                Button {
-                    runSpeedTest()
-                } label: {
-                    HStack(spacing: 8) {
-                        if testing { ProgressView().controlSize(.small) }
-                        else { Image(systemName: "speedometer") }
-                        Text(testing ? "正在测速…" : "开始测速")
-                            .font(.body.weight(.medium))
-                        Spacer()
-                        if let testedAt {
-                            Text(testedAt.formatted(date: .omitted, time: .shortened))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
+            // 测速主操作为独立原生玻璃按钮（不再是玻璃分组里的纯文本行），常态通透、按下有液态高光
+            Button {
+                runSpeedTest()
+            } label: {
+                HStack(spacing: 8) {
+                    if testing { ProgressView().controlSize(.small) }
+                    else { Image(systemName: "speedometer").foregroundStyle(SettingsStore.shared.accent.color) }
+                    Text(testing ? "正在测速…" : "开始测速")
+                        .font(.body.weight(.medium))
+                    Spacer()
+                    if let testedAt {
+                        Text(testedAt.formatted(date: .omitted, time: .shortened))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 48)
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .disabled(testing)
-                .accessibilityIdentifier("cdn-speed-test-button")
-                RowDivider()
+                .foregroundStyle(.primary)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 48)
+                .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.roundedRectangle(radius: 16))
+            .tint(.primary)
+            .disabled(testing)
+            .accessibilityIdentifier("cdn-speed-test-button")
+
+            // 测速结果明细属于内容（只读信息），保留在玻璃分组卡片中展示
+            SettingsGroup {
                 ForEach(CDNService.candidates) { cdn in
                     cdnRow(cdn)
                     if cdn.id != CDNService.candidates.last?.id { RowDivider() }
@@ -52,14 +59,22 @@ struct CDNSettingsView: View {
             SettingsFooterText(text: "测速对每条线路发送 HEAD 请求，记录首包耗时；不可达显示「不可达」。自动模式使用测速最快且可达的线路，手动模式使用你选中的线路。")
 
             SectionHeader(title: "手动线路")
-            SettingsGroup {
-                ForEach(CDNService.candidates) { cdn in
-                    PlainChoiceRow(title: cdn.name, subtitle: cdn.host, selected: SettingsStore.shared.cdnMode == "manual" && SettingsStore.shared.selectedCDN == cdn.host) {
-                        SettingsStore.shared.cdnMode = "manual"
-                        SettingsStore.shared.selectedCDN = cdn.host
+            // 每个候选线路是一枚可选玻璃按钮：选中项 = 强调色轻染玻璃 + 强调色对勾
+            GlassEffectContainer(spacing: 8) {
+                VStack(spacing: 8) {
+                    ForEach(CDNService.candidates) { cdn in
+                        glassChoiceRow(
+                            title: cdn.name,
+                            subtitle: cdn.host,
+                            selected: SettingsStore.shared.cdnMode == "manual" && SettingsStore.shared.selectedCDN == cdn.host
+                        ) {
+                            SettingsStore.shared.cdnMode = "manual"
+                            SettingsStore.shared.selectedCDN = cdn.host
+                        }
                     }
-                    RowDivider()
                 }
+            }
+            SettingsGroup {
                 HStack {
                     Text("自定义域名").font(.body)
                     Spacer()
@@ -79,6 +94,36 @@ struct CDNSettingsView: View {
         .onAppear {
             latencies = CDNService.decodeLatencies(SettingsStore.shared.cdnLatencies)
         }
+    }
+
+    /// 可单选的线路/模式行：原生玻璃按钮（.glass 提供按下与长按交互），选中项加强调色轻染与对勾。
+    @ViewBuilder
+    private func glassChoiceRow(title: String, subtitle: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.body).foregroundStyle(.primary)
+                    if !subtitle.isEmpty {
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 8)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(SettingsStore.shared.accent.color)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 11)
+            .frame(minHeight: 46)
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.glass)
+        .buttonBorderShape(.roundedRectangle(radius: 16))
+        // 选中项：强调色轻染并强调文字；未选中：primary 中性玻璃 + 主色文字（不继承全局粉色）
+        .tint(selected ? SettingsStore.shared.accent.color : .primary)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var autoSubtitle: String {

@@ -17,14 +17,32 @@ struct FollowPGCView: View {
         GridItem(.adaptive(minimum: 110), spacing: 12)
     ]
 
+    private struct PGCSegment: Identifiable, Hashable {
+        let id: Int
+        let name: String
+    }
+
+    /// 番剧 / 影视分段选项（用统一液态玻璃分段胶囊呈现，替代系统不透明分段控件）
+    private var segments: [PGCSegment] {
+        [
+            PGCSegment(id: 1, name: L10n.t("番剧", "Anime")),
+            PGCSegment(id: 2, name: L10n.t("影视", "Series")),
+        ]
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Picker("类型", selection: $type) {
-                    Text(L10n.t("番剧", "Anime")).tag(1)
-                    Text(L10n.t("影视", "Series")).tag(2)
-                }
-                .pickerStyle(.segmented)
+                // 番剧 / 影视：液态玻璃分段胶囊（选中项强调色 + 柔和玻璃底 + 切换滑动，点按鼓出透镜）
+                SegmentedPills(
+                    items: segments,
+                    label: { $0.name },
+                    selection: Binding(
+                        get: { segments.first { $0.id == type } ?? segments[0] },
+                        set: { type = $0.id }
+                    )
+                )
+                .accessibilityLabel("类型")
 
                 if isLoading && items.isEmpty {
                     ProgressView("正在加载…")
@@ -71,9 +89,12 @@ struct FollowPGCView: View {
                             }
                             .padding(.horizontal, 20)
                             .padding(.vertical, 10)
+                            .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
-                        .liquidGlassButton(.capsule, insetY: 4)
+                        // 加载更多：原生玻璃胶囊按钮（常态通透、按下/长按由系统交互式玻璃回应）
+                        .buttonStyle(.glass)
+                        .tint(.primary)
+                        .frame(maxWidth: .infinity)
                         .disabled(isLoadingMore)
                     }
                 }

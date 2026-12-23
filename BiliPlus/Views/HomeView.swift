@@ -243,6 +243,8 @@ struct HomeView: View {
     // MARK: - 顶栏（固定；搜索按钮与 tabs 胶囊同高）
 
     private var header: some View {
+        // 注意：tabs 内部是横向 ScrollView，不要放进 GlassEffectContainer——实测会让启动动画停在半途。
+        // 两枚玻璃各自独立渲染（与 v1.8 一致，启动与滚动均正常）。
         HStack(spacing: 8) {
             tabs
             NavigationLink(value: Route.search) {
@@ -252,7 +254,7 @@ struct HomeView: View {
                     .frame(width: 48, height: 48)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .frame(width: 48, height: 48)
             .appGlass(.circle, chrome: true)
             .accessibilityLabel("搜索")
@@ -274,14 +276,9 @@ struct HomeView: View {
             }
             .padding(6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .fill(Color(uiColor: .secondarySystemGroupedBackground).opacity(0.7))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                    .stroke(Color(uiColor: .separator), lineWidth: 0.5)
-            )
+            .background {
+                GlassCardSurface(shape: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            }
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 2) {
@@ -380,7 +377,7 @@ struct HomeView: View {
                         message: currentError
                     )
                     Button("重试") { Task { await load() } }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.glassProminent)
                         .accessibilityIdentifier("recommend-retry")
                 }
             } else if videos.isEmpty {
@@ -427,13 +424,15 @@ struct HomeView: View {
     /// 热门页顶部入口（对齐 PiliPlus HotPage）：排行榜 / 每周必看 / 入站必刷为独立入口，
     /// 点击切到「分区」分段并直接打开对应子页；热门主列表仍只展示 `/x/web-interface/popular`。
     private var popularEntrances: some View {
-        HStack(spacing: 10) {
-            popularEntrance("排行榜", symbol: "chart.bar.fill", mode: .ranking)
-            popularEntrance("每周必看", symbol: "calendar.badge.clock", mode: .weekly)
-            popularEntrance("入站必刷", symbol: "rosette", mode: .precious)
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                popularEntrance("排行榜", symbol: "chart.bar.fill", mode: .ranking)
+                popularEntrance("每周必看", symbol: "calendar.badge.clock", mode: .weekly)
+                popularEntrance("入站必刷", symbol: "rosette", mode: .precious)
+            }
+            .padding(.horizontal, 4)
+            .padding(.bottom, 2)
         }
-        .padding(.horizontal, 4)
-        .padding(.bottom, 2)
     }
 
     private func popularEntrance(_ title: String, symbol: String, mode: RankingFeedView.Mode) -> some View {
@@ -441,23 +440,23 @@ struct HomeView: View {
             rankingInitialMode = mode
             switchFeed(to: .ranking, forward: true)
         } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: 4) {
                 Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(SettingsStore.shared.accent.color)
                 Text(title)
-                    .font(.subheadline.weight(.medium))
+                    .font(.footnote.weight(.medium))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity)
             .frame(minHeight: 44)
-            .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
-            .overlay(Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5))
-            .contentShape(Capsule())
         }
-        .buttonStyle(PressableButtonStyle())
+        // 原生玻璃按钮：常态通透玻璃胶囊，按下有系统原生玻璃交互反馈；
+        // 根视图 tint 为强调色，需给中性玻璃按钮 .tint(.primary) 才能保持黑字/白字中性标签（图标仍用强调色）
+        .buttonStyle(.glass)
+        .tint(.primary)
         .accessibilityLabel(title)
         .accessibilityIdentifier("popular-entrance-\(mode.rawValue)")
     }
@@ -503,6 +502,9 @@ struct HomeView: View {
             Label("上次看到这里", systemImage: "bookmark.fill")
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .glassBadge(.capsule)
                 .fixedSize()
             Rectangle().fill(Color(uiColor: .separator)).frame(height: 1)
         }
@@ -526,7 +528,7 @@ struct HomeView: View {
                     message: liveError
                 )
                 Button("重试") { Task { await load() } }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glassProminent)
             }
         } else if liveRooms.isEmpty {
             EmptyStateView(

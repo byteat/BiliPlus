@@ -42,7 +42,9 @@ struct DynamicDetailView: View {
 
                         Divider().opacity(0.4)
 
-                        HStack(spacing: 0) {
+                        // 点赞 / 转发 / 分享：三枚相邻的玻璃胶囊（各自玻璃底，不放进 GlassEffectContainer，
+                        // 实测容器会洗淡自定义玻璃按钮内的图标与文字）
+                        HStack(spacing: 8) {
                             statButton(
                                 system: liked ? "hand.thumbsup.fill" : "hand.thumbsup",
                                 title: compactNumber(item.likes + (liked ? 1 : 0)),
@@ -61,12 +63,13 @@ struct DynamicDetailView: View {
                                         Text("分享")
                                             .font(.caption)
                                     }
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.primary)
                                     .frame(maxWidth: .infinity)
                                     .frame(minHeight: 44)
-                                    .contentShape(Rectangle())
+                                    .liquidGlassButton(.capsule, insetY: 4)
+                                    .contentShape(Capsule())
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PressableButtonStyle())
                             }
                         }
                     }
@@ -153,12 +156,13 @@ struct DynamicDetailView: View {
                 Image(systemName: system).font(.system(size: 15, weight: .medium))
                 Text(title).font(.caption)
             }
-            .foregroundStyle(active ? SettingsStore.shared.accent.color : .secondary)
+            .foregroundStyle(active ? SettingsStore.shared.accent.color : Color.primary)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 44)
-            .contentShape(Rectangle())
+            .liquidGlassButton(.capsule, selected: active, accent: SettingsStore.shared.accent.color, insetY: 4)
+            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
     }
 }
 

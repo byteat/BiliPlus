@@ -67,7 +67,6 @@ struct FullscreenPlayerView: View {
                                 .font(.system(size: 26, weight: .bold))
                                 .foregroundStyle(.white)
                                 .frame(width: 70, height: 70)
-                                .background(Color.black.opacity(0.38), in: Circle())
                                 .contentShape(Circle())
                         }
                         .buttonStyle(PressableButtonStyle())
@@ -156,7 +155,7 @@ struct FullscreenPlayerView: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(.black.opacity(0.65), in: Capsule())
+                        .glassBadge(.capsule, onMedia: true)
                         .padding(.bottom, 120)
                 }
                 .allowsHitTesting(false)
@@ -330,7 +329,6 @@ struct FullscreenPlayerView: View {
                 .font(.system(size: size * 0.34, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
-                .background(Color.black.opacity(0.38), in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(PressableButtonStyle())

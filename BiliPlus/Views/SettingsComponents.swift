@@ -105,22 +105,8 @@ struct SettingsGroup<Content: View>: View {
             content()
         }
         .background {
-            if reduceTransparency {
-                shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
-            } else {
-                ZStack {
-                    // 深色模式降低白色底纹不透明度，避免玻璃卡片发白、文字对比下降
-                    shape.fill(Color(uiColor: .systemBackground).opacity(colorScheme == .dark ? 0.10 : 0.42))
-                    shape.glassEffect(Glass.regular, in: shape)
-                    // 深色下玻璃对壁纸的提亮明显，压暗到系统深色分组卡片观感
-                    if colorScheme == .dark {
-                        shape.fill(Color.black.opacity(0.36))
-                    } else {
-                        // 浅色下玻璃材质偏灰，叠一层白提亮，设置分组保持干净通透
-                        shape.fill(Color.white.opacity(0.30))
-                    }
-                }
-            }
+            // 与 GlassCard 同一玻璃材质（半透明底 + Glass.regular + 浅色白提亮 / 深色压暗）
+            GlassCardSurface(shape: shape)
         }
         .appSurfaceBorder(cornerRadius: 14)
     }
@@ -220,6 +206,9 @@ struct PlainPickerRow<Value: Hashable>: View {
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.tertiary)
                 }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .glassBadge(.capsule)
             }
         }
         .padding(.horizontal, 14)

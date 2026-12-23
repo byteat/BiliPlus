@@ -23,7 +23,7 @@ struct DownloadsView: View {
                     Button("清除已完成") {
                         showClearConfirm = true
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
                 }
 
                 if DownloadManager.shared.tasks.isEmpty {
@@ -109,14 +109,14 @@ struct DownloadsView: View {
                                   systemImage: task.state == .paused ? "play.fill" : "pause.fill")
                                 .font(.caption2)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.glass)
                         Button(role: .destructive) {
                             DownloadManager.shared.cancel(task.id)
                         } label: {
                             Label("取消", systemImage: "xmark")
                                 .font(.caption2)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.glass)
                     }
                 } else if task.state == .failed {
                     HStack {
@@ -127,14 +127,14 @@ struct DownloadsView: View {
                             Label("重试", systemImage: "arrow.clockwise")
                                 .font(.caption2)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.glass)
                         Button(role: .destructive) {
                             DownloadManager.shared.cancel(task.id)
                         } label: {
                             Label("移除", systemImage: "xmark")
                                 .font(.caption2)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.glass)
                     }
                 } else {
                     HStack {
@@ -148,7 +148,7 @@ struct DownloadsView: View {
                         } label: {
                             Text("取消").font(.caption2)
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(.glass)
                     }
                 }
             }
@@ -171,7 +171,8 @@ struct DownloadsView: View {
                         .foregroundStyle(.secondary)
                 }
                 ForEach(group.tasks) { task in
-                    HStack(spacing: 6) {
+                    // 行内两枚相邻玻璃控件：可播放胶囊 + 删除玻璃圆形（各自玻璃底，不放进 GlassEffectContainer）
+                    HStack(spacing: 8) {
                         NavigationLink(value: Route.video(task.video)) {
                             HStack(spacing: 6) {
                                 Image(systemName: "play.circle.fill")
@@ -179,6 +180,7 @@ struct DownloadsView: View {
                                     .foregroundStyle(SettingsStore.shared.accent.color)
                                 Text(task.quality)
                                     .font(.caption2)
+                                    .foregroundStyle(.primary)
                                 Text("离线可播放 · \(fileSizeText(task))")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
@@ -187,20 +189,24 @@ struct DownloadsView: View {
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)
                             }
-                            .padding(.leading, 12)
+                            .padding(.horizontal, 10)
                             .frame(minHeight: 44)
-                            .contentShape(Rectangle())
+                            .liquidGlassButton(.capsule, insetY: 4)
+                            .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                         Button(role: .destructive) {
                             pendingDelete = task
                         } label: {
                             Image(systemName: "trash")
                                 .font(.caption)
+                                .foregroundStyle(.red)
+                                .frame(width: 36, height: 36)
+                                .liquidGlassButton(.circle)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                         .accessibilityLabel("删除下载 \(task.video.title)")
                     }
                 }

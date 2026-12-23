@@ -133,14 +133,14 @@ struct ImageLightboxView: View {
                         Spacer()
                         Button { close() } label: {
                             Image(systemName: "xmark")
-                                .font(.system(size: 16, weight: .bold))
+                                .font(.system(size: 15, weight: .bold))
                                 .foregroundStyle(.white)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Circle())
+                                // 图片上的浮层按钮：媒体 clear 玻璃圆形（带压暗底，亮图上也清晰）
+                                .liquidGlassButton(.circle, onMedia: true)
                         }
                         .buttonStyle(PressableButtonStyle())
-                        .background(Circle().fill(Color.black.opacity(0.45)))
-                        .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 0.5))
                         .padding(.trailing, 16)
                         // 放在状态栏下方（不压状态栏）
                         .padding(.top, max(geo.safeAreaInsets.top, 54) + 8)
@@ -149,28 +149,40 @@ struct ImageLightboxView: View {
                     }
                     Spacer()
                     if state.urls.count > 1 {
-                        HStack(spacing: 20) {
+                        // 上一张 / 页码 / 下一张：各自独立玻璃底，不放进 GlassEffectContainer
+                        // （实测容器会洗淡自定义玻璃按钮内的图标与文字）
+                        HStack(spacing: 14) {
                             Button { state.move(by: -1) } label: {
                                 Image(systemName: "chevron.left")
-                                    .font(.system(size: 18, weight: .semibold))
+                                    .font(.system(size: 17, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .frame(width: 44, height: 44)
                                     .contentShape(Circle())
+                                    .liquidGlassButton(.circle, onMedia: true)
                             }
+                            .buttonStyle(PressableButtonStyle())
                             .disabled(state.index == 0)
                             .opacity(state.index == 0 ? 0.3 : 1)
+                            .accessibilityLabel("上一张")
                             Text("\(state.index + 1) / \(state.urls.count)")
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                                // 页码是非交互浮层：仅用 clear 玻璃，不附加 interactive
+                                .glassEffect(Glass.clear, in: Capsule())
                             Button { state.move(by: 1) } label: {
                                 Image(systemName: "chevron.right")
-                                    .font(.system(size: 18, weight: .semibold))
+                                    .font(.system(size: 17, weight: .semibold))
                                     .foregroundStyle(.white)
                                     .frame(width: 44, height: 44)
                                     .contentShape(Circle())
+                                    .liquidGlassButton(.circle, onMedia: true)
                             }
+                            .buttonStyle(PressableButtonStyle())
                             .disabled(state.index == state.urls.count - 1)
                             .opacity(state.index == state.urls.count - 1 ? 0.3 : 1)
+                            .accessibilityLabel("下一张")
                         }
                         .padding(.bottom, 34)
                     }

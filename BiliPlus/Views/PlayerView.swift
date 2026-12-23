@@ -149,7 +149,7 @@ struct PlayerView: View {
                 .foregroundStyle(.white)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 9)
-                .background(.black.opacity(0.5), in: Capsule())
+                .glassBadge(.capsule, onMedia: true)
                 .allowsHitTesting(false)
             } else if streamError {
                 Button {
@@ -163,10 +163,9 @@ struct PlayerView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 9)
-                    .background(.black.opacity(0.55), in: Capsule())
-                    .overlay(Capsule().stroke(.white.opacity(0.25), lineWidth: 0.5))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
+                .appGlass(.capsule, onMedia: true)
                 .accessibilityLabel(streamErrorText)
             }
 
@@ -182,7 +181,7 @@ struct PlayerView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(.black.opacity(0.62), in: Capsule())
+                    .glassBadge(.capsule, onMedia: true)
                     .allowsHitTesting(false)
                     .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.96)))
             }
@@ -551,7 +550,6 @@ struct PlayerView: View {
                 .font(.system(size: size * 0.34, weight: .bold))
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
-                .background(Color.black.opacity(0.38), in: Circle())
                 .contentShape(Circle())
         }
         .buttonStyle(PressableButtonStyle())
@@ -645,7 +643,7 @@ struct PlayerView: View {
                     .frame(width: 30, height: 30)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .hitArea44()
             .accessibilityLabel("更多")
         }
@@ -724,7 +722,6 @@ struct PlayerView: View {
                         .fixedSize(horizontal: true, vertical: false)
                         .padding(.horizontal, 8)
                         .frame(height: 28)
-                        .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
@@ -737,7 +734,6 @@ struct PlayerView: View {
                     .foregroundStyle(.white)
                     .padding(.horizontal, 8)
                     .frame(height: 30)
-                    .background(Color.black.opacity(0.45), in: Capsule())
                     .appGlass(.capsule, onMedia: true)
                     .hitArea44()
                     .onLongPressGesture(minimumDuration: 0.25, maximumDistance: 30, pressing: { pressing in
@@ -751,7 +747,6 @@ struct PlayerView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 26, height: 26)
-                        .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
@@ -764,7 +759,6 @@ struct PlayerView: View {
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white.opacity(PlayerStore.shared.showDanmaku ? 1 : 0.85))
                         .frame(width: 30, height: 30)
-                        .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
@@ -779,7 +773,6 @@ struct PlayerView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 26, height: 26)
-                        .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }
@@ -819,7 +812,6 @@ struct PlayerView: View {
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(.white)
                         .frame(width: 26, height: 26)
-                        .background(Color.black.opacity(0.45), in: Capsule())
                         .appGlass(.capsule, onMedia: true)
                         .hitArea44()
                 }

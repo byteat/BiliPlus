@@ -41,6 +41,7 @@ private enum SearchDuration: String, CaseIterable, Identifiable {
 }
 
 struct SearchView: View {
+    @FocusState private var searchFocused: Bool
     @State private var keyword = ""
     @State private var kind: SearchKind = .all
     @State private var results: [Video] = []
@@ -197,6 +198,7 @@ struct SearchView: View {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
             TextField(searchPlaceholder, text: $keyword)
+                .focused($searchFocused)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .submitLabel(.search)
@@ -217,18 +219,15 @@ struct SearchView: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(SettingsStore.shared.accent.color)
                     .padding(.horizontal, 8)
-                    .frame(minWidth: 44, minHeight: 44)
+                    .frame(minWidth: 44, minHeight: 36)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.glass)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 4)
-        .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
-        .appSurfaceBorder(cornerRadius: 18)
+        // 原生搜索框玻璃：可交互玻璃底，内容在玻璃之上
+        .glassField(.rounded, focused: searchFocused)
     }
 
     private var searchPlaceholder: String {
@@ -245,10 +244,8 @@ struct SearchView: View {
             Image(systemName: "line.3.horizontal.decrease.circle")
                 .font(.system(size: 18, weight: .semibold))
                 .frame(width: 36, height: 36)
-                .appGlass(.circle)
-                .hitArea44()
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
         .accessibilityLabel("筛选")
     }
 
@@ -259,10 +256,7 @@ struct SearchView: View {
             .lineLimit(1)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 40)
-            .background(
-                selected ? AnyShapeStyle(SelectionToken.fill(SettingsStore.shared.accent.fillColor)) : AnyShapeStyle(Color(uiColor: .secondarySystemGroupedBackground)),
-                in: Capsule()
-            )
+            .liquidGlassButton(.capsule, selected: selected, insetY: 4)
             .contentShape(Capsule())
     }
 
@@ -391,11 +385,7 @@ struct SearchView: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(
-                            Color(uiColor: .secondarySystemGroupedBackground),
-                            in: Capsule()
-                        )
-                        .overlay(Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5))
+                        .glassBadge(.capsule)
                     }
                 }
             }
@@ -514,8 +504,7 @@ struct SearchView: View {
                             .padding(.horizontal, 20)
                             .padding(.vertical, 10)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(SettingsStore.shared.accent.fillColor)
+                    .buttonStyle(.glassProminent)
                 }
                 .padding(.top, 30)
             } else if resultCount == 0 {
@@ -540,9 +529,9 @@ struct SearchView: View {
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color(uiColor: .tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .glassField(.rounded)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                 }
                 switch kind {
                 case .all:
@@ -610,7 +599,7 @@ struct SearchView: View {
                         .frame(maxWidth: .infinity)
                         .frame(minHeight: 44)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .liquidGlassButton(.capsule, insetY: 4)
                     .disabled(isLoadingMore)
                 }
@@ -784,10 +773,9 @@ struct SearchView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(10)
-        .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-        )
+        .background {
+            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
         .appSurfaceBorder(cornerRadius: 14)
     }
 

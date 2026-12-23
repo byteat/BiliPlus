@@ -68,32 +68,8 @@ struct RankingFeedView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    ForEach(Mode.allCases) { item in
-                        Button {
-                            mode = item
-                        } label: {
-                            Text(item.rawValue)
-                                .font(.subheadline.weight(mode == item ? .semibold : .regular))
-                                .foregroundStyle(mode == item ? SettingsStore.shared.accent.color : Color.primary)
-                                .padding(.horizontal, 16)
-                                .frame(minHeight: 36)
-                                .background(
-                                    mode == item
-                                        ? AnyShapeStyle(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
-                                        : AnyShapeStyle(.ultraThinMaterial),
-                                    in: Capsule()
-                                )
-                                .frame(minHeight: 44)
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(mode == item ? .isSelected : [])
-                    }
-                }
-            }
-            .scrollClipDisabled()
+            // 排行 / 每周必看 / 入站必刷：统一为液态玻璃分段胶囊（选中=强调色+柔和玻璃胶囊，点按鼓出透镜）
+            SegmentedPills(items: Mode.allCases, label: { $0.rawValue }, selection: $mode)
 
             switch mode {
             case .ranking:
@@ -147,10 +123,14 @@ struct RankingFeedView: View {
                 Label("返回每周必看列表 · 第\(issue.number)期", systemImage: "chevron.left")
                     .font(.caption.weight(.medium))
                     .foregroundStyle(SettingsStore.shared.accent.color)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
                     .frame(minHeight: 36)
-                    .contentShape(Rectangle())
+                    .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
+            // 返回列表属于次级导航动作：交给系统原生玻璃按钮样式，按下/长按由系统提供液态玻璃响应
+            .buttonStyle(.glass)
+            .tint(SettingsStore.shared.accent.fillColor)
 
             Text("\(issue.subject) · \(issue.name)")
                 .font(.subheadline.weight(.semibold))
@@ -178,12 +158,14 @@ struct RankingFeedView: View {
         } else if weeklyIssues.isEmpty {
             EmptyStateView(symbol: "calendar", title: "暂无每周必看", message: "稍后再试")
         } else {
-            VStack(spacing: 10) {
-                ForEach(weeklyIssues) { issue in
-                    Button {
-                        Task { await loadWeeklyVideos(issue) }
-                    } label: {
-                        GlassCard(cornerRadius: 18) {
+            // 每周必看期数列表：每个期数是一枚原生玻璃按钮（常态通透、按下由系统交互式玻璃回应），
+            // 不再在玻璃组内再叠 GlassCard（避免玻璃套玻璃削弱层次）
+            GlassEffectContainer(spacing: 8) {
+                VStack(spacing: 8) {
+                    ForEach(weeklyIssues) { issue in
+                        Button {
+                            Task { await loadWeeklyVideos(issue) }
+                        } label: {
                             HStack(spacing: 12) {
                                 Image(systemName: "calendar.badge.clock")
                                     .font(.title3)
@@ -193,7 +175,6 @@ struct RankingFeedView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(issue.subject)
                                         .font(.subheadline.weight(.semibold))
-                                        .foregroundStyle(.primary)
                                         .lineLimit(1)
                                     Text("第\(issue.number)期 · \(issue.name)")
                                         .font(.caption2)
@@ -206,9 +187,14 @@ struct RankingFeedView: View {
                                     .foregroundStyle(.secondary)
                             }
                             .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                         }
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.roundedRectangle(radius: 20))
+                        // 期数行文字保持主色（原生玻璃的中性标签），仅图标用强调色
+                        .tint(.primary)
                     }
-                    .buttonStyle(PressableButtonStyle())
                 }
             }
         }
@@ -264,7 +250,8 @@ struct RankingFeedView: View {
                     .padding(.horizontal, 20)
                     .padding(.vertical, 10)
             }
-            .buttonStyle(.borderedProminent)
+            // 主操作：强调色玻璃（原生 prominent glass，按下有高光膨胀反馈）
+            .buttonStyle(.glassProminent)
             .tint(SettingsStore.shared.accent.fillColor)
         }
         .frame(maxWidth: .infinity)

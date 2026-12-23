@@ -37,8 +37,6 @@ struct PublishDynamicView: View {
                     }
 
                     ZStack(alignment: .topLeading) {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(Color(uiColor: .secondarySystemGroupedBackground))
                         if text.isEmpty {
                             Text("分享此刻的想法…")
                                 .font(.body)
@@ -52,6 +50,11 @@ struct PublishDynamicView: View {
                             .padding(10)
                             .frame(minHeight: 140)
                     }
+                    // 正文输入区：液态玻璃卡片底，文字在玻璃之上保持清晰
+                    .background {
+                        GlassCardSurface(shape: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .appSurfaceBorder(cornerRadius: 14)
                     .onChange(of: text) { _, newValue in
                         if newValue.count > 1000 {
                             text = String(newValue.prefix(1000))
@@ -72,19 +75,22 @@ struct PublishDynamicView: View {
                             HStack(spacing: 4) {
                                 Text(replyOptionLabel)
                                     .font(.subheadline)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle(.primary)
                                 Image(systemName: "chevron.down")
                                     .font(.system(size: 10, weight: .semibold))
-                                    .foregroundStyle(.tertiary)
+                                    .foregroundStyle(.secondary)
                             }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .liquidGlassButton(.capsule, insetY: 4)
                         }
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 11)
-                    .background(
-                        Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    )
+                    .background {
+                        GlassCardSurface(shape: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .appSurfaceBorder(cornerRadius: 14)
 
                     if !progressText.isEmpty {
                         HStack(spacing: 6) {
@@ -156,13 +162,16 @@ struct PublishDynamicView: View {
                             Button {
                                 images.remove(at: index)
                             } label: {
-                                Image(systemName: "xmark.circle.fill")
-                                    .font(.system(size: 18))
-                                    .symbolRenderingMode(.palette)
-                                    .foregroundStyle(.white, .black.opacity(0.65))
-                                    .frame(width: 32, height: 32)
+                                // 图片上的移除按钮：媒体 clear 玻璃圆形 + 白叉，命中区 44pt
+                                Image(systemName: "xmark")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 28, height: 28)
+                                    .liquidGlassButton(.circle, onMedia: true)
+                                    .frame(width: 44, height: 44)
+                                    .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressableButtonStyle())
                             .accessibilityLabel("移除图片")
                         }
                     }
@@ -184,13 +193,15 @@ struct PublishDynamicView: View {
                             }
                             .foregroundStyle(.secondary)
                             .frame(width: 84, height: 84)
-                            .background(
-                                Color(uiColor: .secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            )
+                            .background {
+                                GlassCardSurface(shape: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            }
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                    .strokeBorder(Color(uiColor: .separator), style: StrokeStyle(lineWidth: 1, dash: [4]))
+                                    .strokeBorder(
+                                        SettingsStore.shared.accent.color.opacity(0.6),
+                                        style: StrokeStyle(lineWidth: 1, dash: [4])
+                                    )
                             )
                         }
                         .disabled(isLoadingImages)

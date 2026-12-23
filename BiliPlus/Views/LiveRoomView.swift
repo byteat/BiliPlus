@@ -159,7 +159,8 @@ struct LiveRoomView: View {
                     Text("正在连接直播…").font(.caption2).foregroundStyle(.white)
                 }
                 .padding(12)
-                .background(.black.opacity(0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                // 视频上的浮层：真玻璃（regular 自适应明暗），不用纯黑不透明底
+                .glassEffect(Glass.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
             } else if !streamError.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "wifi.exclamationmark")
@@ -172,10 +173,10 @@ struct LiveRoomView: View {
                     Button("重试") {
                         Task { await loadStream() }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
                 }
                 .padding(12)
-                .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .glassEffect(Glass.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                 .padding(.horizontal, 30)
             }
 
@@ -209,13 +210,13 @@ struct LiveRoomView: View {
                         } label: {
                             Image(systemName: player.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                                 .font(.system(size: 13, weight: .semibold))
-                                .frame(width: 32, height: 28)
-                                .background(.ultraThinMaterial, in: Capsule())
-                                .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 0.5))
                                 .foregroundStyle(.white)
+                                .frame(width: 36, height: 36)
+                                // 媒体上的控件用 clear 玻璃 + 内嵌黑色压暗，保证亮画面下白色图标可读
+                                .liquidGlassButton(.circle, onMedia: true)
                                 .hitArea44()
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                         .accessibilityLabel(player.isMuted ? "取消静音" : "静音")
 
                         Button {
@@ -225,13 +226,12 @@ struct LiveRoomView: View {
                                   ? "bubble.left.and.bubble.right.fill"
                                   : "bubble.left.and.bubble.right")
                                 .font(.system(size: 13, weight: .semibold))
-                                .frame(width: 32, height: 28)
-                                .background(.ultraThinMaterial, in: Capsule())
-                                .overlay(Capsule().stroke(.white.opacity(0.22), lineWidth: 0.5))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(PlayerStore.shared.showDanmaku ? Color.white : Color.white.opacity(0.7))
+                                .frame(width: 36, height: 36)
+                                .liquidGlassButton(.circle, onMedia: true)
                                 .hitArea44()
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                         .accessibilityLabel(PlayerStore.shared.showDanmaku ? "关闭弹幕" : "开启弹幕")
                     }
                 }
@@ -380,8 +380,7 @@ struct LiveRoomView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
         )
         .appSurfaceBorder(cornerRadius: 12)
     }
@@ -402,7 +401,7 @@ struct LiveRoomView: View {
                                 .liquidGlassButton(.capsule, insetY: 4)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                     }
                 }
             }
@@ -418,13 +417,14 @@ struct LiveRoomView: View {
                 } label: {
                     Text(following ? "已关注" : "关注")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(SettingsStore.shared.accent.color)
+                        .foregroundStyle(following ? SettingsStore.shared.accent.color : Color.primary)
                         .padding(.horizontal, 10)
                         .frame(minHeight: 44)
-                        .liquidGlassButton(.capsule, insetY: 4)
+                        .liquidGlassButton(.capsule, selected: following, accent: SettingsStore.shared.accent.color, insetY: 4)
+                        .animation(reduceMotion ? nil : MotionToken.lens, value: following)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
 
                 TextField("说点什么…", text: $draft)
                     .textFieldStyle(.plain)
@@ -434,9 +434,12 @@ struct LiveRoomView: View {
                 Button("发送") { sendMessage() }
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(SettingsStore.shared.accent.color)
+                    .padding(.horizontal, 10)
                     .frame(minWidth: 44, minHeight: 44)
+                    .liquidGlassButton(.capsule, selected: !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, accent: SettingsStore.shared.accent.color, insetY: 4)
+                    .animation(reduceMotion ? nil : MotionToken.lens, value: draft.isEmpty)
                     .contentShape(Rectangle())
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             .padding(6)
@@ -531,16 +534,16 @@ struct LiveRoomView: View {
                 Stepper("\(scheduleMinutes) 分钟后退出", value: $scheduleMinutes,
                         in: 1...120, step: 5)
                     .padding(14)
-                    .background(
-                        Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    )
+                    .background {
+                        GlassCardSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }
+                    .appSurfaceBorder(cornerRadius: 18)
 
                 Button("确定") {
                     scheduleNote = "已设置 \(scheduleMinutes) 分钟后退出直播间"
                     showSchedule = false
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .tint(SettingsStore.shared.accent.fillColor)
 
                 if !scheduleNote.isEmpty {

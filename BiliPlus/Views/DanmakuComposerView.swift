@@ -15,6 +15,8 @@ struct DanmakuComposerView: View {
     @State private var sending = false
     @State private var errorText = ""
     @State private var sentFeedbackCount = 0
+    @Namespace private var modeNamespace
+    @FocusState private var draftFocused: Bool
 
     private let colors = ["#FFFFFF", "#FE0302", "#FFD302", "#00CD00", "#4266BE", "#CC0273"]
 
@@ -32,20 +34,22 @@ struct DanmakuComposerView: View {
                         .padding(.horizontal, 16)
                 }
                 .frame(height: 110)
+                .appSurfaceBorder(cornerRadius: 14)
 
                 TextField("发个友善的弹幕见证当下", text: $draft)
                     .textFieldStyle(.plain)
-                    .padding(12)
-                    .background(
-                        Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    )
+                    .focused($draftFocused)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 12)
+                    // 输入框：可交互玻璃胶囊，聚焦时描边转为强调色
+                    .glassField(.capsule, focused: draftFocused)
                     .onChange(of: draft) { _, newValue in
                         if newValue.count > 100 {
                             draft = String(newValue.prefix(100))
                         }
                     }
 
+                // 弹幕位置分段：与首页/动态同款液态玻璃胶囊（选中=强调色内容+柔和玻璃胶囊，按住=高亮透镜）
                 HStack(spacing: 10) {
                     ForEach([(1, "滚动"), (5, "顶部"), (4, "底部")], id: \.0) { item in
                         Button {
@@ -53,28 +57,34 @@ struct DanmakuComposerView: View {
                         } label: {
                             Text(item.1)
                                 .font(.caption.weight(mode == item.0 ? .semibold : .regular))
-                                .foregroundStyle(mode == item.0 ? SettingsStore.shared.accent.color : .secondary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
-                                .background(
-                                    mode == item.0
-                                        ? SettingsStore.shared.accent.color.opacity(0.14)
-                                        : Color(uiColor: .tertiarySystemFill),
-                                    in: Capsule()
-                                )
+                                .frame(minHeight: 44)
+                                .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(
+                            LiquidGlassTabButtonStyle(
+                                selected: mode == item.0,
+                                accent: SettingsStore.shared.accent.color,
+                                expandX: 4,
+                                expandY: 4,
+                                namespace: modeNamespace,
+                                matchedID: "danmakuMode",
+                                unselectedColor: .secondary
+                            )
+                        )
                     }
                     Spacer()
                 }
 
-                HStack(spacing: 10) {
+                // 颜色选择：每枚色点外裹 44pt 玻璃圆形命中区，选中时强调色玻璃胶囊与对勾同时标示
+                HStack(spacing: 6) {
                     ForEach(colors, id: \.self) { hex in
                         Button {
                             colorHex = hex
                         } label: {
                             ZStack {
-                                Circle().fill(colorFromHex(hex)).frame(width: 28, height: 28)
+                                Circle().fill(colorFromHex(hex)).frame(width: 26, height: 26)
                                     .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 1))
                                 if colorHex == hex {
                                     Image(systemName: "checkmark")
@@ -82,9 +92,16 @@ struct DanmakuComposerView: View {
                                         .foregroundStyle(hex == "#FFFFFF" || hex == "#FFD302" ? .black : .white)
                                 }
                             }
+                            .frame(width: 40, height: 40)
+                            .contentShape(Circle())
+                            .liquidGlassButton(.circle, selected: colorHex == hex, accent: colorFromHex(hex))
+                            .frame(width: 44, height: 44)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
+                        .accessibilityLabel("弹幕颜色 \(hex)")
+                        .accessibilityAddTraits(colorHex == hex ? .isSelected : [])
                     }
+                    Spacer()
                 }
 
                 HStack {

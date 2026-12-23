@@ -437,18 +437,8 @@ struct CommentsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         // 真液态玻璃卡片：去掉彩色渐变光晕与重阴影，只保留材质与 0.5pt 描边
         .background {
-            if reduceTransparency {
-                cardShape.fill(Color(uiColor: .secondarySystemGroupedBackground))
-            } else {
-                ZStack {
-                    cardShape.fill(Color(uiColor: .systemBackground).opacity(colorScheme == .dark ? 0.10 : 0.46))
-                    cardShape.glassEffect(Glass.regular, in: cardShape)
-                    // 浅色下玻璃材质偏灰，叠一层白提亮；深色保持原样
-                    if colorScheme != .dark {
-                        cardShape.fill(Color.white.opacity(0.30))
-                    }
-                }
-            }
+            // 与 GlassCard 同一材质：半透明底 + 真玻璃 + 浅色白提亮 / 深色自适应
+            GlassCardSurface(shape: cardShape)
         }
         .overlay(cardShape.stroke(Color(uiColor: .separator).opacity(0.55), lineWidth: 0.5))
     }
@@ -466,8 +456,7 @@ struct CommentsView: View {
         .foregroundStyle(active ? SettingsStore.shared.accent.color : Color.primary.opacity(0.82))
         .padding(.horizontal, text.isEmpty ? 10 : 12)
         .frame(minHeight: 40)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color.primary.opacity(0.10), lineWidth: 1))
+        .liquidGlassButton(.capsule, selected: active, accent: SettingsStore.shared.accent.color, insetY: 4)
         .contentShape(Capsule())
     }
 
@@ -507,7 +496,7 @@ struct CommentsView: View {
                                     .padding(.vertical, 5)
                                     .liquidGlassButton(.capsule, insetY: 4)
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressableButtonStyle())
                         }
                     }
                 }
@@ -531,8 +520,10 @@ struct CommentsView: View {
                 TextField(replyTo == nil ? "写下评论…" : "写下回复…", text: $draft)
                     .textFieldStyle(.plain)
                     .focused($composerFocused)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 9)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 11)
+                    // 原生搜索/输入框同款玻璃胶囊，聚焦时强调色描边
+                    .glassField(.capsule, focused: composerFocused)
 
                 Button {
                     sendComment()
@@ -545,15 +536,13 @@ struct CommentsView: View {
                                 .font(.subheadline.weight(.semibold))
                         }
                     }
-                    .foregroundStyle(SettingsStore.shared.accent.color)
                     .frame(minWidth: 44, minHeight: 44)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                // 原生 prominent 玻璃按钮：主操作一眼可辨，带系统按下形变
+                .buttonStyle(.glassProminent)
                 .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            .padding(6)
-            .appGlass(.capsule)
 
             if !sendError.isEmpty {
                 Text(sendError)
@@ -786,7 +775,8 @@ struct CommentImageView: View {
                     .onTapGesture { ImageLightboxState.shared.present(url: url) }
             } else {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color(uiColor: .tertiarySystemFill))
+                    .fill(.clear)
+                    .glassBadge(.rounded)
                     .frame(width: 96, height: 96)
                     .overlay {
                         if failed {

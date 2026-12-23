@@ -433,6 +433,127 @@ extension View {
     ) -> some View {
         modifier(LiquidGlassButtonModifier(shape: shape, selected: selected, accent: accent ?? SettingsStore.shared.accent.color, onMedia: onMedia, insetY: insetY))
     }
+
+    /// 输入框 / 文本域的原生液态玻璃底：可交互玻璃（聚焦时带强调色描边），
+    /// 对应 Apple 原生搜索框、表单输入框的玻璃形态。调用方负责内容内边距。
+    @MainActor
+    func glassField(_ shape: GlassShape = .capsule, focused: Bool = false) -> some View {
+        modifier(GlassFieldModifier(shape: shape, focused: focused))
+    }
+
+    /// 小徽标 / 标签的玻璃胶囊（等级、计数、状态、来源等），透明底玻璃不抢内容。
+    @MainActor
+    func glassBadge(_ shape: GlassShape = .capsule, accent: Color? = nil, onMedia: Bool = false) -> some View {
+        modifier(GlassBadgeModifier(shape: shape, accent: accent, onMedia: onMedia))
+    }
+}
+
+struct GlassFieldModifier: ViewModifier {
+    var shape: GlassShape = .capsule
+    var focused: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let s = shape.anyShape
+        content
+            .background {
+                if reduceTransparency {
+                    s.fill(Color(uiColor: .secondarySystemGroupedBackground))
+                } else {
+                    s.fill(Color.white.opacity(colorScheme == .dark ? 0.06 : 0.24))
+                        .glassEffect(SettingsStore.shared.currentGlass(), in: s)
+                }
+            }
+            .overlay {
+                s.stroke(
+                    focused
+                        ? SettingsStore.shared.accent.color.opacity(0.85)
+                        : Color(uiColor: .separator).opacity(0.75),
+                    lineWidth: focused ? 1.5 : (contrast == .increased ? 1.2 : 0.6)
+                )
+            }
+            .contentShape(shape.anyShape)
+    }
+}
+
+struct GlassBadgeModifier: ViewModifier {
+    var shape: GlassShape = .capsule
+    var accent: Color? = nil
+    /// 叠在视频/封面等媒体之上：用 clear 玻璃 + 约 35% 黑色压暗层保证白字可读（HIG: clear 玻璃仅用于媒体上）
+    var onMedia: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    func body(content: Content) -> some View {
+        let s = shape.anyShape
+        content
+            .background {
+                if reduceTransparency {
+                    s.fill(onMedia ? Color.black.opacity(0.72) : (accent?.opacity(0.24) ?? Color(uiColor: .tertiarySystemFill)))
+                } else if onMedia {
+                    s.fill(Color.black.opacity(0.35))
+                        .glassEffect(Glass.clear, in: s)
+                } else if let accent {
+                    RestingGlassPill(shape: s, accent: accent)
+                } else {
+                    s.fill(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.20))
+                        .glassEffect(Glass.regular, in: s)
+                }
+            }
+    }
+}
+
+/// 顶栏 / 底栏的玻璃吸边（scroll edge effect）：内容从栏后穿过时被模糊、提亮，
+/// 向内容一侧渐隐。用于自定义导航栏 / 吸底工具条，替代纯色或渐变实底。
+struct GlassBarBackground: View {
+    var edge: VerticalEdge = .top
+    var fadeRatio: CGFloat = 0.22
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if reduceTransparency {
+            Rectangle()
+                .fill(Color(uiColor: colorScheme == .dark ? .black : .systemGroupedBackground))
+        } else {
+            Rectangle()
+                .fill(Color(uiColor: colorScheme == .dark ? .black : .systemGroupedBackground).opacity(colorScheme == .dark ? 0.18 : 0.22))
+                .glassEffect(Glass.regular, in: Rectangle())
+                .overlay(alignment: edge == .top ? .bottom : .top) {
+                    LinearGradient(
+                        colors: [Color.white.opacity(colorScheme == .dark ? 0.14 : 0.45), Color.white.opacity(0)],
+                        startPoint: edge == .top ? .top : .bottom,
+                        endPoint: edge == .top ? .bottom : .top
+                    )
+                    .frame(height: 0.8)
+                }
+                .mask {
+                    if edge == .top {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .black, location: 0),
+                                .init(color: .black, location: 1 - fadeRatio),
+                                .init(color: .clear, location: 1)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    } else {
+                        LinearGradient(
+                            stops: [
+                                .init(color: .clear, location: 0),
+                                .init(color: .black, location: fadeRatio),
+                                .init(color: .black, location: 1)
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
+                }
+        }
+    }
 }
 
 /// 按下去立刻有反馈的按钮样式：默认阻尼 1.0 的短弹簧，只做 scale(0.97) 与轻微透明度变化；
@@ -750,7 +871,7 @@ struct PillLabel: View {
         .font(.caption2.weight(.medium))
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .glassBadge(.capsule)
     }
 }
 
@@ -816,7 +937,7 @@ struct TopSearchButton: View {
                 .frame(width: 40, height: 40)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .hitArea44()
         .appGlass(.circle)
         .accessibilityLabel("搜索")

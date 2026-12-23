@@ -260,8 +260,7 @@ struct AudioOnlyPlayerView: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.primary)
                 .frame(width: 44, height: 44)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 0.5))
+                .appGlass(.circle)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())
@@ -274,8 +273,7 @@ struct AudioOnlyPlayerView: View {
                 .font(.system(size: size > 50 ? 22 : 17, weight: .semibold))
                 .foregroundStyle(.primary)
                 .frame(width: size, height: size)
-                .background(.ultraThinMaterial, in: Circle())
-                .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 0.5))
+                .appGlass(.circle)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())

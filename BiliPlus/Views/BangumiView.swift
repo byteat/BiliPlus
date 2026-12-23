@@ -64,7 +64,8 @@ struct MovieFeedView: View {
                     Button("重试") {
                         Task { await load(reset: true) }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
+                    .tint(.primary)
                 }
             } else if items.isEmpty {
                 EmptyStateView(
@@ -100,9 +101,11 @@ struct MovieFeedView: View {
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
+                        .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .liquidGlassButton(.capsule, insetY: 4)
+                    // 加载更多：原生玻璃胶囊（按下/长按由系统交互式玻璃回应）
+                    .buttonStyle(.glass)
+                    .tint(.primary)
                     .disabled(isLoadingMore)
                 }
             }
@@ -234,7 +237,8 @@ struct BangumiDetailView: View {
                     Button("重新加载") {
                         Task { await load() }
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.glass)
+                    .tint(.primary)
                 }
             }
             .padding(.horizontal, 14)
@@ -295,21 +299,28 @@ struct BangumiDetailView: View {
                 }
                 PillLabel("全 \(season.episodes.count) 话", symbol: "rectangle.stack")
                 Spacer()
-                Button {
-                    toggleFollow(season)
-                } label: {
-                    Text(followed ? "已追番" : "+ 追番")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(followed ? SettingsStore.shared.accent.color : Color.primary)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 6)
-                        .liquidGlassButton(.capsule, selected: followed, accent: SettingsStore.shared.accent.color, insetY: 4)
-                        .animation(reduceMotion ? nil : MotionToken.lens, value: followed)
-                        .frame(minHeight: 44)
-                        .contentShape(Rectangle())
+                // 追番开关：未追番为通透玻璃次级按钮；已追番为强调色玻璃主按钮（native prominent glass）
+                if followed {
+                    Button {
+                        toggleFollow(season)
+                    } label: {
+                        Label("已追番", systemImage: "checkmark")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.glassProminent)
+                    .tint(SettingsStore.shared.accent.fillColor)
+                    .disabled(followBusy)
+                } else {
+                    Button {
+                        toggleFollow(season)
+                    } label: {
+                        Label("追番", systemImage: "plus")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.glass)
+                    .tint(.primary)
+                    .disabled(followBusy)
                 }
-                .buttonStyle(PressableButtonStyle())
-                .disabled(followBusy)
             }
             if !season.evaluate.isEmpty {
                 GlassCard(cornerRadius: 16) {
@@ -348,14 +359,14 @@ struct BangumiDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 9)
-                        .contentShape(Rectangle())
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
-                    .buttonStyle(PressableButtonStyle())
-                    .background(
-                        Color(uiColor: selected ? .tertiarySystemFill : .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    )
-                    .appSurfaceBorder(cornerRadius: 12)
+                    // 选集格：常态通透玻璃，当前集用强调色轻染 + 强调色文字；点按/长按由系统原生玻璃反馈
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 14))
+                    // 未选中用 primary 保持中性玻璃与主色文字；当前集强调色轻染 + 强调色文字
+                    .tint(selected ? SettingsStore.shared.accent.color.opacity(0.35) : .primary)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
         }

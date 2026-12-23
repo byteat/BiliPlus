@@ -324,10 +324,6 @@ struct VideoDetailView: View {
         }
     }
 
-    private var selectedPillFill: Color {
-        colorScheme == .dark ? Color.white.opacity(0.24) : Color(uiColor: .systemBackground)
-    }
-
     // MARK: 顶部导航（参考 ref_6235：左上返回圆钮、右上更多圆钮）
 
     /// 沉浸式标题栏：紧贴播放器上方，背景实时显示「视频上半部分」的模糊取色画面，
@@ -436,7 +432,8 @@ struct VideoDetailView: View {
                     .frame(width: 40, height: 40)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
+            .appGlass(.circle)
             .accessibilityLabel(PlayerStore.shared.isPlaying ? "暂停" : "播放")
             Button {
                 withAnimation(reduceMotion ? nil : MotionToken.ui) { collapsedVideo = false }
@@ -446,15 +443,15 @@ struct VideoDetailView: View {
                     .frame(width: 40, height: 40)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
+            .appGlass(.circle)
             .accessibilityLabel("展开视频区域")
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
-        .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-        )
+        .background {
+            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        }
         .appSurfaceBorder(cornerRadius: 20)
     }
 
@@ -1220,8 +1217,7 @@ struct VideoDetailView: View {
                             .foregroundStyle(accent)
                             .padding(.horizontal, 16)
                             .frame(minHeight: 40)
-                            .background(.ultraThinMaterial, in: Capsule())
-                            .overlay(Capsule().stroke(accent.opacity(0.35), lineWidth: 1))
+                            .liquidGlassButton(.capsule, selected: followed, accent: accent, insetY: 4)
                             .contentShape(Capsule())
                     }
                     .buttonStyle(PressableButtonStyle())
@@ -1418,19 +1414,9 @@ struct VideoDetailView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
-                            .background(
-                                Color(uiColor: coinAmount == amount ? .tertiarySystemFill : .secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .stroke(
-                                        coinAmount == amount ? SettingsStore.shared.accent.color : Color(uiColor: .separator),
-                                        lineWidth: coinAmount == amount ? 1.5 : 0.5
-                                    )
-                            )
+                            .liquidGlassButton(.rounded, selected: coinAmount == amount, accent: SettingsStore.shared.accent.color, insetY: 4)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                         .accessibilityAddTraits(coinAmount == amount ? .isSelected : [])
                     }
                 }
@@ -1448,8 +1434,7 @@ struct VideoDetailView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(SettingsStore.shared.accent.fillColor)
+                .buttonStyle(.glassProminent)
                 .disabled(actionInFlight)
                 Spacer()
             }

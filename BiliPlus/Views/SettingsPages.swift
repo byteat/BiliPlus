@@ -34,6 +34,9 @@ struct HomeSettingsView: View {
                     TextField("逗号分隔", text: settingsBinding(\.recommendTitleKeywords))
                         .multilineTextAlignment(.trailing)
                         .autocorrectionDisabled()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .glassField(.capsule)
                         .frame(maxWidth: 160)
                 }
                 .padding(.horizontal, 14)
@@ -51,6 +54,9 @@ struct HomeSettingsView: View {
                     TextField("逗号分隔，如 王者荣耀,原神", text: settingsBinding(\.recommendPartitionKeywords))
                         .multilineTextAlignment(.trailing)
                         .autocorrectionDisabled()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .glassField(.capsule)
                         .frame(maxWidth: 180)
                         .accessibilityIdentifier("recommend-partition-keywords")
                 }
@@ -548,6 +554,9 @@ struct DanmakuSettingsView: View {
                     TextField("逗号分隔", text: settingsBinding(\.danmakuBlockKeywords))
                         .multilineTextAlignment(.trailing)
                         .autocorrectionDisabled()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .glassField(.capsule)
                         .frame(maxWidth: 170)
                         .accessibilityIdentifier("danmaku-block-keywords")
                 }
@@ -560,6 +569,9 @@ struct DanmakuSettingsView: View {
                     TextField("每行一个正则", text: settingsBinding(\.danmakuBlockRegex))
                         .multilineTextAlignment(.trailing)
                         .autocorrectionDisabled()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .glassField(.capsule)
                         .frame(maxWidth: 170)
                         .accessibilityIdentifier("danmaku-block-regex")
                 }
@@ -619,6 +631,9 @@ struct ReplySettingsView: View {
                     TextField("逗号分隔", text: settingsBinding(\.replyKeywordFilter))
                         .multilineTextAlignment(.trailing)
                         .autocorrectionDisabled()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .glassField(.capsule)
                         .frame(maxWidth: 160)
                 }
                 .padding(.horizontal, 14)
@@ -670,6 +685,9 @@ struct DynamicSettingsView: View {
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .glassField(.capsule)
                         .frame(maxWidth: 160)
                 }
                 .padding(.horizontal, 14)
@@ -769,6 +787,9 @@ struct SponsorBlockView: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .glassField(.capsule)
                         .frame(maxWidth: 180)
                 }
                 .padding(.horizontal, 14)
@@ -954,6 +975,9 @@ struct NetworkSettingsView: View {
                         .multilineTextAlignment(.trailing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .glassField(.capsule)
                         .frame(maxWidth: 170)
                 }
                 .padding(.horizontal, 14)

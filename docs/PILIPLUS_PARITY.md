@@ -476,6 +476,42 @@
 | 动态页卡片底色 | `FollowView.dynamicCard` 由 `Color(uiColor: .secondarySystemGroupedBackground)` 改为 `GlassCardSurface(shape: RoundedRectangle(24))`（与 `GlassCard` 同材质）；`GlassCard` 复用同一 surface | 浅色实拍：卡片内空区 (217,217,219)、页面底 (231,231,236) 且随卡片周边渐暗（玻璃投影），不再是纯白 255；彩色配图区可见玻璃透色；OCR 正常读到正文、点赞/评论数、UP 名、已关注 |
 | 其它胶囊按钮 | 动态操作栏 `capsuleLabel`、关注按钮、`SearchView`/`ProfileView`/`LibraryViews`/`BangumiView`/`CommentsView`/`LiveRoomView`/`RootTabView` 中 17 处 `.background(.tertiarySystemFill, in: Capsule())` 改 `.liquidGlassButton(.capsule, insetY: 4)`；`AppGlassModifier` 增加高光描边 | 构建通过；动态操作栏/关注按钮为通透玻璃，已关注/已追番激活态为强调色+轻染色玻璃胶囊；加载更多等按钮玻璃化 |
 
+## 2026-12-23 第八批：全 App 液态玻璃覆盖（常态 / 点击态 / 长按态对齐原生）
+
+参考基准：iPhone 17 模拟器 iPhone 17（iOS 27.3）上的 Apple 原生 App（设置、通讯录共享 Sheet 等）实测截图 + HIG `liquid-glass.md` + ECC `liquid-glass-design`（/tmp/glass-ref/ecc-liquid-glass.md）。分工：管理员（共享组件 + 首页/动态/我的/搜索/稍后再看/详情评论/设置/播放器）、成文（私信/直播/动态正文/发布/弹幕/收藏夹/图片查看/下载）、校核（排行榜/分区/番剧/关注番剧/登录/WebDAV/CDN + 独立实测）。
+
+| 文件 | 改动与原因 | 实测 / 状态 |
+|---|---|---|
+| Components.swift | 新增 `glassField`（输入框玻璃胶囊 + 聚焦强调色描边）、`glassBadge(onMedia:)`（小徽标玻璃，媒体上 clear 玻璃 + 35% 黑压暗）、`GlassBarBackground`（顶栏吸边玻璃，内容穿过时模糊向内容侧渐隐）；`PillLabel`、`TopSearchButton` 改玻璃；`GlassCardSurface` 供全 App 卡片复用 | 设置搜索、搜索页、历史底部搜索、评论输入栏、私信输入框均正常渲染；按压缩放/高光反馈 |
+| HomeView.swift | 热门页三个入口（排行榜/每周必看/入站必刷）由不透明胶囊改原生 `.buttonStyle(.glass)` 并包 `GlassEffectContainer(spacing:10)`；重试按钮 `.glassProminent`/`.glass`；上次看到此处的分隔标签改玻璃胶囊；Dynamic Type 网格底改玻璃 | 实测热门页三个入口完整显示「排行榜/每周必看/入站必刷」，文字无截断（初版截断已调字号与内边距修复）；顶栏与四宫格正常 |
+| FollowView.swift | 固定顶栏 `LinearGradient` 实底改 `GlassBarBackground` 吸边玻璃，内容从标题/胶囊背后穿过时模糊；重试按钮改原生玻璃；搜索/发布按钮加按压缩放 | XCUITest + 截图：浅色与深色动态页正常，标题/胶囊/卡片/操作栏清晰，无启动卡死 |
+| ProfileView.swift | 顶部消息/设置按钮加按压反馈；游客登录 CTA 改 `.glassProminent`；观看记录条目由不透明底改 `GlassCardSurface` | 实测：顶部消息/设置玻璃圆钮图标清晰、未读角标显示正常（曾套 GlassEffectContainer 导致图标被洗淡，已撤回）；历史行玻璃卡片正常 |
+| SearchView.swift | 搜索框改 `glassField(.rounded)` + `@FocusState` 聚焦描边；搜索/筛选按钮改原生 `.glass`；筛选胶囊、历史词胶囊、失败重试横幅、相关搜索行改玻璃（`liquidGlassButton`/`glassBadge`/`glassField`/`GlassCardSurface`） | 实测截图：搜索框玻璃胶囊 + 玻璃「搜索」按钮、选中「综合」强调色玻璃胶囊、历史词玻璃胶囊、热搜玻璃卡片、可读性正常 |
+| LibraryViews.swift | 稍后再看顶栏渐变改 `GlassBarBackground`；搜索框改 `glassField`；稍后再看/收藏列表行改 `GlassCardSurface`；新建收藏夹输入框改玻璃；登录 CTA 改 `.glassProminent`；删除按钮改玻璃圆 | 实测截图：稍后再看顶栏玻璃、历史记录卡片/底部玻璃搜索框/编辑玻璃胶囊正常；加载更多按钮按压反馈 |
+| VideoDetailView.swift | 收起视频的音频条改玻璃卡片 + 图标玻璃圆；UP 卡关注按钮改 `liquidGlassButton(selected:)`；投币面额选项改 `liquidGlassButton(.rounded, selected:)`；确认投币改 `.glassProminent`；底部操作栏/详情·评论 Tab/更多面板保持玻璃 | 实测截图：顶栏圆钮、详情/评论玻璃 Tab、玻璃卡、底部操作栏全部玻璃且可读 |
+| CommentsView.swift | 评论卡改用共享 `GlassCardSurface`；评论操作胶囊改 `liquidGlassButton(selected:)`；输入框改 `glassField` + 发送按钮原生 `.glassProminent`；表情胶囊加按压反馈；图片占位改玻璃 | 编译通过；输入栏实测见构建截图（待登录态实测发送） |
+| SettingsComponents.swift / SettingsView.swift / SettingsPages.swift | 设置分组复用 `GlassCardSurface`；设置搜索框改 `glassField` + `@FocusState`；设置内 8 处内联输入框（关键词/正则/代理等）加玻璃胶囊；下拉选择器标签改玻璃胶囊 | 实测截图：设置主页账户卡/搜索框/分组均玻璃；主题与外观子页分组与开关正常 |
+| RootTabView.swift | 重试按钮改 `.glassProminent`；Dock 选中印记已为 `RestingGlassPill`、点按透镜已接入 | 实测：Dock 与首页/动态切换正常（见前批与 testDark） |
+| PlayerView.swift / FullscreenPlayerView.swift / AudioOnlyPlayerView.swift / DanmakuOverlay.swift | 播放器媒体上的控件移除重复黑色实底，统一由 `appGlass(onMedia:)`/`glassBadge(onMedia:)` 的 clear 玻璃 + 35% 压暗呈现；加载/失败/提示胶囊改媒体玻璃；听视频圆形按钮由 `ultraThinMaterial` 改 `.appGlass(.circle)`；弹幕操作按钮加按压反馈 | 编译通过；实际播放覆盖层未在模拟器逐帧验证（需真实视频流） |
+| MessagesView.swift | 会话列表/气泡改 `GlassCardSurface` 与 `RestingGlassPill(accent:)`；输入框 `glassField`；表情与发送按钮玻璃圆 | 实测截图：会话列表玻璃卡片、私信分段玻璃胶囊正常；会话内气泡与输入栏未逐项截图 |
+| LiveRoomView.swift | 画面上静音/弹幕按钮改 `liquidGlassButton(.circle, onMedia:true)`；加载/错误玻璃；聊天行 `GlassCardSurface`；关注/发送按钮选中态玻璃；定时退出卡片改玻璃 | 编译通过；直播间需真实直播流，未逐项截图 |
+| DynamicDetailView.swift / DynamicContentView.swift | 点赞/转发/分享三枚独立玻璃胶囊；统计按钮 `liquidGlassButton(selected:)`；转发/直播/专栏卡 `GlassCardSurface`；视频内嵌/投票卡 `liquidGlassButton(.rounded)` + `.glassProminent` 提交；九宫格 +N 改 clear 玻璃 | 编译通过；动态详情/投票未逐项截图 |
+| PublishDynamicView.swift / DanmakuComposerView.swift / FavoritePickerSheet.swift / ImageLightboxView.swift / DownloadsView.swift | 正文编辑器/评论权限/添加图片块改玻璃卡片；弹幕输入框玻璃 + 位置分段 `LiquidGlassTabButtonStyle` + 颜色点玻璃圆；收藏夹列表玻璃 + 取消玻璃胶囊 + 重试 `.glassProminent`；图片查看器关闭/翻页媒体 clear 玻璃圆；下载管理按钮原生 `.glass`、已完成分组播放胶囊 + 删除玻璃圆 | 实测截图：下载管理页玻璃胶囊与删除圆钮清晰（曾因 GlassEffectContainer 洗淡，撤回容器后恢复）；图片查看器/弹幕面板/发布页未逐项截图 |
+| RankingView | 排行/每周必看/入站必刷模式改 `SegmentedPills` 液态玻璃；每周必看期数行改原生 `.glass` 圆角按钮（中性 tint + 强调色图标）；重试 `.glassProminent` | 截图实测：排行榜、期数列表（年度套娃 2026 等）玻璃卡片清晰、选中胶囊正常 |
+| CategoryView | 分区入口卡改原生 `.glass` 圆角按钮（`.tint(.primary)` 保中性文字、仅图标着色）；分区详情排序改 `SegmentedPills`；重试/加载更多改原生玻璃 | 截图复核：分区入口与分区详情（category.png / category2.png / category-detail.png） |
+| BangumiView / FollowPGCView | 重试/加载更多改原生 `.glass`；追番按钮未追番 `.glass`、已追番 `.glassProminent`；选集格原生 `.glass` 圆角 + 当前集强调轻染；关注番剧系统 Picker 改 `SegmentedPills` | 编译通过；FollowPGC 截图与 Bangumi 选集按压动效未逐项实测 |
+| LoginView | 工具条取消 → `.glass`；刷新二维码/登录 → `.glassProminent`；手机号/验证码输入容器改 `.appGlass(.rounded)`；发送验证码 → `.glass`（保持原禁用态） | 截图实测：登录二维码页玻璃取消圆钮、分段、玻璃卡正常可读 |
+| WebDAVSettingsView | 配置/备份恢复 6 个纯文字行改为原生玻璃圆角按钮并放进 `GlassEffectContainer`；图标强调色、文字中性、清除红色 | 截图实测（webdav3.png）：中性玻璃按钮黑字可读，仅图标/破坏性操作用强调色 |
+| CDNSettingsView | 自动/手动模式与候选线路改原生 `.glass` 玻璃选择行（选中强调色轻染 + 对勾）；开始测速改独立原生玻璃按钮；测速明细保留玻璃分组 | 编译通过；CDN 页未在验证机截图（`--screenshot-category` 未切到该页） |
+
+### 本轮实测教训
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 启动动画停在半途、屏幕整体放大发糊 | `GlassEffectContainer` 包住含横向 `ScrollView` 的顶部 tabs 玻璃 | 撤回该容器，tabs 与搜索按钮各自渲染，启动恢复 |
+| 玻璃按钮内图标/文字被洗淡 | `GlassEffectContainer` 包住自定义 `.appGlass`/`.liquidGlassButton` 按钮 | 撤回全部此类包裹（Profile 顶部、下载已完成行、消息/直播表情条、动态详情操作栏、弹幕面板、图片查看器）；仅保留包原生 `.glass` 按钮的容器（首页热门入口、排行榜/WebDAV/CDN 已截图正常的） |
+| 原生 `.glass` 按钮文字被根视图 tint 染成强调色 | 根部 `.tint(accent)` 会作用于 `.buttonStyle(.glass)` 的标签文字，按钮内写 `.foregroundStyle(.primary)` 不生效 | 中性玻璃按钮统一加 `.tint(.primary)`（首页热门入口、分区格、WebDAV 等），图标单独 `foregroundStyle(accent)`；主操作用 `.glassProminent`；实测热门入口恢复黑字 + 强调色图标 |
+
 ## 使用约定
 
 | 约定 | 内容 |

@@ -79,8 +79,7 @@ struct MessagesView: View {
             }
         }
         .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 14, style: .continuous))
         )
         .appSurfaceBorder(cornerRadius: 14)
     }
@@ -145,8 +144,7 @@ struct MessagesView: View {
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 14, style: .continuous))
         )
         .appSurfaceBorder(cornerRadius: 14)
     }
@@ -315,20 +313,25 @@ struct ChatView: View {
 
     private func bubble(_ message: IMMessage) -> some View {
         let isMine = message.senderUID == selfUID
+        let bubbleShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return HStack {
             if isMine { Spacer(minLength: 50) }
             VStack(alignment: isMine ? .trailing : .leading, spacing: 3) {
                 Text(message.text)
                     .font(.subheadline)
-                    .foregroundStyle(isMine ? .white : .primary)
+                    // 气泡统一为液态玻璃：己方用强调色轻染的柔和玻璃胶囊，对方用中性提亮玻璃；
+                    // 两种底色都偏亮/偏透，文字统一用 primary 保证浅色与深色模式下的对比度。
+                    .foregroundStyle(.primary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 9)
-                    .background(
-                        isMine
-                            ? SettingsStore.shared.accent.fillColor
-                            : Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    )
+                    .background {
+                        if isMine {
+                            RestingGlassPill(shape: AnyShape(bubbleShape), accent: SettingsStore.shared.accent.color)
+                        } else {
+                            GlassCardSurface(shape: bubbleShape)
+                        }
+                    }
+                    .overlay(bubbleShape.stroke(Color(uiColor: .separator).opacity(0.65), lineWidth: 0.5))
                 Text(message.timeText)
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
@@ -347,7 +350,7 @@ struct ChatView: View {
             }
             if showEmoji {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
+                    HStack(spacing: 8) {
                         ForEach(quickEmojis, id: \.self) { emoji in
                             Button {
                                 draft += emoji
@@ -355,54 +358,63 @@ struct ChatView: View {
                                 Text(emoji)
                                     .font(.title3)
                                     .frame(width: 40, height: 40)
+                                    .liquidGlassButton(.circle, insetY: 4)
+                                    .contentShape(Circle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PressableButtonStyle())
+                            .accessibilityLabel("插入表情 \(emoji)")
                         }
                     }
                     .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
                 }
-                .background(.bar)
             }
             HStack(spacing: 8) {
                 Button {
                     withAnimation(reduceMotion ? nil : MotionToken.ui) { showEmoji.toggle() }
                 } label: {
                     Image(systemName: showEmoji ? "keyboard" : "face.smiling")
-                        .font(.system(size: 22))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(showEmoji ? SettingsStore.shared.accent.color : Color.primary)
+                        .frame(width: 42, height: 42)
+                        .contentShape(Circle())
+                        .liquidGlassButton(.circle, selected: showEmoji, accent: SettingsStore.shared.accent.color, insetY: 0)
                         .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel(showEmoji ? "收起表情" : "表情")
                 TextField("发消息…", text: $draft)
                     .textFieldStyle(.plain)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(
-                        Color(uiColor: .secondarySystemGroupedBackground),
-                        in: Capsule()
-                    )
+                    .glassField(.capsule)
                 Button {
                     send()
                 } label: {
                     if sending {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: "arrow.up.circle.fill")
-                            .font(.system(size: 30))
-                            .foregroundStyle(SettingsStore.shared.accent.color)
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 16, weight: .bold))
+                            .foregroundStyle(canSendDraft ? SettingsStore.shared.accent.color : Color.secondary)
+                            .frame(width: 40, height: 40)
+                            .contentShape(Circle())
+                            .liquidGlassButton(.circle, selected: canSendDraft, accent: SettingsStore.shared.accent.color, insetY: 0)
+                            .frame(width: 44, height: 44)
                     }
                 }
-                .buttonStyle(.plain)
-                .frame(width: 44, height: 44)
-                .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .buttonStyle(PressableButtonStyle())
+                .disabled(!canSendDraft)
                 .accessibilityLabel("发送私信")
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
             .background(.bar)
         }
+    }
+
+    private var canSendDraft: Bool {
+        !sending && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func send() {

@@ -784,8 +784,7 @@ struct UserProfileView: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(SettingsStore.shared.accent.fillColor)
+                .buttonStyle(.glassProminent)
             }
             .frame(maxWidth: .infinity)
             .padding(.top, 30)
@@ -847,8 +846,7 @@ struct UserProfileView: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(SettingsStore.shared.accent.fillColor)
+                .buttonStyle(.glassProminent)
             }
             .padding(.top, 20)
         } else if dynamicsItems.isEmpty {

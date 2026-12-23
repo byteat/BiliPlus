@@ -72,9 +72,9 @@ struct DynamicContentView: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            Color(uiColor: .tertiarySystemFill),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
         )
+        .appSurfaceBorder(cornerRadius: 12)
     }
 
     // MARK: - 视频
@@ -113,10 +113,9 @@ struct DynamicContentView: View {
                     .foregroundStyle(.tertiary)
             }
             .padding(8)
-            .background(
-                Color(uiColor: .tertiarySystemFill),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
+            // 可点击的视频内嵌卡：玻璃胶囊（按压缩放由 PressableButtonStyle 提供）
+            .liquidGlassButton(.rounded)
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(PressableButtonStyle())
     }
@@ -144,10 +143,8 @@ struct DynamicContentView: View {
                     .foregroundStyle(.tertiary)
             }
             .padding(10)
-            .background(
-                Color(uiColor: .tertiarySystemFill),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
+            .liquidGlassButton(.rounded)
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(PressableButtonStyle())
     }
@@ -180,9 +177,9 @@ struct DynamicContentView: View {
         }
         .padding(8)
         .background(
-            Color(uiColor: .tertiarySystemFill),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
         )
+        .appSurfaceBorder(cornerRadius: 12)
     }
 
     // MARK: - 专栏
@@ -206,9 +203,9 @@ struct DynamicContentView: View {
         }
         .padding(8)
         .background(
-            Color(uiColor: .tertiarySystemFill),
-            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
         )
+        .appSurfaceBorder(cornerRadius: 12)
     }
 }
 
@@ -243,9 +240,13 @@ struct DynamicImageGrid: View {
                             Text("+\(urls.count - 9)")
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(.white)
-                                .padding(6)
-                                .background(.black.opacity(0.55), in: Capsule())
-                                .padding(6)
+                            .padding(6)
+                            .background {
+                                // 图片上的计数徽标：clear 玻璃 + 保留原有深色压暗保证白字可读
+                                Capsule().fill(Color.black.opacity(0.45))
+                                Capsule().glassEffect(Glass.clear, in: Capsule())
+                            }
+                            .padding(6)
                         }
                     }
             }
@@ -317,7 +318,7 @@ struct DynamicVoteView: View {
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 12)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.glassProminent)
                         .tint(SettingsStore.shared.accent.fillColor)
                         .disabled(selected.isEmpty || isSubmitting)
                     } else {
@@ -394,13 +395,10 @@ struct DynamicVoteView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                Color(uiColor: .secondarySystemGroupedBackground),
-                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-            )
-            .appSurfaceBorder(cornerRadius: 14)
+            // 投票选项：可交互玻璃表面，已选项为强调色轻染胶囊
+            .liquidGlassButton(.rounded, selected: chosen, accent: SettingsStore.shared.accent.color)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
     }
 
     @MainActor

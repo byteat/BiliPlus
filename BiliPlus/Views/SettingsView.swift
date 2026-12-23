@@ -3,6 +3,7 @@ import UIKit
 
 /// 设置主页：按 PiliPlus / iOS 设置分组，所有设置项统一入口。
 struct SettingsView: View {
+    @FocusState private var searchFocused: Bool
     @State private var showLogin = false
     @State private var searchText = ""
 
@@ -17,6 +18,7 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                     TextField("搜索设置", text: $searchText)
                         .textFieldStyle(.plain)
+                        .focused($searchFocused)
                         .autocorrectionDisabled()
                         .accessibilityLabel("搜索设置")
                         .accessibilityIdentifier("settings-search-field")
@@ -30,14 +32,14 @@ struct SettingsView: View {
                                 .frame(width: 32, height: 32)
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressableButtonStyle())
                         .transition(.scale(scale: 0.55, anchor: .trailing).combined(with: .opacity))
                         .accessibilityLabel("清除搜索")
                     }
                 }
                 .padding(.horizontal, 12)
                 .frame(minHeight: 44)
-                .appGlass(.capsule)
+                .glassField(.capsule, focused: searchFocused)
                 .animation(MotionToken.press, value: searchText.isEmpty)
 
                 if !searchText.isEmpty {

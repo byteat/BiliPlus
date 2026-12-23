@@ -345,7 +345,7 @@ struct DanmakuOverlay: View {
             .liquidGlassButton(.capsule, insetY: 4)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
     }
 }
 

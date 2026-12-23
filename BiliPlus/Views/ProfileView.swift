@@ -73,6 +73,7 @@ struct ProfileView: View {
     // MARK: - 顶部快捷图标行（参考图：纯图标快捷入口，右侧保留搜索）
 
     private var topBar: some View {
+        // 实测：两个圆形玻璃按钮套 GlassEffectContainer 后图标被洗淡，这里保持独立玻璃渲染
         HStack(spacing: 10) {
             Spacer(minLength: 0)
             NavigationLink(value: Route.messages) {
@@ -96,7 +97,7 @@ struct ProfileView: View {
                 }
                 .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .hitArea44()
             .appGlass(.circle)
             .accessibilityLabel(AccountStore.shared.messageUnread > 0 ? "消息，\(AccountStore.shared.messageUnread) 条未读" : "消息")
@@ -109,7 +110,7 @@ struct ProfileView: View {
                     .frame(width: 38, height: 38)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableButtonStyle())
             .hitArea44()
             .appGlass(.circle)
             .accessibilityLabel("设置")
@@ -195,8 +196,7 @@ struct ProfileView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Button("登录 / 注册") { showLogin = true }
-                    .buttonStyle(.borderedProminent)
-                    .tint(SettingsStore.shared.accent.fillColor)
+                    .buttonStyle(.glassProminent)
             }
             .padding(.vertical, 22)
             .frame(maxWidth: .infinity)
@@ -617,10 +617,9 @@ struct HistoryView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
+        .background {
+            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
         .appSurfaceBorder(cornerRadius: 18)
     }
 

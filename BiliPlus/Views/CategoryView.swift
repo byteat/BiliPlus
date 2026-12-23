@@ -43,12 +43,12 @@ struct CategoryView: View {
                             VStack(spacing: 8) {
                                 ZStack {
                                     RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                        .fill(Color(hex: category.tint).opacity(0.18))
+                                        .fill(Color(hex: category.tint).opacity(0.14))
                                     Image(systemName: category.symbol)
                                         .font(.system(size: 26, weight: .semibold))
                                         .foregroundStyle(Color(hex: category.tint))
                                 }
-                                .frame(height: 74)
+                                .frame(height: 70)
 
                                 Text(category.name)
                                     .font(.caption.weight(.medium))
@@ -57,8 +57,15 @@ struct CategoryView: View {
                             }
                             .frame(maxWidth: .infinity)
                             .padding(10)
+                            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                         }
-                        .buttonStyle(.plain)
+                        // 分区入口是整块可点的卡片：改用原生玻璃按钮样式，常态为通透圆角玻璃、
+                        // 按下/长按由系统 isPressed 驱动的交互式玻璃回应；彩色仅保留在分区图标上
+                        .buttonStyle(.glass)
+                        .buttonBorderShape(.roundedRectangle(radius: 22))
+                        // 玻璃按钮默认继承全局强调色，会把文字也染粉；这里用 primary 保持中性玻璃 + 黑色标签
+                        .tint(.primary)
+                        .accessibilityLabel(category.name)
                     }
                 }
             }
@@ -122,34 +129,19 @@ struct CategoryDetailView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(sortOptions) { option in
-                            Button {
-                                guard order != option.id else { return }
-                                order = option.id
-                            } label: {
-                                Text(option.name)
-                                    .font(.subheadline.weight(order == option.id ? .semibold : .regular))
-                                    .foregroundStyle(order == option.id ? SettingsStore.shared.accent.color : Color.primary)
-                                    .padding(.horizontal, 16)
-                                    .frame(minHeight: 36)
-                                    .background(
-                                        order == option.id
-                                            ? AnyShapeStyle(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
-                                            : AnyShapeStyle(.ultraThinMaterial),
-                                        in: Capsule()
-                                    )
-                                    .frame(minHeight: 44)
-                                    .contentShape(Capsule())
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityAddTraits(order == option.id ? .isSelected : [])
+                // 最新 / 最多播放 / 最多收藏：统一为液态玻璃分段胶囊（选中强调色 + 柔和玻璃底，点按鼓出镜片）
+                SegmentedPills(
+                    items: sortOptions,
+                    label: { $0.name },
+                    selection: Binding(
+                        get: { sortOptions.first { $0.id == order } ?? sortOptions[0] },
+                        set: { option in
+                            guard order != option.id else { return }
+                            order = option.id
                         }
-                    }
-                    .padding(.horizontal, 14)
-                }
-                .scrollClipDisabled()
+                    )
+                )
+                .padding(.horizontal, 14)
 
                 if isLoading && videos.isEmpty {
                     ProgressView("正在加载\(category.name)分区…")
@@ -166,7 +158,7 @@ struct CategoryDetailView: View {
                                 .padding(.horizontal, 20)
                                 .padding(.vertical, 10)
                         }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.glassProminent)
                         .tint(SettingsStore.shared.accent.fillColor)
                     }
                     .frame(maxWidth: .infinity)
@@ -193,8 +185,11 @@ struct CategoryDetailView: View {
                             }
                             .padding(.horizontal, 20)
                             .frame(minHeight: 44)
+                            .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        // 加载更多是独立的次级操作：原生玻璃胶囊，按下/长按走系统交互式玻璃
+                        .buttonStyle(.glass)
+                        .tint(.primary)
                         .frame(maxWidth: .infinity)
                         .disabled(isLoadingMore)
                     }

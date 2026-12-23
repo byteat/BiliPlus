@@ -21,8 +21,11 @@ struct FavoritePickerSheet: View {
                 Button("取消") { onCancel() }
                     .font(.body.weight(.medium))
                     .foregroundStyle(SettingsStore.shared.accent.color)
+                    .padding(.horizontal, 14)
                     .frame(minWidth: 44, minHeight: 44)
+                    .liquidGlassButton(.capsule, insetY: 4)
                     .contentShape(Rectangle())
+                    .buttonStyle(PressableButtonStyle())
             }
             .padding(.horizontal, 20)
             .padding(.top, 18)
@@ -60,16 +63,21 @@ struct FavoritePickerSheet: View {
                 Text(failed ? "网络异常或接口风控，请重试" : "在 B 站创建收藏夹后会显示在这里")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Button("重试") { Task { await load() } }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minWidth: 88, minHeight: 44)
-                    .background(SettingsStore.shared.accent.fillColor, in: Capsule())
-                    .foregroundStyle(.white)
+                // 重试是主操作：使用系统 prominent 玻璃按钮，带原生按下形变
+                Button {
+                    Task { await load() }
+                } label: {
+                    Text("重试")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 88, minHeight: 44)
+                }
+                .buttonStyle(.glassProminent)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.horizontal, 20)
         } else {
             ScrollView {
+                // 收藏夹列表整体铺一块液态玻璃卡片，行内保持清晰文字与按压反馈
                 LazyVStack(spacing: 0) {
                     ForEach(Array(folders.enumerated()), id: \.element.id) { index, folder in
                         Button {
@@ -104,6 +112,14 @@ struct FavoritePickerSheet: View {
                         }
                     }
                 }
+                .background {
+                    GlassCardSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                }
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .stroke(Color(uiColor: .separator).opacity(0.65), lineWidth: 0.5)
+                )
+                .padding(.horizontal, 14)
                 .padding(.vertical, 6)
             }
             .scrollBounceBehavior(.basedOnSize)

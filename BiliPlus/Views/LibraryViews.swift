@@ -13,8 +13,7 @@ struct SignInRequiredView: View {
                 message: message
             )
             Button("登录 / 注册") { showLogin = true }
-                .buttonStyle(.borderedProminent)
-                .tint(SettingsStore.shared.accent.fillColor)
+                .buttonStyle(.glassProminent)
         }
         .frame(maxWidth: .infinity)
         .fullScreenCover(isPresented: $showLogin) {
@@ -41,12 +40,6 @@ struct WatchLaterView: View {
     @State private var showClearConfirm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
-
-    private var headerBaseColor: Color {
-        colorScheme == .dark
-            ? Color.black
-            : Color(red: 239.0 / 255.0, green: 239.0 / 255.0, blue: 244.0 / 255.0)
-    }
 
     private var keyword: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -131,7 +124,8 @@ struct WatchLaterView: View {
                                             .font(.title3)
                                             .frame(width: 44, height: 44)
                                     }
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(PressableButtonStyle())
+                                    .appGlass(.circle)
                                     .accessibilityLabel("从稍后再看移除 \(video.title)")
                                 }
                             }
@@ -166,19 +160,12 @@ struct WatchLaterView: View {
                 .padding(.horizontal, 14)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
-                .background(
-                    LinearGradient(
-                        stops: [
-                            .init(color: headerBaseColor.opacity(0.92), location: 0),
-                            .init(color: headerBaseColor.opacity(0.72), location: 0.72),
-                            .init(color: headerBaseColor.opacity(0), location: 1)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .ignoresSafeArea(edges: .top)
-                    .allowsHitTesting(false)
-                )
+                .background {
+                    // 顶栏吸边玻璃（原生 scroll edge effect 同款），内容从标题与工具胶囊背后模糊穿过
+                    GlassBarBackground(edge: .top, fadeRatio: 0.35)
+                        .ignoresSafeArea(edges: .top)
+                        .allowsHitTesting(false)
+                }
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
@@ -315,8 +302,7 @@ struct WatchLaterView: View {
         }
         .padding(.horizontal, 14)
         .frame(minHeight: 44)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: Capsule())
-        .appSurfaceBorder(cornerRadius: 22)
+        .glassField(.capsule)
     }
 
     private var loadMoreButton: some View {
@@ -331,7 +317,7 @@ struct WatchLaterView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .liquidGlassButton(.capsule, insetY: 4)
         .disabled(isLoadingMore)
     }
@@ -357,10 +343,9 @@ struct WatchLaterView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
+        .background {
+            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
         .appSurfaceBorder(cornerRadius: 18)
     }
 
@@ -582,10 +567,7 @@ struct FavoritesView: View {
                 TextField("请输入名称", text: $newFolderTitle)
                     .textFieldStyle(.plain)
                     .padding(12)
-                    .background(
-                        Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    )
+                    .glassField(.rounded)
                 Spacer()
             }
             .padding(18)
@@ -811,7 +793,7 @@ struct FavoriteVideosView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .liquidGlassButton(.capsule, insetY: 4)
         .disabled(isLoadingMore)
     }
@@ -837,10 +819,9 @@ struct FavoriteVideosView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            Color(uiColor: .secondarySystemGroupedBackground),
-            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
-        )
+        .background {
+            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
         .appSurfaceBorder(cornerRadius: 18)
     }
 

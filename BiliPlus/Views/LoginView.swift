@@ -59,7 +59,9 @@ struct LoginView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
+                    // 工具条按钮：显式使用系统玻璃按钮样式，常态通透、按下/长按为原生交互式玻璃
                     Button("取消") { dismiss() }
+                        .buttonStyle(.glass)
                 }
             }
             .task(id: "\(tab.rawValue)-\(reloadToken)") {
@@ -98,7 +100,7 @@ struct LoginView: View {
                             Button("刷新二维码") {
                                 reloadToken += 1
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.glassProminent)
                             .tint(SettingsStore.shared.accent.fillColor)
                         }
                     }
@@ -243,10 +245,8 @@ struct LoginView: View {
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 10)
-                    .background(
-                        Color(uiColor: .secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    )
+                    // 手机号输入容器：通透圆角玻璃（含高光描边与 Reduce Transparency 不透明回退）
+                    .appGlass(.rounded)
                 }
 
                 VStack(alignment: .leading, spacing: 6) {
@@ -262,10 +262,8 @@ struct LoginView: View {
                             }
                             .padding(.horizontal, 12)
                             .padding(.vertical, 10)
-                            .background(
-                                Color(uiColor: .secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            )
+                            // 验证码输入框：通透圆角玻璃
+                            .appGlass(.rounded)
                         Button {
                             sendSMSCode()
                         } label: {
@@ -276,9 +274,11 @@ struct LoginView: View {
                                 Text(smsCountdown > 0 ? "重新发送(\(smsCountdown)s)" : "发送验证码")
                                     .font(.caption.weight(.semibold))
                                     .frame(minWidth: 92)
+                                    .contentShape(Capsule())
                             }
                         }
-                        .buttonStyle(.bordered)
+                        // 次级操作：原生玻璃按钮（当前功能未接入而禁用，禁用态由系统自动降权）
+                        .buttonStyle(.glass)
                         .tint(SettingsStore.shared.accent.fillColor)
                         .disabled(true)
                     }
@@ -306,8 +306,10 @@ struct LoginView: View {
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 11)
+                    .contentShape(Capsule())
                 }
-                .buttonStyle(.borderedProminent)
+                // 主操作：强调色玻璃（原生 prominent glass；当前禁用）
+                .buttonStyle(.glassProminent)
                 .tint(SettingsStore.shared.accent.fillColor)
                 .disabled(true)
 

@@ -166,7 +166,7 @@ struct FollowView: View {
                         .frame(width: 40, height: 40)
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 .hitArea44()
                 .appGlass(.circle, chrome: true)
                 .accessibilityLabel("搜索")
@@ -333,7 +333,7 @@ struct FollowView: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.glassProminent)
                 .tint(SettingsStore.shared.accent.fillColor)
             }
             .frame(maxWidth: .infinity)
@@ -392,7 +392,7 @@ struct FollowView: View {
                         .frame(width: 40, height: 40)
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableButtonStyle())
                 .hitArea44()
                 .appGlass(.circle, chrome: true)
                 .accessibilityLabel("搜索")
@@ -424,19 +424,12 @@ struct FollowView: View {
                 .offset(y: -pillsLift)
         }
         .frame(maxWidth: .infinity, minHeight: headerHeight, maxHeight: headerHeight, alignment: .topLeading)
-        .background(
-            LinearGradient(
-                stops: [
-                    .init(color: headerBaseColor.opacity(0.92), location: 0),
-                    .init(color: headerBaseColor.opacity(0.72), location: 0.72),
-                    .init(color: headerBaseColor.opacity(0), location: 1)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            .ignoresSafeArea(edges: .top)
-            .allowsHitTesting(false)
-        )
+        // 顶栏吸边玻璃（原生 scroll edge effect 同款）：内容从标题/胶囊背后穿过时被模糊提亮，向内容侧渐隐
+        .background {
+            GlassBarBackground(edge: .top, fadeRatio: 0.30)
+                .ignoresSafeArea(edges: .top)
+                .allowsHitTesting(false)
+        }
     }
 
     /// 分段胶囊可上移的最大距离：标题行 48 + 行间距 10
@@ -447,12 +440,6 @@ struct FollowView: View {
     /// 标题随滚动在 0…40pt 内淡出
     private var titleOpacity: Double {
         max(0, 1 - Double(min(max(scrollOffset, 0), 40)) / 40)
-    }
-
-    private var headerBaseColor: Color {
-        colorScheme == .dark
-            ? Color.black
-            : Color(red: 239.0 / 255.0, green: 239.0 / 255.0, blue: 244.0 / 255.0)
     }
 
     // MARK: - 顶部：玻璃胶囊分段

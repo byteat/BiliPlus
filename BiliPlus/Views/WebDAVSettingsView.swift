@@ -51,116 +51,147 @@ struct WebDAVSettingsView: View {
                 }
             }
 
-            SettingsGroup {
-                Button {
-                    saveConfig()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "key.fill")
-                        Text("保存配置到钥匙串")
-                        Spacer()
+            // 配置操作：由「玻璃分组 + 纯文字行」改为每行一枚原生玻璃按钮（常态通透、按下/长按为系统交互式玻璃），
+            // 同组按钮放进 GlassEffectContainer 由系统统一采样、融合与动画
+            GlassEffectContainer(spacing: 8) {
+                VStack(spacing: 8) {
+                    Button {
+                        saveConfig()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "key.fill")
+                                .foregroundStyle(SettingsStore.shared.accent.color)
+                            Text("保存配置到钥匙串")
+                            Spacer()
+                        }
+                        // 玻璃按钮的文字保持主色、图标用强调色，符合原生「玻璃中性 + 少量强调色」预算
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 46)
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 46)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(busy)
-                RowDivider()
-                Button {
-                    runConnectionTest()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "antenna.radiowaves.left.and.right")
-                        Text("测试连接")
-                        Spacer()
-                        if busy { ProgressView().controlSize(.small) }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 16))
+                    // 玻璃按钮继承全局强调色会把整页按钮都染成粉色；显式用 primary 让玻璃与文字保持原生中性
+                    .tint(.primary)
+                    .disabled(busy)
+                    Button {
+                        runConnectionTest()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "antenna.radiowaves.left.and.right")
+                                .foregroundStyle(SettingsStore.shared.accent.color)
+                            Text("测试连接")
+                            Spacer()
+                            if busy { ProgressView().controlSize(.small) }
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 46)
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 46)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 16))
+                    // 玻璃按钮继承全局强调色会把整页按钮都染成粉色；显式用 primary 让玻璃与文字保持原生中性
+                    .tint(.primary)
+                    .disabled(busy)
+                    .accessibilityIdentifier("webdav-test")
                 }
-                .buttonStyle(.plain)
-                .disabled(busy)
-                .accessibilityIdentifier("webdav-test")
             }
 
             SectionHeader(title: "备份与恢复")
-            SettingsGroup {
-                Button {
-                    backupToWebDAV()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "icloud.and.arrow.up")
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("备份设置到 WebDAV")
-                            Text("上传 biliplus_settings_ios.json（仅设置项，不含登录凭证、下载任务与播放记录）")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+            // 四个备份/恢复操作各用一枚原生玻璃按钮；危险操作保留 destructive 语义（系统红色文字）
+            GlassEffectContainer(spacing: 8) {
+                VStack(spacing: 8) {
+                    Button {
+                        backupToWebDAV()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "icloud.and.arrow.up")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("备份设置到 WebDAV")
+                                Text("上传 biliplus_settings_ios.json（仅设置项，不含登录凭证、下载任务与播放记录）")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
                         }
-                        Spacer()
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 46)
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .frame(minHeight: 46)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(busy)
-                .accessibilityIdentifier("webdav-backup")
-                RowDivider()
-                Button {
-                    restoreFromWebDAV()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "icloud.and.arrow.down")
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("从 WebDAV 恢复设置")
-                            Text("下载备份并立即应用，未知字段会被忽略")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 16))
+                    // 玻璃按钮继承全局强调色会把整页按钮都染成粉色；显式用 primary 让玻璃与文字保持原生中性
+                    .tint(.primary)
+                    .disabled(busy)
+                    .accessibilityIdentifier("webdav-backup")
+                    Button {
+                        restoreFromWebDAV()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "icloud.and.arrow.down")
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("从 WebDAV 恢复设置")
+                                Text("下载备份并立即应用，未知字段会被忽略")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
                         }
-                        Spacer()
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .frame(minHeight: 46)
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .frame(minHeight: 46)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(busy)
-                .accessibilityIdentifier("webdav-restore")
-                RowDivider()
-                Button(role: .destructive) {
-                    showClearConfirm = true
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "trash")
-                        Text("清除 WebDAV 配置")
-                        Spacer()
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 16))
+                    // 玻璃按钮继承全局强调色会把整页按钮都染成粉色；显式用 primary 让玻璃与文字保持原生中性
+                    .tint(.primary)
+                    .disabled(busy)
+                    .accessibilityIdentifier("webdav-restore")
+                    Button(role: .destructive) {
+                        showClearConfirm = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "trash")
+                            Text("清除 WebDAV 配置")
+                            Spacer()
+                        }
+                        // 破坏性操作保留系统红色语义
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 46)
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 46)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .disabled(busy)
-                RowDivider()
-                Button {
-                    runSelfCheck()
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "checklist")
-                        Text("本地备份格式自检")
-                        Spacer()
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 16))
+                    // 玻璃按钮继承全局强调色会把整页按钮都染成粉色；显式用 primary 让玻璃与文字保持原生中性
+                    .tint(.primary)
+                    .disabled(busy)
+                    Button {
+                        runSelfCheck()
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "checklist")
+                            Text("本地备份格式自检")
+                            Spacer()
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 14)
+                        .frame(minHeight: 46)
+                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 46)
-                    .contentShape(Rectangle())
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.roundedRectangle(radius: 16))
+                    // 玻璃按钮继承全局强调色会把整页按钮都染成粉色；显式用 primary 让玻璃与文字保持原生中性
+                    .tint(.primary)
+                    .disabled(busy)
+                    .accessibilityIdentifier("webdav-selfcheck")
                 }
-                .buttonStyle(.plain)
-                .disabled(busy)
-                .accessibilityIdentifier("webdav-selfcheck")
             }
 
             if !statusText.isEmpty {
