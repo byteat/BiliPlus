@@ -218,11 +218,12 @@ struct SearchView: View {
                 Text("搜索")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(SettingsStore.shared.accent.color)
-                    .padding(.horizontal, 8)
-                    .frame(minWidth: 44, minHeight: 36)
+                    .padding(.horizontal, 6)
+                    .frame(minWidth: 44, minHeight: 32)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.glass)
+            .controlSize(.small)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 4)

@@ -469,7 +469,7 @@ struct VideoDetailView: View {
                         Text(tabTitle(item))
                             .font(.subheadline.weight(tab == item ? .semibold : .regular))
                             .frame(maxWidth: .infinity, alignment: .center)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, 4)
                             .contentShape(Capsule())
                     }
                     .accessibilityAddTraits(tab == item ? .isSelected : [])

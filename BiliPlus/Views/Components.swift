@@ -207,6 +207,8 @@ struct LiquidGlassButtonModifier: ViewModifier {
 struct GlassTabButton<Label: View>: View {
     let selected: Bool
     var accent: Color? = nil
+    /// 原生玻璃按钮的控件尺寸：分段/胶囊类按钮默认用小号，避免占据过多版面
+    var controlSize: ControlSize = .small
     let action: () -> Void
     @ViewBuilder let label: () -> Label
 
@@ -216,10 +218,12 @@ struct GlassTabButton<Label: View>: View {
             Button(action: action) { label() }
                 .buttonStyle(.glass)
                 .tint(accent ?? SettingsStore.shared.accent.color)
+                .controlSize(controlSize)
         } else {
             Button(action: action) { label() }
                 .buttonStyle(.glass)
                 .tint(.primary)
+                .controlSize(controlSize)
         }
     }
 }
@@ -470,9 +474,8 @@ struct SegmentedPills<T: Hashable & Identifiable>: View {
                         }) {
                             Text(label(item))
                                 .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .frame(minHeight: 40)
+                                .padding(.horizontal, 4)
+                                .padding(.vertical, 3)
                                 .contentShape(Capsule())
                         }
                         .accessibilityAddTraits(isSelected ? .isSelected : [])

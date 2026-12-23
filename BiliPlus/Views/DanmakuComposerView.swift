@@ -56,9 +56,8 @@ struct DanmakuComposerView: View {
                                 GlassTabButton(selected: mode == item.0, action: { mode = item.0 }) {
                                     Text(item.1)
                                         .font(.caption.weight(mode == item.0 ? .semibold : .regular))
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 6)
-                                        .frame(minHeight: 40)
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 2)
                                         .contentShape(Capsule())
                                 }
                                 .accessibilityAddTraits(mode == item.0 ? .isSelected : [])

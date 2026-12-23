@@ -310,7 +310,7 @@ struct HomeView: View {
                 .fixedSize(horizontal: fixedWidth, vertical: false)
                 .frame(maxWidth: fixedWidth ? nil : .infinity)
                 .padding(.horizontal, fixedWidth ? 0 : 6)
-                .frame(minHeight: fixedWidth ? nil : 40)
+                .padding(.vertical, 2)
                 .contentShape(Capsule())
         }
         .accessibilityAddTraits(selectedFeed == item ? .isSelected : [])
@@ -430,7 +430,7 @@ struct HomeView: View {
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: symbol)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(SettingsStore.shared.accent.color)
                 Text(title)
                     .font(.footnote.weight(.medium))
@@ -439,11 +439,12 @@ struct HomeView: View {
                     .minimumScaleFactor(0.75)
             }
             .frame(maxWidth: .infinity)
-            .frame(minHeight: 44)
+            .padding(.vertical, 3)
         }
         // 原生玻璃按钮：常态通透玻璃胶囊，按下有系统原生玻璃交互反馈；
         // 根视图 tint 为强调色，需给中性玻璃按钮 .tint(.primary) 才能保持黑字/白字中性标签（图标仍用强调色）
         .buttonStyle(.glass)
+        .controlSize(.small)
         .tint(.primary)
         .accessibilityLabel(title)
         .accessibilityIdentifier("popular-entrance-\(mode.rawValue)")

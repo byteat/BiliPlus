@@ -457,8 +457,8 @@ struct FollowView: View {
                         }) {
                             Text(item.rawValue)
                                 .font(.subheadline.weight(selectedKind == item ? .semibold : .regular))
-                                .padding(.horizontal, 14)
-                                .frame(minHeight: 40)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 3)
                                 .contentShape(Capsule())
                         }
                         .accessibilityAddTraits(selectedKind == item ? .isSelected : [])

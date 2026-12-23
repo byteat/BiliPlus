@@ -527,6 +527,13 @@
 | DanmakuComposerView.swift | 弹幕位置（滚动/顶部/底部）改 `GlassTabButton` 原生玻璃组 | 编译通过；弹幕面板未截图 |
 | ProfileView.swift / CommentsView.swift / RootTabView.swift | 4 处「加载更多」等按钮由 `.buttonStyle(.plain)` + 玻璃底改为 `PressableButtonStyle()` + 原生玻璃，保证按下有反馈 | 编译通过 |
 
+### 补充（同日）：按钮尺寸收紧 / 浅色模式复核
+
+| 项目 | 改动 | 实测 |
+|---|---|---|
+| 分段胶囊与入口按钮过大 | `GlassTabButton` 增加 `controlSize`（默认 `.small`）并收紧标签内边距：`FollowView` 综合/视频/追番 horizontal 14→6、vertical 3；`HomeView` 顶部 tabs 去固定 40 高；`VideoDetailView` Tab vertical 10→4；`SegmentedPills` horizontal 10→4、vertical 6→3；`DanmakuComposerView` 位置分段同步；`HomeView.popularEntrance`（排行榜/每周必看/入站必刷）与搜索框内「搜索」按钮改 `.controlSize(.small)` 并减小内边距/图标 | 截图实测：动态页三枚胶囊由约 72pt 高缩到约 44pt；热门页三个入口约 44pt 高、文字完整；首页 6 tabs + 搜索完整；搜索页 综合/视频/番剧/影视/用户/直播 紧凑排列、选中「综合」强调色文字 |
+| 浅色模式 | 不是功能回退：`--screenshot-dark`（深色验收用启动参数）会强制 `.preferredColorScheme(.dark)`；验收脚本结束后 App 仍以该参数运行，切设置里的浅色也不会立即变浅 | 正常启动（无参数）下实测：主题与外观 → 深色 → 浅色，页面分别变黑/变浅并保存；`Store` 的 `appearance` 恢复为 `light` |
+
 ### 与前批的关系
 
 - 第八批的卡片/输入框/徽标/吸边玻璃保留；被替换的仅是**手绘的选中胶囊与长按透镜**。
