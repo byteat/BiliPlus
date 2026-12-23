@@ -15,6 +15,10 @@ final class DynamicFeedStore {
     var loadFailed = false
     /// 本次启动周期内是否已经加载过首页动态
     var loaded = false
+    /// 追番分段当前周期没有可展示动态时，兜底使用「已订阅番剧/影视的最近更新」
+    var bangumiFallback: [FollowedBangumiUpdate] = []
+    var bangumiFallbackLoaded = false
+    var isLoadingBangumiFallback = false
 
     private var accountMid = 0
 
@@ -31,6 +35,20 @@ final class DynamicFeedStore {
         loadFailed = false
         isLoading = false
         isLoadingMore = false
+        bangumiFallback = []
+        bangumiFallbackLoaded = false
+        isLoadingBangumiFallback = false
+    }
+
+    /// 追番分段没有动态更新时，拉取已订阅番剧/影视的最近更新作为兜底（每账号会话只拉一次）
+    func loadBangumiFallbackIfNeeded() async {
+        guard !bangumiFallbackLoaded, !isLoadingBangumiFallback else { return }
+        isLoadingBangumiFallback = true
+        defer { isLoadingBangumiFallback = false }
+        let items = await BiliService.shared.followedBangumiUpdates()
+        bangumiFallback = items
+        bangumiFallbackLoaded = true
+        NSLog("%@", "[FollowPGC] fallback loaded count=\(items.count)")
     }
 
     /// 仅在尚未加载时请求首页；切 tab 重复调用直接返回
@@ -69,6 +87,7 @@ final class DynamicFeedStore {
             loadFailed = false
             hasMore = false
             loaded = true
+            AccountStore.shared.unseenDynamicVideoCount = 0
             return
         }
 
@@ -86,6 +105,8 @@ final class DynamicFeedStore {
         nextOffset = page.offset
         hasMore = page.hasMore && !page.offset.isEmpty
         if !page.failed { loaded = true }
+        // 动态流变化时同步 Dock「动态」角标（当前未看视频数量）
+        AccountStore.shared.updateDynamicVideos(items)
         NSLog("%@", "[DynamicFeed] load reset=\(reset) fetched=\(page.items.count) total=\(items.count) hasMore=\(hasMore) failed=\(page.failed)")
     }
 

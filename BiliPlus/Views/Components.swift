@@ -378,6 +378,40 @@ private struct PressableButtonBody<Content: View>: View {
     }
 }
 
+/// 滚动列表内大卡片的轻量玻璃质感底：保留半透明层次、顶部微高光与细描边，但不做逐卡实时背景采样。
+/// 用于动态卡片等长列表（每屏多张 real glass 卡片在滚动时会持续触发多次背景模糊导致掉帧）。
+struct ListGlassCardSurface<S: InsettableShape>: View {
+    let shape: S
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if reduceTransparency {
+            shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+        } else {
+            ZStack {
+                // 半透明质感底：浅色为略压暗的灰白玻璃色（页面 #EFEFF4 上约 #DCDCE1），深色为半透明深灰
+                shape.fill(
+                    colorScheme == .dark
+                        ? Color.white.opacity(0.075)
+                        : Color(red: 0.55, green: 0.55, blue: 0.60).opacity(0.24)
+                )
+                // 顶部微高光，模拟玻璃受光面；静态渐变零实时采样成本
+                shape.fill(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(colorScheme == .dark ? 0.06 : 0.22),
+                            Color.white.opacity(0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .center
+                    )
+                )
+            }
+        }
+    }
+}
+
 /// 内容卡片的液态玻璃底：与 GlassCard 同一套材质参数（半透明 tint + 真玻璃 + 浅色白提亮 / 深色压暗）。
 /// 供 GlassCard 与动态页等需要自定义圆角/内边距的卡片复用。
 struct GlassCardSurface<S: InsettableShape>: View {
@@ -473,7 +507,7 @@ struct SegmentedPills<T: Hashable & Identifiable>: View {
                             }
                         }) {
                             Text(label(item))
-                                .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                                .font(.subheadline.weight(.medium))
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 3)
                                 .contentShape(Capsule())
@@ -497,13 +531,16 @@ struct CoverImage: View {
     var expand: Bool = true
     /// 点击是否进入全屏看图（视频卡片封面由外层 NavigationLink 处理，故默认关闭）
     var tapToZoom: Bool = false
+    /// 已观看进度 0...1：有值时紧贴封面底部绘制细进度条（部分观看为比例填充，看完为满格）。
+    var progress: Double? = nil
     @State private var image: UIImage?
 
-    init(url: String, cornerRadius: CGFloat = 12, expand: Bool = true, tapToZoom: Bool = false) {
+    init(url: String, cornerRadius: CGFloat = 12, expand: Bool = true, tapToZoom: Bool = false, progress: Double? = nil) {
         self.url = url
         self.cornerRadius = cornerRadius
         self.expand = expand
         self.tapToZoom = tapToZoom
+        self.progress = progress
         // 已预取/缓存过的图片首帧直接显示，不闪占位图
         _image = State(initialValue: RemoteImageLoader.shared.cachedImage(for: url))
     }
@@ -541,6 +578,11 @@ struct CoverImage: View {
             }
         }
         .modifier(CoverFrame(expand: expand))
+        .overlay(alignment: .bottom) {
+            if let progress, progress > 0.001 {
+                WatchProgressBar(fraction: progress)
+            }
+        }
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .clipped()
         .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
@@ -728,5 +770,26 @@ struct TopSearchButton: View {
         .appGlass(.circle)
         .accessibilityLabel("搜索")
         .accessibilityIdentifier("top-search-button")
+    }
+}
+
+/// 视频封面底部观看进度条：紧贴封面图片底部（位于圆角裁切内），底轨半透明黑 + 强调色填充。
+struct WatchProgressBar: View {
+    let fraction: Double
+    var height: CGFloat = 3
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Rectangle()
+                    .fill(Color.black.opacity(0.28))
+                Rectangle()
+                    .fill(SettingsStore.shared.accent.color)
+                    .frame(width: max(geo.size.width * CGFloat(min(max(fraction, 0), 1)), 0))
+            }
+        }
+        .frame(height: height)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }

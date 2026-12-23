@@ -35,12 +35,19 @@ final class AuthorBadgeStore {
     func prefetch(mids: [Int]) async {
         let unique = Array(Set(mids.filter { $0 > 0 && badges[$0] == nil }))
         guard !unique.isEmpty else { return }
-        await withTaskGroup(of: Void.self) { group in
-            for mid in unique {
-                group.addTask { @MainActor in
-                    await AuthorBadgeStore.shared.load(mid: mid)
+        // 限制并发（每批 4 个）：动态列表几十位 UP 主时不会一次性并发几十个名片请求拖慢滚动/刷新
+        let batchSize = 4
+        var index = 0
+        while index < unique.count {
+            let batch = Array(unique[index..<min(index + batchSize, unique.count)])
+            await withTaskGroup(of: Void.self) { group in
+                for mid in batch {
+                    group.addTask { @MainActor in
+                        await AuthorBadgeStore.shared.load(mid: mid)
+                    }
                 }
             }
+            index += batchSize
         }
     }
 }

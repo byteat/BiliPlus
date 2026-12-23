@@ -42,6 +42,8 @@ struct FollowView: View {
     @State private var showNotice = false
     @State private var showPublish = false
     @State private var watchLaterAdded: Set<String> = []
+    /// 账号里已有的稍后再看 bvid 集合（进入动态页时拉取，用于让已加入的视频按钮直接高亮）
+    @State private var watchLaterBVIDs: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
@@ -300,12 +302,18 @@ struct FollowView: View {
         // 本次启动周期内只加载一次；重复点击 Dock 不重新请求
         .task(id: AccountStore.shared.profile.mid) {
             store.resetIfAccountChanged(mid: AccountStore.shared.profile.mid)
+            await loadWatchLaterSeed()
             await store.loadIfNeeded()
         }
         // 列表更新后后台预取徽标与图片，切换分段时可直接整块显示
         .task(id: store.items.count) {
             guard !store.items.isEmpty else { return }
             await prefetch(store.items)
+        }
+        // 追番分段没有动态内容（当前周期无更新）时，回退到已订阅番剧/影视的最近更新
+        .task(id: kind) {
+            guard kind == .bangumi, items(for: .bangumi).isEmpty, store.loaded else { return }
+            await store.loadBangumiFallbackIfNeeded()
         }
     }
 
@@ -337,12 +345,16 @@ struct FollowView: View {
             }
             .frame(maxWidth: .infinity)
         } else if list.isEmpty {
-            EmptyStateView(
-                symbol: "flower",
-                title: "这里还没有动态",
-                message: "关注喜欢的 UP 主后，最新动态会出现在这里"
-            )
-            .frame(maxWidth: .infinity)
+            if selectedKind == .bangumi {
+                bangumiFallbackList
+            } else {
+                EmptyStateView(
+                    symbol: "flower",
+                    title: "这里还没有动态",
+                    message: "关注喜欢的 UP 主后，最新动态会出现在这里"
+                )
+                .frame(maxWidth: .infinity)
+            }
         } else {
             LazyVStack(alignment: .leading, spacing: 14) {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
@@ -366,6 +378,119 @@ struct FollowView: View {
                 }
             }
         }
+    }
+
+    // MARK: - 追番兜底列表（当前周期没有追番动态时展示已订阅的最近更新）
+
+    @ViewBuilder
+    private var bangumiFallbackList: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(SettingsStore.shared.accent.color)
+                Text("当前没有新的追番动态，以下是已订阅番剧 / 影视的最近更新")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 4)
+            .padding(.top, 4)
+
+            if store.isLoadingBangumiFallback && store.bangumiFallback.isEmpty {
+                ProgressView("正在加载已订阅的最近更新…")
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+            } else if store.bangumiFallback.isEmpty {
+                EmptyStateView(
+                    symbol: "tv",
+                    title: "暂无追番更新",
+                    message: "已订阅的番剧或影视最近没有新更新"
+                )
+                .frame(maxWidth: .infinity)
+            } else {
+                LazyVStack(spacing: 12) {
+                    ForEach(store.bangumiFallback) { update in
+                        NavigationLink(value: Route.bangumi(BangumiItem(
+                            id: update.id,
+                            title: update.title,
+                            coverURL: update.coverURL,
+                            indexShow: update.indexShow,
+                            badge: update.seasonTypeName
+                        ))) {
+                            HStack(spacing: 12) {
+                                CoverImage(url: update.coverURL, cornerRadius: 10)
+                                    .frame(width: 118, height: 70)
+                                    .clipped()
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 6) {
+                                        Text(update.title)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(1)
+                                        Text(update.seasonTypeName)
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundStyle(SettingsStore.shared.accent.color)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .glassBadge(.capsule)
+                                    }
+                                    Text(update.updateLine)
+                                        .font(.caption)
+                                        .foregroundStyle(.primary)
+                                        .lineLimit(1)
+                                    Text(update.relativeTimeText)
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 4)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background {
+                                ListGlassCardSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            }
+                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                                    .stroke(Color(uiColor: .separator).opacity(0.7), lineWidth: 0.5)
+                            )
+                        }
+                        .buttonStyle(PressableButtonStyle())
+                        .accessibilityIdentifier("follow-bangumi-fallback-\(update.id)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// 拉取账号稍后再看 bvid（分页最多 10 页），用于已加入条目的按钮高亮
+    private func loadWatchLaterSeed() async {
+        guard AccountStore.shared.isSignedIn else {
+            watchLaterBVIDs = []
+            return
+        }
+        var collected = Set<String>()
+        var page = 1
+        while page <= 10 {
+            let result = await BiliService.shared.watchLaterPage(page: page, pageSize: 20)
+            for video in result.videos where !video.bvid.isEmpty {
+                collected.insert(video.bvid)
+            }
+            if !result.hasMore || result.videos.isEmpty { break }
+            page += 1
+        }
+        watchLaterBVIDs = collected
+        NSLog("%@", "[Follow] watchLater seed count=\(collected.count)")
+    }
+
+    private func isInWatchLater(_ item: DynamicItem) -> Bool {
+        if watchLaterAdded.contains(item.id) { return true }
+        if let bvid = item.video?.bvid, !bvid.isEmpty, watchLaterBVIDs.contains(bvid) { return true }
+        return false
     }
 
     // MARK: - 固定顶栏（滚动时不动，下方列表从顶栏背后穿过）
@@ -456,7 +581,8 @@ struct FollowView: View {
                             switchKind(to: item, forward: to > from)
                         }) {
                             Text(item.rawValue)
-                                .font(.subheadline.weight(selectedKind == item ? .semibold : .regular))
+                                // 字重/字号不随选中变化：切换时文字保持不动，仅颜色变为强调色
+                                .font(.subheadline.weight(.medium))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 3)
                                 .contentShape(Capsule())
@@ -511,6 +637,7 @@ struct FollowView: View {
     private func dynamicCard(_ item: DynamicItem) -> some View {
         let following = followOverrides[item.authorMid] ?? item.followed
         let liked = likedIDs.contains(item.id)
+        let inWatchLater = isInWatchLater(item)
         let shareURL = URL(string: "https://t.bilibili.com/\(item.id)")
         let cardShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
 
@@ -605,13 +732,13 @@ struct FollowView: View {
                         addToWatchLater(item)
                     } label: {
                         capsuleLabel(
-                            symbol: watchLaterAdded.contains(item.id) ? "clock.fill" : "clock",
+                            symbol: inWatchLater ? "clock.fill" : "clock",
                             text: nil,
-                            active: watchLaterAdded.contains(item.id)
+                            active: inWatchLater
                         )
                     }
                     .buttonStyle(PressableButtonStyle())
-                    .accessibilityLabel(watchLaterAdded.contains(item.id) ? "已加入稍后再看" : "添加到稍后再看")
+                    .accessibilityLabel(inWatchLater ? "已加入稍后再看" : "添加到稍后再看")
                     .accessibilityIdentifier("dyn-watchlater-\(item.id)")
 
                     if let shareURL {
@@ -627,9 +754,9 @@ struct FollowView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // 动态卡片：真液态玻璃底（与 GlassCard 同一材质），不再是白色不透明底
+        // 动态卡片：轻量玻璃质感底（半透明 + 微高光 + 描边），不做逐卡实时背景采样，避免滑动掉帧
         .background {
-            GlassCardSurface(shape: cardShape)
+            ListGlassCardSurface(shape: cardShape)
         }
         .overlay(cardShape.stroke(Color(uiColor: .separator), lineWidth: 0.5))
     }
@@ -677,6 +804,7 @@ struct FollowView: View {
             let result = await BiliService.shared.addToWatchLater(aid: video.aid, bvid: video.bvid)
             if result.ok {
                 watchLaterAdded.insert(item.id)
+                if let bvid = item.video?.bvid, !bvid.isEmpty { watchLaterBVIDs.insert(bvid) }
             } else {
                 notice = result.message
                 showNotice = true

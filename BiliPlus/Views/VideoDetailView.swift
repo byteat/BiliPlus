@@ -33,6 +33,8 @@ struct VideoDetailView: View {
     @State private var showShareSheet = false
     @State private var loadingFolders = false
     @State private var tags: [String] = []
+    /// 视频 BGM（来自 /x/web-interface/view/detail/tag 的 bgm 标签；无则 nil）
+    @State private var bgmText: String?
     @State private var showCoinSheet = false
     @State private var coinAmount = 1
     @State private var coinAlsoLike = false
@@ -237,6 +239,7 @@ struct VideoDetailView: View {
                 fetched = fresh
             }
             tags = await BiliService.shared.videoTags(bvid: video.bvid)
+            bgmText = await BiliService.shared.videoBGM(bvid: video.bvid)
             let aid = displayed.aid > 0 ? displayed.aid : video.aid
             if aid > 0, AccountStore.shared.isSignedIn,
                let relation = await BiliService.shared.videoRelation(aid: aid) {
@@ -467,7 +470,7 @@ struct VideoDetailView: View {
                         }
                     }) {
                         Text(tabTitle(item))
-                            .font(.subheadline.weight(tab == item ? .semibold : .regular))
+                            .font(.subheadline.weight(.medium))
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.vertical, 4)
                             .contentShape(Capsule())
@@ -550,12 +553,11 @@ struct VideoDetailView: View {
             .foregroundStyle(active ? SettingsStore.shared.accent.color : Color.primary)
             .frame(maxWidth: .infinity)
             .frame(minWidth: 48, minHeight: 46)
-            .liquidGlassButton(.capsule, selected: active, accent: SettingsStore.shared.accent.color, insetY: 4)
-            .scaleEffect(reduceMotion ? 1 : (active ? 1.06 : 1))
-            .animation(reduceMotion ? nil : MotionToken.lens, value: active)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        // 与 Dock 一致：整条外胶囊就是唯一玻璃底，四个操作直接排在玻璃上（不再每个套一层小玻璃胶囊），
+        // 激活项只变强调色图标/数字，按下由 PressableButtonStyle 提供反馈
+        .buttonStyle(PressableButtonStyle())
         .accessibilityLabel(label)
         .accessibilityValue(count > 0 ? compactNumber(count) : "")
         .accessibilityAddTraits(active ? .isSelected : [])
@@ -1484,6 +1486,23 @@ struct VideoDetailView: View {
                     Text("暂无简介")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                }
+
+                if let bgmText, !bgmText.isEmpty {
+                    // 简介中的 BGM：接口无 bgm 标签时不显示，不占位不编造
+                    Text(bgmText)
+                        .font(.footnote.weight(.medium))
+                        .foregroundStyle(accent)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(accent.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .stroke(accent.opacity(0.30), lineWidth: 0.8)
+                        )
+                        .accessibilityIdentifier("detail-bgm")
                 }
 
                 if !tags.isEmpty {

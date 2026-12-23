@@ -498,15 +498,15 @@ struct PlayerView: View {
 
                     Spacer(minLength: 0)
 
-                    HStack(spacing: 18) {
-                        circleControl("gobackward.10", label: "后退 10 秒", size: 38) {
-                            seek(by: -10)
+                    HStack(spacing: 26) {
+                        circleControl("gobackward.15", label: "后退 15 秒", size: 44) {
+                            seek(by: -15)
                             revealControls()
                         }
                         circleControl(
                             PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill",
                             label: PlayerStore.shared.isPlaying ? "暂停" : "播放",
-                            size: 52
+                            size: 60
                         ) {
                             PlayerStore.shared.toggle()
                             revealControls()
@@ -514,8 +514,8 @@ struct PlayerView: View {
                         .onLongPressGesture(minimumDuration: 0.25, maximumDistance: 30, pressing: { pressing in
                             PlayerStore.shared.applyLongPressSpeed(pressing)
                         }, perform: {})
-                        circleControl("goforward.10", label: "前进 10 秒", size: 38) {
-                            seek(by: 10)
+                        circleControl("goforward.5", label: "前进 5 秒", size: 44) {
+                            seek(by: 5)
                             revealControls()
                         }
                     }

@@ -26,13 +26,26 @@ enum PlaybackProgressStore {
     }
 
     static func save(seconds: Double, duration: Double, for video: Video) {
-        guard duration > 0, seconds > 0, seconds < duration - 3 else { return }
+        // 允许保存到片尾：续播接口 progress(for:) 仍会过滤临近结尾的进度，但封面进度条需要「已看完」也能显示满格
+        guard duration > 0, seconds > 0 else { return }
         cache[video.id] = PlaybackProgress(
-            seconds: seconds,
+            seconds: min(seconds, duration),
             duration: duration,
             updatedAt: Date()
         )
         persist()
+    }
+
+    /// 封面进度条用：已保存的观看进度比例 0...1（含已看完）。
+    static func displayFraction(for video: Video) -> Double? {
+        guard let item = cache[video.id], item.duration > 0, item.seconds > 0 else { return nil }
+        return min(1, item.seconds / item.duration)
+    }
+
+    /// 是否存在任何本地观看进度记录（用于把部分观看过的视频视为已看）。
+    static func hasRecord(forID id: String) -> Bool {
+        guard let item = cache[id] else { return false }
+        return item.seconds > 0
     }
 
     static func clear(for video: Video) {
@@ -43,5 +56,21 @@ enum PlaybackProgressStore {
     private static func persist() {
         guard let data = try? JSONEncoder().encode(cache) else { return }
         UserDefaults.standard.set(data, forKey: storageKey)
+    }
+}
+
+/// 封面进度条统一查询：优先取观看历史（服务端/本地记录，含已看完），否则取本地播放进度（含下载/离线）。
+@MainActor
+enum VideoWatchProgress {
+    static func fraction(for video: Video) -> Double? {
+        if let entry = AccountStore.shared.history.first(where: { $0.id == video.id }) {
+            return min(max(entry.progress, 0), 1)
+        }
+        return PlaybackProgressStore.displayFraction(for: video)
+    }
+
+    /// 历史条目自带进度（历史页直接用，避免重复查找）。
+    static func fraction(forEntry entry: HistoryEntry) -> Double {
+        min(max(entry.progress, 0), 1)
     }
 }

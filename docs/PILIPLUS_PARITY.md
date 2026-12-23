@@ -540,6 +540,31 @@
 - 选中的底部 tab 由系统提供透镜；顶部/分段胶囊使用原生 `.glass` 中性玻璃 + 强调色标签（未使用 `.glassProminent` 实心粉填充，避免与原生选中态不符）。
 - 未验证：系统原生长按连续动画只采到关键帧（长按中/松手后），未逐帧量化时长；顶部胶囊长按滑动过程未单独录屏（系统 `.glass` 交互由系统实现）。
 
+## 2026-12-23 第十批（v2.0）：动态 / 稍后再看 / Dock / 播放器 / 详情 / 评论区修复
+
+| # | 项目 | 改动文件与实现 | 实测 / 检查方式 |
+|---|---|---|---|
+| 1 | 动态页掉帧 | `Components.swift` 新增 `ListGlassCardSurface`（半透明质感底 + 顶部微高光，无逐卡实时背景采样），`FollowView.dynamicCard` 与兜底卡片改用；`RemoteImage.swift` 图片下载 + `UIImage(data:)` 解码移出 MainActor 到 `Task.detached`，预取批量 6→4；`AuthorBadgeStore.prefetch` 由全部并发改为每批 4 个 | 动态页滚动截图与实机滑动观察正常；未用 Instruments 量化 FPS |
+| 1b | 追番无当前更新时显示已订阅最近更新 | `Models/Bangumi.swift` 新增 `FollowedBangumiUpdate`；`BiliService+Bangumi.swift` 新增 `followedBangumiUpdates`（关注列表 type=1 番剧 + type=2 影视，解析 `new_ep.cover/index_show/long_title/pub_time/duration`，按 `pub_time` 倒序合并）；`DynamicFeedStore` 新增每账号会话一次兜底加载；`FollowView` 在追番列表为空时显示「当前没有新的追番动态，以下是已订阅番剧 / 影视的最近更新」卡片（封面 + 名称 + 更新话数/集标题 + 相对时间，点击进番剧详情） | XCUITest `testBangumiFallback` 实机：点击「追番」后真实显示已订阅的《名侦探柯南》更新至第 1284 话、《罗小黑战记》《中国奇谭2》《宝可梦 地平线》等，非空状态、非推荐数据 |
+| 2 | 已加入稍后再看的按钮变色 | `FollowView` 进入页面时 `loadWatchLaterSeed()` 分页拉取账号稍后再看 bvid（最多 10 页）；`isInWatchLater(item)` = 本会话已加入 或 bvid 在账号稍后再看集合；成功加入时同步写入 bvid 集合；`capsuleLabel(active:)` 使用强调色前景 + 轻染玻璃 | 实机截图：首条已存在于稍后再看的动态，时钟按钮自动为 `clock.fill` 强调色胶囊；未加入的保持普通玻璃 |
+| 3 | Dock 动态角标 = 未看视频数量 | `AccountStore` 新增 `unseenDynamicVideoCount`、`videoIDs(in:)`、`updateDynamicVideos`、`recomputeUnseenDynamicVideoCount`：从动态流（含转发原动态）按出现顺序去重 bvid，排除 `history` 已看与 `PlaybackProgressStore.hasRecord` 本地有进度的视频；`refreshDynamicBadge` + `DynamicFeedStore.load` 更新候选，`refreshHistory`/`loadMoreHistory`/`record` 重算；`RootTabView` 改 `.badge(AccountStore.shared.unseenDynamicVideoCount)`，启动先 `refreshHistory` | 实机日志 `[Badge] dynamic unseen videos=6 candidates=7 watchedHistory=20`；首页/动态/我的截图 Dock「动态」右上角显示数字 `6`（原先是圆点） |
+| 4 | 已看部分/看完视频的封面进度条 | `PlaybackProgressStore`：`save` 允许保存到片尾（续播 `progress(for:)` 仍过滤临结尾）；新增 `displayFraction(for:)`、`hasRecord(forID:)`、`VideoWatchProgress.fraction(for:)`（优先观看历史，其次本地播放进度）；`BiliService+Account` 历史解析把 `progress < 0`（B 站已看完）映射为满进度；`Components.CoverImage` 新增 `progress:` 参数与 `WatchProgressBar`（紧贴封面底部 3pt，黑底轨 + 强调色填充，位于圆角裁切内）；`VideoCard` 双列（进度条置于底部渐变之上）、单列、紧凑单列，`LibraryViews` 稍后再看/收藏列表行，`DynamicContentView` 视频卡均传入进度；历史行保留原有进度条 | 实机截图：稍后再看中已看部分的《一口气看完〈复联5〉…》封面底部出现约 60% 粉色进度条；历史页已有进度/满格条正常；未看视频不显示 |
+| 5 | 切换时文字不动只变颜色 | `HomeView` 顶部 tabs、`FollowView` 综合/视频/追番、`SegmentedPills`、`VideoDetailView` 详情/评论、`DanmakuComposerView` 位置分段、`SearchView` 筛选胶囊全部改为固定字重（`.medium`）且不随选中改变字号/缩放；强调色仅由 `GlassTabButton` 的 `.tint(accent)/.tint(.primary)` 控制 | 实机截图：选「追番」时综合/视频宽度与位置不变、仅颜色变化；详情/评论 Tab 同高同字宽、只变色 |
+| 6 | 稍后再看右上角胶囊真液态玻璃 | `LibraryViews.WatchLaterView.topBar`：去掉自绘 `.appGlass(.capsule, chrome: true)` 包三个 `.plain` 图标，改为 `GlassEffectContainer(spacing: 6)` + 三枚原生 `.buttonStyle(.glass).controlSize(.small)` 图标按钮（排序/筛选、布局切换、清空；前两枚 `.tint(.primary)`，清空 `.tint(.red)`） | 实机截图：右上为三枚系统原生玻璃圆钮（排序/布局/红色垃圾桶），无自绘胶囊 |
+| 7 | 我的收藏合集封面 | `BiliService+Account.favoriteFoldersOutcome`：`created/list-all` 无 cover 字段，新增 `favoriteFolderFirstCover(mediaID:)` 调 `/x/v3/fav/resource/list?media_id&pn=1&ps=1&platform=web&order=mtime&type=0&tid=0` 取首条 `medias[0].cover`；`FavoriteFolderCoverCache`（@MainActor 内存缓存，仅缓存成功非空）；`loadFavoriteFolderCovers` 最多 4 并发、整阶段 5 秒超时上限、空收藏夹不请求不伪造、失败保持空串不阻塞列表 | 实机截图：我的收藏 8 个合集（默认收藏夹、装修&家具、GTA、好听ing、哄UP主专用、科普、MMD 等）显示首条视频封面；私有/取不到封面的 TGT 显示占位图 |
+| 8 | 全屏手势/长按 + 横转竖自动回详情并继续播放 | `FullscreenPlayerView.swift`：新增与详情页同一 `PlayerGestureCatcher` 的手势层（置于控件层之下）：单击显隐、双击左右半屏 ±15s（受 doubleTapSeekEnabled）、左右滑比例 seek（受 swipeVolumeEnabled）、上下滑调亮度并退出恢复（受 swipeBrightnessEnabled）、长按 2.5x 倍速松手恢复；使用布局 `geo.size` 兼容横屏；进入过横屏后 `geo.size` 变竖屏、或 `UIDevice.orientationDidChangeNotification` 报竖屏时 `exitFullscreenForPortrait()`：`PlayerStore.shared.fullscreenPresented = false` + `dismiss()` 只关闭覆盖层；`onDisappear` 恢复长按速度/亮度并 `exitPortrait()`；新增 `--simulate-portrait-return` 测试参数走同一 `handleViewportChange(竖屏尺寸)` 路径 | 实机：全屏横屏截图确认控件（后退15 50pt/播放78pt/前进5 50pt，间距30）；带 `--simulate-portrait-return` 运行日志 `portrait detected -> dismiss fullscreen keep playback isPlaying=true rate=1.0`，截图回到竖屏详情页、播放器时间继续前进并显示字幕/BGM，无停播；物理旋转由 XCUIDevice 在自动化环境中未稳定触发，触发源为同一 `handleViewportChange`/UIDevice 通知 |
+| 9 | 视频详情简介增加 BGM | `BiliService.swift` 新增 `videoBGM(bvid:)`（实测 `/x/web-interface/view/detail/tag` 必须带 `cid` 才有 `tag_type=="bgm"`：先取 view 的 cid，再取 detail/tag，取第一条 bgm 名称；`发现《…》`→`♫ BGM：《…》`，无则 nil 静默）+ `bgmDisplayText(from:)`；`VideoDetailView.swift` 新增 `bgmText` 状态、详情任务并行加载、简介卡内显示 `♫ BGM：《Never gonna give you up》` | 实机打开 `BV1GJ411x7h7`：简介卡出现 `♫ BGM：《Never gonna give you up》`（强调色描边胶囊）；无 bgm 的视频不显示占位；校核 ego-browser 真实接口证据：带 cid 时首条 bgm 标签原文 `发现《Never gonna give you up》` |
+| 10 | 点赞投币收藏分享套用 Dock 效果 | `VideoDetailView.barButton` 移除 `.liquidGlassButton`/缩放内胶囊；四项直接排列在底部唯一 `.appGlass(.capsule, chrome:true)` 玻璃条内，激活项仅图标/数字变强调色，按钮改 `PressableButtonStyle` | 实机视频详情截图：底部仅一条连续玻璃胶囊 + 四个图标/数字（赞130万/投币38.9万/收藏62.3万/分享19.5万），无大胶囊套小胶囊 |
+| 11 | 评论区 UP 主昵称用 B 站粉、无 UP 标志 | `CommentsView.swift` 主楼与楼中楼两处删除 `Text("UP")`/`PillLabel("UP", symbol:)` 徽标；`comment.isUploader`/`reply.isUploader` 时昵称用 `#FB7299`（0.984,0.447,0.600），非 UP 保持 primary；等级/大会员徽标保留 | 实机评论页正常渲染普通用户主色；UP 分支代码审阅通过，未在该视频首屏抓到 UP 评论（未逐项目视 UP 评论） |
+| 补充 | 播放器中间控件放大、前进改 5 秒 | `PlayerView.swift`：后退 15s（`gobackward.15`，44pt，seek -15）/播放（60pt）/前进 5s（`goforward.5`，44pt，+5），间距 26（原 38/52/38、18）；`FullscreenPlayerView.swift`：50/78/50pt，间距 30（原 44/70/44、22），无障碍标签同步 | 实机详情与全屏截图：详情控件 ⑮/暂停/⑤ 明显放大、间距更宽；全屏横屏截图 ⑮/暂停/⑤；BGM 视频实测进度从 00:11 到 00:35 持续播放 |
+
+### 未逐项实测 / 说明
+
+- 全屏手势的双击/左右滑/上下滑/长按已复用详情页已验证组件并编译通过，但自动化未逐一注入触摸事件截图；横转竖真实设备方向变更在 XCUITest 中触发不稳定，已通过同一 `handleViewportChange` 竖屏路径实测关闭覆盖层 + 继续播放（日志 isPlaying=true rate=1.0，截图回到详情页继续播放）。
+- 动态页掉帧未用 Instruments 录 FPS；已移除逐卡实时模糊、图片解码移出主线程、预压缩预取并发。
+- 评论区 UP 昵称粉色未在真实 UP 评论上截图（首屏无 UP 评论）。
+- 所有验证基于 iPhone 17 模拟器 iOS 27.3 + 已登录账号；临时构建/测试文件已清理。
+
 ## 使用约定
 
 | 约定 | 内容 |

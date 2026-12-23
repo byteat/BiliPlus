@@ -207,8 +207,8 @@ struct RootTabView: View {
                     } label: {
                         Label(AppTab.follow.title, systemImage: AppTab.follow.symbol)
                     }
-                    // 有新动态：原生 tab 角标（红点）
-                    .badge(AccountStore.shared.hasNewDynamics ? Text("•") : nil)
+                    // Dock 动态角标：当前动态流里未看视频的数量（0 自动隐藏）
+                    .badge(AccountStore.shared.unseenDynamicVideoCount)
                 }
                 if SettingsStore.shared.isTabEnabled(.favorites) {
                     Tab(value: AppTab.favorites) {
@@ -378,6 +378,10 @@ struct RootTabView: View {
         .task(id: AccountStore.shared.isSignedIn) {
             guard AccountStore.shared.isSignedIn else { return }
             await AccountStore.shared.refreshUnreadCounts()
+            // 启动时先拿到观看历史：用于所有封面进度条与动态「未看视频」计数
+            if AccountStore.shared.history.isEmpty {
+                await AccountStore.shared.refreshHistory()
+            }
             await AccountStore.shared.refreshDynamicBadge()
             while !Task.isCancelled {
                 let minutes = max(1, SettingsStore.shared.dynamicCheckInterval)

@@ -20,6 +20,24 @@ struct FavoritePage {
     let total: Int
 }
 
+/// 收藏夹首条媒体封面的内存缓存（按 media_id，成功才写入；同 media_id 不重复请求）。
+/// 仅在主线程访问（BiliService 为 @MainActor）。
+@MainActor
+private final class FavoriteFolderCoverCache {
+    static let shared = FavoriteFolderCoverCache()
+    private var covers: [Int: String] = [:]
+
+    func cachedCover(for mediaID: Int) -> String? {
+        guard let cover = covers[mediaID], !cover.isEmpty else { return nil }
+        return cover
+    }
+
+    func store(_ cover: String, for mediaID: Int) {
+        guard !cover.isEmpty else { return }
+        covers[mediaID] = cover
+    }
+}
+
 /// 历史记录游标分页的一页结果
 struct HistoryPage {
     let entries: [HistoryEntry]
@@ -542,7 +560,7 @@ extension BiliService {
             let elapsed = Date().timeIntervalSince(started)
             NSLog("%@", String(format: "[FavPicker] api favoriteFolders mid=%d code=%d raw=%d elapsed=%.2fs", mid, envelope.code, envelope.data?.list?.count ?? -1, elapsed))
             guard envelope.code == 0, let list = envelope.data?.list else { return ([], true) }
-            let folders = list.compactMap { item -> FavoriteFolder? in
+            let baseFolders = list.compactMap { item -> FavoriteFolder? in
                 guard let id = item.id else { return nil }
                 return FavoriteFolder(
                     id: id,
@@ -551,10 +569,135 @@ extension BiliService {
                     coverURL: item.cover ?? ""
                 )
             }
+            // list-all 实测不返回收藏夹封面：为有内容且封面为空的收藏夹补抓首条媒体封面。
+            // 内存缓存命中不发请求；仅在有缺失封面时进入，最多 4 并发、总计最多等待 5 秒。
+            let coverIDs = baseFolders.filter { $0.mediaCount > 0 && $0.coverURL.isEmpty }.map(\.id)
+            var covers: [Int: String] = [:]
+            if !coverIDs.isEmpty {
+                let coverStarted = Date()
+                covers = await fetchFavoriteFolderCovers(mediaIDs: coverIDs)
+                let filled = baseFolders.filter { $0.coverURL.isEmpty && covers[$0.id] != nil }.count
+                NSLog("%@", String(format: "[FavPicker] covers mid=%d requested=%d filled=%d elapsed=%.2fs", mid, coverIDs.count, filled, Date().timeIntervalSince(coverStarted)))
+            }
+            let folders = baseFolders.map { folder -> FavoriteFolder in
+                guard folder.coverURL.isEmpty, let cover = covers[folder.id], !cover.isEmpty else { return folder }
+                return FavoriteFolder(
+                    id: folder.id,
+                    title: folder.title,
+                    mediaCount: folder.mediaCount,
+                    coverURL: cover
+                )
+            }
             return (folders, false)
         } catch {
             NSLog("%@", "[FavPicker] api favoriteFolders mid=\(mid) error=\(error.localizedDescription)")
             return ([], true)
+        }
+    }
+
+    // MARK: - 收藏夹封面补抓
+
+    /// 补抓收藏夹封面：先查内存缓存，缺失项整体最多等待 `deadline` 秒，超时先返回已有结果；
+    /// 超时后取消仍在途任务，不让列表长时间空等。
+    private func fetchFavoriteFolderCovers(
+        mediaIDs: [Int],
+        maxConcurrent: Int = 4,
+        deadline: TimeInterval = 5
+    ) async -> [Int: String] {
+        var result: [Int: String] = [:]
+        var pending: [Int] = []
+        for id in mediaIDs {
+            if let cached = FavoriteFolderCoverCache.shared.cachedCover(for: id) {
+                result[id] = cached
+            } else {
+                pending.append(id)
+            }
+        }
+        guard !pending.isEmpty else { return result }
+        let worker = Task { @MainActor in
+            await self.loadFavoriteFolderCovers(pending, maxConcurrent: maxConcurrent)
+        }
+        let fetched = await withTaskGroup(of: [Int: String].self) { group in
+            group.addTask { await worker.value }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(deadline))
+                return [:]
+            }
+            let first = await group.next() ?? [:]
+            group.cancelAll()
+            worker.cancel()
+            return first
+        }
+        for (id, cover) in fetched where !cover.isEmpty {
+            result[id] = cover
+        }
+        return result
+    }
+
+    /// 有界并发加载：同时最多 `maxConcurrent` 个请求，每完成一个再补下一个。
+    /// 成功的封面立即写入内存缓存；失败/空结果不写缓存（下次进入可重试）。
+    private func loadFavoriteFolderCovers(_ ids: [Int], maxConcurrent: Int) async -> [Int: String] {
+        var result: [Int: String] = [:]
+        let limit = max(1, maxConcurrent)
+        await withTaskGroup(of: (Int, String?).self) { group in
+            var nextIndex = 0
+            while nextIndex < min(limit, ids.count) {
+                let id = ids[nextIndex]
+                nextIndex += 1
+                group.addTask { [self] in
+                    (id, await self.favoriteFolderFirstCover(mediaID: id))
+                }
+            }
+            while let finished = await group.next() {
+                let (id, cover) = finished
+                if let cover, !cover.isEmpty {
+                    result[id] = cover
+                    FavoriteFolderCoverCache.shared.store(cover, for: id)
+                }
+                if nextIndex < ids.count {
+                    let nextID = ids[nextIndex]
+                    nextIndex += 1
+                    group.addTask { [self] in
+                        (nextID, await self.favoriteFolderFirstCover(mediaID: nextID))
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    /// `/x/v3/fav/resource/list` 第一页第一条（pn=1&ps=1）的 `data.medias[0].cover`。
+    /// 返回 nil 表示接口失败、code 非 0、无媒体或封面为空；调用方保留空字符串，不伪造封面。
+    private func favoriteFolderFirstCover(mediaID: Int) async -> String? {
+        if let cached = FavoriteFolderCoverCache.shared.cachedCover(for: mediaID) { return cached }
+        guard !Task.isCancelled else { return nil }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/v3/fav/resource/list",
+                query: [
+                    "media_id": "\(mediaID)",
+                    "pn": "1",
+                    "ps": "1",
+                    "platform": "web",
+                    "order": "mtime",
+                    "type": "0",
+                    "tid": "0",
+                ],
+                as: FavResourceData.self
+            )
+            guard envelope.code == 0 else {
+                NSLog("%@", "[FavPicker] cover mediaID=\(mediaID) code=\(envelope.code) message=\(envelope.message ?? "")")
+                return nil
+            }
+            let cover = envelope.data?.medias?.first?.cover?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !cover.isEmpty else {
+                NSLog("%@", "[FavPicker] cover mediaID=\(mediaID) empty")
+                return nil
+            }
+            return cover
+        } catch {
+            NSLog("%@", "[FavPicker] cover mediaID=\(mediaID) error=\(error.localizedDescription)")
+            return nil
         }
     }
 
@@ -654,7 +797,9 @@ extension BiliService {
             let resolvedBVID = (item.bvid?.isEmpty == false) ? item.bvid : item.history?.bvid
             guard let bvid = resolvedBVID, !bvid.isEmpty else { return nil }
             let duration = Swift.max(item.duration ?? 0, 1)
-            let progress = Swift.max(0, Swift.min(item.progress ?? 0, duration))
+            // B 站历史接口用 progress = -1 表示已看完；映射为满进度，供封面进度条显示满格
+            let rawProgress = item.progress ?? 0
+            let progress = rawProgress < 0 ? duration : Swift.max(0, Swift.min(rawProgress, duration))
             let video = Video(
                 bvid: bvid,
                 aid: item.aid ?? item.history?.oid ?? 0,

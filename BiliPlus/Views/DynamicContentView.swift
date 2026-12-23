@@ -83,7 +83,7 @@ struct DynamicContentView: View {
         NavigationLink(value: Route.video(video)) {
             HStack(spacing: 10) {
                 ZStack(alignment: .bottomTrailing) {
-                    CoverImage(url: video.coverURL, cornerRadius: 8)
+                    CoverImage(url: video.coverURL, cornerRadius: 8, progress: VideoWatchProgress.fraction(for: video))
                         .frame(width: 112, height: 68)
                     if video.duration > 0 {
                         Text(video.durationLabel)

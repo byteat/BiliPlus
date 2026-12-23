@@ -225,7 +225,86 @@ private struct FollowPGCData: Decodable {
     }
 }
 
+private struct FollowPGCUpdateData: Decodable {
+    struct NewEpisode: Decodable {
+        let cover: String?
+        let indexShow: String?
+        let title: String?
+        let longTitle: String?
+        let pubTime: String?
+        let duration: Int?
+        private enum CodingKeys: String, CodingKey {
+            case cover
+            case indexShow = "index_show"
+            case title
+            case longTitle = "long_title"
+            case pubTime = "pub_time"
+            case duration
+        }
+    }
+    struct Item: Decodable {
+        let seasonID: Int?
+        let title: String?
+        let cover: String?
+        let seasonTypeName: String?
+        let newEp: NewEpisode?
+        private enum CodingKeys: String, CodingKey {
+            case seasonID = "season_id"
+            case title, cover
+            case seasonTypeName = "season_type_name"
+            case newEp = "new_ep"
+        }
+    }
+    let list: [Item]?
+}
+
 extension BiliService {
+    /// 已订阅番剧/影视的最近更新：用于「追番」动态当前周期无更新时兜底展示。
+    /// 取关注列表 type=1（番剧）与 type=2（影视）各一页，按 new_ep.pub_time 倒序合并，只返回有新集信息的条目。
+    func followedBangumiUpdates(limit: Int = 20) async -> [FollowedBangumiUpdate] {
+        guard CredentialStore.current != nil, AccountStore.shared.profile.mid > 0 else { return [] }
+        let mid = AccountStore.shared.profile.mid
+        func fetch(type: Int) async -> [FollowedBangumiUpdate] {
+            do {
+                let envelope = try await APIClient.shared.envelope(
+                    "/x/space/bangumi/follow/list",
+                    query: ["vmid": "\(mid)", "type": "\(type)", "pn": "1", "ps": "20"],
+                    as: FollowPGCUpdateData.self
+                )
+                guard envelope.code == 0, let list = envelope.data?.list else { return [] }
+                let formatter = DateFormatter()
+                formatter.locale = Locale(identifier: "en_US_POSIX")
+                formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+                formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
+                return list.compactMap { item in
+                    guard let seasonID = item.seasonID, seasonID > 0, let ep = item.newEp else { return nil }
+                    let title = (item.title ?? "未命名").strippingBiliHTML
+                    let epTitle = (ep.longTitle ?? "").isEmpty ? (ep.title ?? ep.indexShow ?? "") : (ep.longTitle ?? "")
+                    let cover = (ep.cover?.isEmpty == false) ? (ep.cover ?? "") : (item.cover ?? "")
+                    return FollowedBangumiUpdate(
+                        id: seasonID,
+                        title: title,
+                        coverURL: cover,
+                        indexShow: ep.indexShow ?? "",
+                        episodeTitle: epTitle,
+                        pubTime: ep.pubTime.flatMap { formatter.date(from: $0) },
+                        duration: (ep.duration ?? 0) / 1000,
+                        seasonTypeName: item.seasonTypeName ?? (type == 1 ? "番剧" : "影视")
+                    )
+                }
+            } catch {
+                NSLog("%@", "[FollowPGC] updates type=\(type) failed error=\(error.localizedDescription)")
+                return []
+            }
+        }
+        async let anime = fetch(type: 1)
+        async let movie = fetch(type: 2)
+        let merged = (await anime) + (await movie)
+        let sorted = merged.sorted { ($0.pubTime ?? .distantPast) > ($1.pubTime ?? .distantPast) }
+        NSLog("%@", "[FollowPGC] fallback updates anime=\(merged.count) sorted=\(sorted.count)")
+        return Array(sorted.prefix(limit))
+    }
+
     /// 追番/追剧列表（type: 1 番剧 2 影视）
     func followingPGC(type: Int, page: Int = 1) async -> ([BangumiItem], Bool) {
         guard CredentialStore.current != nil, AccountStore.shared.profile.mid > 0 else {

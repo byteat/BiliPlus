@@ -304,7 +304,7 @@ struct HomeView: View {
             switchFeed(to: item, forward: to > from)
         }) {
             Text(item.title)
-                .font(.footnote.weight(selectedFeed == item ? .semibold : .regular))
+                .font(.footnote.weight(.medium))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .fixedSize(horizontal: fixedWidth, vertical: false)

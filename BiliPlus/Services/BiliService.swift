@@ -154,6 +154,55 @@ final class BiliService {
         }
     }
 
+    /// 视频背景音乐（BGM）：对齐 PiliPlus 的 `/x/web-interface/view/detail/tag`。
+    /// 实测（2026-12-23，匿名 code 0）：该接口必须同时带 `cid` 才会返回 `tag_type == "bgm"` 的识别标签
+    /// （同一视频不带 cid 只有 6 条 topic/old_channel 标签，带 cid 后有 7 条且首条为 bgm）。
+    /// 因此先取 `/x/web-interface/view` 的 cid，再查 detail/tag；取第一条非空名称的 bgm 标签。
+    /// 显示文本：名称以「发现」开头时把「发现」替换为「♫ BGM：」，否则直接前缀「♫ BGM：」。
+    /// 无 BGM、空 bvid、请求失败一律返回 nil（静默，不编造）；匿名可用，不依赖登录态。
+    func videoBGM(bvid: String) async -> String? {
+        guard !bvid.isEmpty else { return nil }
+        struct ViewCID: Decodable { let cid: Int? }
+        struct DetailTagItem: Decodable {
+            let tagName: String?
+            let tagType: String?
+            private enum CodingKeys: String, CodingKey {
+                case tagName = "tag_name"
+                case tagType = "tag_type"
+            }
+        }
+        do {
+            let view = try await APIClient.shared.envelope(
+                "/x/web-interface/view",
+                query: ["bvid": bvid],
+                as: ViewCID.self
+            )
+            guard view.code == 0, let cid = view.data?.cid, cid > 0 else { return nil }
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/view/detail/tag",
+                query: ["bvid": bvid, "cid": "\(cid)"],
+                as: [DetailTagItem].self
+            )
+            guard envelope.code == 0, let items = envelope.data else { return nil }
+            for item in items where item.tagType == "bgm" {
+                let name = (item.tagName ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+                if !name.isEmpty { return Self.bgmDisplayText(from: name) }
+            }
+            return nil
+        } catch {
+            return nil
+        }
+    }
+
+    /// BGM 标签名 → 显示文本：「发现《xxx》」→「♫ BGM：《xxx》」，其它名称 →「♫ BGM：名称」。
+    static func bgmDisplayText(from rawName: String) -> String {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.hasPrefix("发现") {
+            return "♫ BGM：" + String(trimmed.dropFirst(2))
+        }
+        return "♫ BGM：" + trimmed
+    }
+
     func video(bvid: String) async -> Video? {
         guard !bvid.isEmpty else { return nil }
         do {

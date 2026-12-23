@@ -5,6 +5,8 @@ import UIKit
 struct CommentsView: View {
     let oid: Int
     let replyType: Int
+    /// UP 主昵称使用 B 站粉 #FB7299；非 UP 保持系统 primary
+    private let uploaderNameColor = Color(red: 0.984, green: 0.447, blue: 0.600)
     /// 视频详情页已用玻璃分段展示「详情 / 评论 N」并在底部悬浮栏放排序入口，列表内不再重复标题
     var showsHeader = true
 
@@ -292,17 +294,9 @@ struct CommentsView: View {
                     HStack(spacing: 6) {
                         Text(comment.author)
                             .font(.body.weight(.semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(comment.isUploader ? uploaderNameColor : Color.primary)
                             .lineLimit(1)
                         LevelBadge(level: comment.level, isVip: comment.isVip)
-                        if comment.isUploader {
-                            Text("UP")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(accent, in: Capsule())
-                        }
                         if comment.isPinned {
                             Label("置顶", systemImage: "pin.fill")
                                 .font(.caption2)
@@ -467,10 +461,8 @@ struct CommentsView: View {
                 HStack(spacing: 4) {
                     Text(reply.author)
                         .font(.caption.weight(.semibold))
+                        .foregroundStyle(reply.isUploader ? uploaderNameColor : Color.primary)
                     LevelBadge(level: reply.level, isVip: reply.isVip)
-                    if reply.isUploader {
-                        PillLabel("UP", symbol: "crown.fill")
-                    }
                 }
                 CommentRichText(content: reply.content, emotes: reply.emotes, fontSize: 13, lineLimit: nil)
                     .foregroundStyle(.secondary)

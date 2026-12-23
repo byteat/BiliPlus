@@ -55,7 +55,7 @@ struct DanmakuComposerView: View {
                             ForEach([(1, "滚动"), (5, "顶部"), (4, "底部")], id: \.0) { item in
                                 GlassTabButton(selected: mode == item.0, action: { mode = item.0 }) {
                                     Text(item.1)
-                                        .font(.caption.weight(mode == item.0 ? .semibold : .regular))
+                                        .font(.caption.weight(.medium))
                                         .padding(.horizontal, 4)
                                         .padding(.vertical, 2)
                                         .contentShape(Capsule())

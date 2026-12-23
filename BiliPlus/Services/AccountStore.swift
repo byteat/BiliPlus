@@ -12,6 +12,9 @@ final class AccountStore {
     /// 未读角标：消息中心（回复/@/赞/系统 + 私信会话未读）与动态新内容标记
     var messageUnread = 0
     var hasNewDynamics = false
+    /// Dock「动态」角标：当前动态流里尚未看过的视频数量（按 bvid 去重，排除历史已看）
+    var unseenDynamicVideoCount = 0
+    private var dynamicVideoIDs: [String] = []
     private let lastSeenDynamicKey = "biliplus.lastSeenDynamicTopID"
     /// 本次运行内已确认标记已读的私信会话：talkerID -> 已读时该会话最后一条消息的时间戳。
     /// ack 成功后服务端 unread_count 可能短暂滞后，本地据此立即把该会话未读清零；之后若有新消息（at_time 更大）仍照常显示未读。
@@ -101,6 +104,9 @@ final class AccountStore {
         historyHasMore = false
         historyMax = 0
         historyViewAt = 0
+        dynamicVideoIDs = []
+        unseenDynamicVideoCount = 0
+        hasNewDynamics = false
         SearchCache.clear()
         locallyReadIM.removeAll()
         await refreshProfile()
@@ -140,6 +146,7 @@ final class AccountStore {
         let remoteIDs = Set(page.entries.map(\.id))
         let localOnly = history.filter { !remoteIDs.contains($0.id) }
         history = page.entries + localOnly
+        recomputeUnseenDynamicVideoCount()
     }
 
     /// 刷新未读角标：消息中心未读数（`/x/msgfeed/unread`）+ 私信会话未读之和。
@@ -147,6 +154,8 @@ final class AccountStore {
         guard isSignedIn else {
             messageUnread = 0
             hasNewDynamics = false
+            unseenDynamicVideoCount = 0
+            dynamicVideoIDs = []
             return
         }
         let feed = await BiliService.shared.msgFeedUnread()
@@ -169,13 +178,57 @@ final class AccountStore {
         return max(unread, 0)
     }
 
-    /// 按「检查未读动态周期」轮询关注动态首页：首条动态 ID 变化时在底栏「动态」显示新内容圆点。
+    /// 从一批动态里收集视频 bvid（含转发原动态里的视频），按出现顺序去重。
+    private func videoIDs(in items: [DynamicItem]) -> [String] {
+        var result: [String] = []
+        var seen = Set<String>()
+        for item in items {
+            var candidates: [Video] = []
+            if let video = item.video { candidates.append(video) }
+            if let originVideo = item.origin?.video { candidates.append(originVideo) }
+            for video in candidates where seen.insert(video.id).inserted {
+                result.append(video.id)
+            }
+        }
+        return result
+    }
+
+    /// 用动态流当前已加载的视频刷新「未看视频」候选集合，并重算数量。
+    func updateDynamicVideos(_ items: [DynamicItem]) {
+        dynamicVideoIDs = videoIDs(in: items)
+        recomputeUnseenDynamicVideoCount()
+    }
+
+    /// 重算动态 Dock 角标：动态流里出现且不在观看历史中的视频数量（部分观看/看完都记入历史）。
+    func recomputeUnseenDynamicVideoCount() {
+        guard isSignedIn else {
+            unseenDynamicVideoCount = 0
+            return
+        }
+        let watched = Set(history.map(\.id))
+        let count = dynamicVideoIDs.filter { !watched.contains($0) && !PlaybackProgressStore.hasRecord(forID: $0) }.count
+        if unseenDynamicVideoCount != count {
+            unseenDynamicVideoCount = count
+            NSLog("%@", "[Badge] dynamic unseen videos=\(count) candidates=\(dynamicVideoIDs.count) watchedHistory=\(watched.count)")
+        }
+    }
+
+    /// 轮询关注动态首页：① 底栏「动态」角标显示当前未看视频数量；
+    /// ② 仍保留「有新动态」标记供动态页顶部提示（按首条动态 ID 变化判断）。
     func refreshDynamicBadge() async {
-        guard isSignedIn, SettingsStore.shared.dynamicCheckInterval > 0 else {
+        guard isSignedIn else {
             hasNewDynamics = false
+            unseenDynamicVideoCount = 0
+            dynamicVideoIDs = []
             return
         }
         let page = await BiliService.shared.dynamicsFeed(offset: "")
+        guard !page.failed, !page.items.isEmpty else { return }
+        updateDynamicVideos(page.items)
+        guard SettingsStore.shared.dynamicCheckInterval > 0 else {
+            hasNewDynamics = false
+            return
+        }
         guard let top = page.items.first?.id, !top.isEmpty else { return }
         let seen = UserDefaults.standard.string(forKey: lastSeenDynamicKey) ?? ""
         if seen.isEmpty {
@@ -211,6 +264,7 @@ final class AccountStore {
         guard !fresh.isEmpty else { return }
         history.append(contentsOf: fresh)
         history.sort { $0.watchedAt > $1.watchedAt }
+        recomputeUnseenDynamicVideoCount()
     }
 
     /// App 启动 / 进入我的页时调用
@@ -228,6 +282,8 @@ final class AccountStore {
         history.removeAll()
         messageUnread = 0
         hasNewDynamics = false
+        unseenDynamicVideoCount = 0
+        dynamicVideoIDs = []
         historyHasMore = false
         historyMax = 0
         historyViewAt = 0
@@ -262,6 +318,7 @@ final class AccountStore {
             ),
             at: 0
         )
+        recomputeUnseenDynamicVideoCount()
     }
 }
 

@@ -15,6 +15,8 @@ struct VideoCard: View {
     @State private var aiResult: AIConclusion?
 
     private var isAX: Bool { dynamicTypeSize.isAccessibilitySize }
+    /// 已观看进度（历史记录或本地播放进度），用于封面底部进度条
+    private var watchProgress: Double? { VideoWatchProgress.fraction(for: video) }
 
     var body: some View {
         NavigationLink(value: Route.video(video)) {
@@ -262,6 +264,12 @@ struct VideoCard: View {
             )
             .allowsHitTesting(false)
 
+            // 已观看进度条放在底部渐变之上，避免被压暗遮住；紧贴封面底部
+            if let watchProgress, watchProgress > 0.001 {
+                WatchProgressBar(fraction: watchProgress)
+                    .frame(maxWidth: .infinity)
+            }
+
             VStack(alignment: .leading, spacing: 4) {
                 Text(video.title)
                     .font(.subheadline.weight(.semibold))
@@ -307,7 +315,7 @@ struct VideoCard: View {
 
     private var singleLayout: some View {
         HStack(alignment: .top, spacing: 12) {
-            CoverImage(url: video.coverURL, cornerRadius: 10)
+            CoverImage(url: video.coverURL, cornerRadius: 10, progress: watchProgress)
                 .frame(width: 148, height: 92)
                 .clipped()
                 .overlay(alignment: .bottomTrailing) {
@@ -334,7 +342,7 @@ struct VideoCard: View {
     /// 紧凑单列：所有统计收在同一行，不折行。
     private var compactLayout: some View {
         HStack(spacing: 10) {
-            CoverImage(url: video.coverURL, cornerRadius: 8)
+            CoverImage(url: video.coverURL, cornerRadius: 8, progress: watchProgress)
                 .frame(width: 120, height: 74)
                 .clipped()
                 .overlay(alignment: .bottomTrailing) {

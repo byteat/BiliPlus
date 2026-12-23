@@ -225,57 +225,66 @@ struct WatchLaterView: View {
 
             Spacer(minLength: 4)
 
-            HStack(spacing: 0) {
-                Menu {
-                    ForEach(WatchSort.allCases) { option in
-                        Button {
-                            sort = option
-                        } label: {
-                            if sort == option {
-                                Label(option.rawValue, systemImage: "checkmark")
-                            } else {
-                                Text(option.rawValue)
+            // 右上工具改为系统原生玻璃按钮（推荐做法）：每个图标一枚 .buttonStyle(.glass)，
+            // 不再用自绘 .appGlass 胶囊包三个无按压样式的纯图标；同组置于 GlassEffectContainer。
+            GlassEffectContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    Menu {
+                        ForEach(WatchSort.allCases) { option in
+                            Button {
+                                sort = option
+                            } label: {
+                                if sort == option {
+                                    Label(option.rawValue, systemImage: "checkmark")
+                                } else {
+                                    Text(option.rawValue)
+                                }
                             }
                         }
-                    }
-                    Divider()
-                    Button {
-                        withAnimation(reduceMotion ? nil : MotionToken.ui) { showSearch.toggle() }
+                        Divider()
+                        Button {
+                            withAnimation(reduceMotion ? nil : MotionToken.ui) { showSearch.toggle() }
+                        } label: {
+                            Label(showSearch ? "收起搜索" : "按关键词筛选", systemImage: "magnifyingglass")
+                        }
                     } label: {
-                        Label(showSearch ? "收起搜索" : "按关键词筛选", systemImage: "magnifyingglass")
+                        toolIcon("line.3.horizontal.decrease.circle")
                     }
-                } label: {
-                    toolIcon("line.3.horizontal.decrease.circle", label: "排序与筛选")
-                }
-                .accessibilityLabel("排序与筛选")
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .tint(.primary)
+                    .accessibilityLabel("排序与筛选")
 
-                Button {
-                    withAnimation(reduceMotion ? nil : MotionToken.ui) { gridMode.toggle() }
-                } label: {
-                    toolIcon(gridMode ? "list.bullet" : "square.grid.2x2", label: gridMode ? "切换列表" : "切换网格")
-                }
-                .accessibilityLabel(gridMode ? "切换为列表视图" : "切换为网格视图")
+                    Button {
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) { gridMode.toggle() }
+                    } label: {
+                        toolIcon(gridMode ? "list.bullet" : "square.grid.2x2")
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .tint(.primary)
+                    .accessibilityLabel(gridMode ? "切换为列表视图" : "切换为网格视图")
 
-                Button(role: .destructive) {
-                    showClearConfirm = true
-                } label: {
-                    toolIcon("trash", label: "清空稍后再看")
+                    Button(role: .destructive) {
+                        showClearConfirm = true
+                    } label: {
+                        toolIcon("trash")
+                    }
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
+                    .tint(.red)
+                    .disabled(!AccountStore.shared.isSignedIn || videos.isEmpty)
+                    .accessibilityLabel("清空稍后再看")
                 }
-                .disabled(!AccountStore.shared.isSignedIn || videos.isEmpty)
-                .accessibilityLabel("清空稍后再看")
             }
-            .padding(.horizontal, 6)
-            .frame(height: 46)
-            .appGlass(.capsule, chrome: true)
         }
         .frame(height: 46)
     }
 
-    private func toolIcon(_ symbol: String, label: String) -> some View {
+    private func toolIcon(_ symbol: String) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(SettingsStore.shared.accent.color)
-            .frame(width: 44, height: 44)
+            .font(.system(size: 16, weight: .semibold))
+            .frame(width: 34, height: 34)
             .contentShape(Rectangle())
     }
 
@@ -325,7 +334,7 @@ struct WatchLaterView: View {
     @ViewBuilder
     private func watchLaterRow(_ video: Video) -> some View {
         HStack(spacing: 12) {
-            CoverImage(url: video.coverURL, cornerRadius: 10)
+            CoverImage(url: video.coverURL, cornerRadius: 10, progress: VideoWatchProgress.fraction(for: video))
                 .frame(width: 118, height: 70)
             VStack(alignment: .leading, spacing: 6) {
                 Text(video.title)
@@ -801,7 +810,7 @@ struct FavoriteVideosView: View {
     @ViewBuilder
     private func favoriteRow(_ video: Video) -> some View {
         HStack(spacing: 12) {
-            CoverImage(url: video.coverURL, cornerRadius: 10)
+            CoverImage(url: video.coverURL, cornerRadius: 10, progress: VideoWatchProgress.fraction(for: video))
                 .frame(width: 118, height: 70)
             VStack(alignment: .leading, spacing: 6) {
                 Text(video.title)

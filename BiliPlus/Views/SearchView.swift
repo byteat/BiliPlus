@@ -252,7 +252,7 @@ struct SearchView: View {
 
     private func filterPill(_ title: String, selected: Bool) -> some View {
         Text(title)
-            .font(.subheadline.weight(selected ? .semibold : .regular))
+            .font(.subheadline.weight(.medium))
             .foregroundStyle(selected ? SettingsStore.shared.accent.color : .primary)
             .lineLimit(1)
             .frame(maxWidth: .infinity)

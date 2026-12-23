@@ -13,6 +13,12 @@ struct FullscreenPlayerView: View {
     @State private var showMore = false
     @State private var showDanmakuSettings = false
     @State private var notice: String?
+    /// 上下滑调亮度前的原始亮度，离开全屏时恢复
+    @State private var brightnessBeforeGesture: CGFloat?
+    /// 当前是否正处于长按倍速，退出全屏时兜底恢复原速
+    @State private var longPressActive = false
+    /// 已经进入过横屏才响应「转回竖屏自动退出」，避免首次旋转请求发出前误判
+    @State private var enteredLandscape = false
 
     private var player: AVPlayer { PlayerStore.shared.player }
     private var position: Double { isScrubbing ? scrubValue : PlayerStore.shared.position }
@@ -23,6 +29,36 @@ struct FullscreenPlayerView: View {
             Color.black.ignoresSafeArea()
             SystemPlayerView(player: player, allowsPiP: false)
                 .ignoresSafeArea()
+
+            // 手势层放在控件层之下：与详情页 PlayerView 共用 PlayerGestureCatcher，
+            // 按钮/进度条/菜单在上方优先接收触摸；横竖屏都用当前布局尺寸换算坐标。
+            GeometryReader { geo in
+                PlayerGestureCatcher(
+                    onDragEnd: { translation in
+                        handleDrag(translation, in: geo.size)
+                    },
+                    onLongPress: { pressing in
+                        handleLongPress(pressing)
+                    }
+                )
+                .frame(width: geo.size.width, height: geo.size.height)
+                .contentShape(Rectangle())
+                .simultaneousGesture(
+                    // 双击优先于单击：ExclusiveGesture 等双击判定失败后才触发单击显隐控件
+                    SpatialTapGesture(count: 2)
+                        .onEnded { value in
+                            handleDoubleTap(at: value.location.x, width: geo.size.width)
+                        }
+                        .exclusively(before: SpatialTapGesture(count: 1)
+                            .onEnded { _ in handleSingleTap() })
+                )
+                .onAppear {
+                    if geo.size.width > geo.size.height { enteredLandscape = true }
+                }
+                .onChange(of: geo.size) { _, newSize in
+                    handleViewportChange(newSize)
+                }
+            }
 
             if controlsVisible {
                 VStack(spacing: 0) {
@@ -56,24 +92,24 @@ struct FullscreenPlayerView: View {
 
                     Spacer()
 
-                    HStack(spacing: 22) {
-                        circleButton("gobackward.15", label: "后退 15 秒", size: 44) {
+                    HStack(spacing: 30) {
+                        circleButton("gobackward.15", label: "后退 15 秒", size: 50) {
                             seek(by: -15)
                         }
                         Button {
                             PlayerStore.shared.toggle()
                         } label: {
                             Image(systemName: PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 26, weight: .bold))
+                                .font(.system(size: 29, weight: .bold))
                                 .foregroundStyle(.white)
-                                .frame(width: 70, height: 70)
+                                .frame(width: 78, height: 78)
                                 .contentShape(Circle())
                         }
                         .buttonStyle(PressableButtonStyle())
                         .appGlass(.circle, onMedia: true)
                         .accessibilityLabel(PlayerStore.shared.isPlaying ? "暂停" : "播放")
-                        circleButton("goforward.15", label: "前进 15 秒", size: 44) {
-                            seek(by: 15)
+                        circleButton("goforward.5", label: "前进 5 秒", size: 50) {
+                            seek(by: 5)
                         }
                     }
 
@@ -165,13 +201,6 @@ struct FullscreenPlayerView: View {
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .contentShape(Rectangle())
-        .onTapGesture {
-            if showMore {
-                withAnimation(reduceMotion ? nil : MotionToken.ui) { showMore = false }
-            } else {
-                withAnimation(reduceMotion ? nil : MotionToken.fade) { controlsVisible.toggle() }
-            }
-        }
         .sheet(isPresented: $showDanmakuSettings) {
             NavigationStack { DanmakuSettingsView() }
         }
@@ -182,9 +211,124 @@ struct FullscreenPlayerView: View {
             }
             OrientationManager.shared.enterLandscape()
         }
+        // 设备物理旋转兜底：除了监测布局尺寸变化，也直接监听 UIDevice 方向；
+        // 已进入横屏全屏后设备转到竖屏 → 关闭全屏覆盖层回到详情页，保持 AVPlayer 继续播放。
+        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+            let deviceOrientation = UIDevice.current.orientation
+            if deviceOrientation.isLandscape {
+                enteredLandscape = true
+            } else if deviceOrientation.isPortrait, enteredLandscape {
+                exitFullscreenForPortrait()
+            }
+        }
+        // UI 自动化测试用：模拟「横屏全屏后设备转回竖屏」走同一退出路径（仅带该参数时触发）
+        .task(id: enteredLandscape) {
+            guard enteredLandscape, ProcessInfo.processInfo.arguments.contains("--simulate-portrait-return") else { return }
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            handleViewportChange(CGSize(width: 402, height: 874))
+        }
         .onDisappear {
+            if longPressActive {
+                PlayerStore.shared.applyLongPressSpeed(false)
+                longPressActive = false
+            }
+            restoreBrightnessIfNeeded()
             OrientationManager.shared.exitPortrait()
         }
+    }
+
+    // MARK: - 手势（与详情页 PlayerView 一致）
+
+    /// 单击：打开更多菜单时先收起菜单，否则显隐控件
+    private func handleSingleTap() {
+        if showMore {
+            withAnimation(reduceMotion ? nil : MotionToken.ui) { showMore = false }
+        } else {
+            withAnimation(reduceMotion ? nil : MotionToken.fade) { controlsVisible.toggle() }
+        }
+    }
+
+    /// 双击画面：右半 +15s / 左半 −15s（设置可关）；x 与 width 使用同一布局坐标空间，横屏同样成立
+    private func handleDoubleTap(at x: CGFloat, width: CGFloat) {
+        guard SettingsStore.shared.doubleTapSeekEnabled else { return }
+        let isRightHalf = x > width / 2
+        NSLog("%@", "[FullscreenPlayer] double-tap x=\(Int(x)) width=\(Int(width)) half=\(isRightHalf ? "right" : "left") seek=\(isRightHalf ? "+15" : "-15")")
+        seek(by: isRightHalf ? 15 : -15)
+        revealControls()
+    }
+
+    /// 长按画面任意位置：2.5x 倍速，松手恢复长按前的速度
+    private func handleLongPress(_ pressing: Bool) {
+        longPressActive = pressing
+        PlayerStore.shared.applyLongPressSpeed(pressing)
+        if pressing {
+            NSLog("%@", "[FullscreenPlayer] long-press speed=\(PlayerStore.shared.speed)")
+            flash("\(speedLabel(PlayerStore.shared.speed)) 倍速播放")
+        } else {
+            NSLog("%@", "[FullscreenPlayer] long-press ended speed=\(PlayerStore.shared.speed)")
+        }
+    }
+
+    /// 横向滑动按屏幕宽度比例跳转进度；纵向滑动调亮度；开关与 PlayerView 同源
+    private func handleDrag(_ translation: CGSize, in size: CGSize) {
+        let dx = translation.width
+        let dy = translation.height
+        if abs(dx) > abs(dy), SettingsStore.shared.swipeVolumeEnabled {
+            // 右滑快进 / 左滑快退：满屏宽度滑动幅度随时长增加，10 分钟视频约 90 秒、上限 300 秒
+            let duration = max(PlayerStore.shared.duration, 1)
+            let fullSwipe = min(300, max(15, duration * 0.15))
+            let delta = Double(dx / max(size.width, 1)) * fullSwipe
+            guard abs(delta) >= 1 else { revealControls(); return }
+            NSLog("%@", "[FullscreenPlayer] swipe-seek dx=\(Int(dx)) width=\(Int(size.width)) duration=\(Int(duration)) delta=\(String(format: "%.1f", delta))")
+            seek(by: delta)
+        } else if abs(dy) > abs(dx), SettingsStore.shared.swipeBrightnessEnabled {
+            // 下滑降亮度 / 上滑升亮度；首次手势前记录原始亮度，离开全屏时恢复
+            if brightnessBeforeGesture == nil { brightnessBeforeGesture = UIScreen.main.brightness }
+            let delta = CGFloat(-dy / 400)
+            let old = UIScreen.main.brightness
+            let newBrightness = min(1, max(0.05, old + delta))
+            UIScreen.main.brightness = newBrightness
+            NSLog("%@", "[FullscreenPlayer] swipe-brightness dy=\(Int(dy)) \(Int(old * 100))%->\(Int(newBrightness * 100))%")
+            flash("亮度 \(Int(newBrightness * 100))%")
+        } else if abs(dx) > abs(dy), !SettingsStore.shared.swipeVolumeEnabled {
+            NSLog("%@", "[FullscreenPlayer] swipe-seek disabled")
+        } else if abs(dy) > abs(dx), !SettingsStore.shared.swipeBrightnessEnabled {
+            NSLog("%@", "[FullscreenPlayer] swipe-brightness disabled")
+        }
+        revealControls()
+    }
+
+    private func revealControls() {
+        if !controlsVisible {
+            withAnimation(reduceMotion ? nil : MotionToken.fade) { controlsVisible = true }
+        }
+    }
+
+    private func restoreBrightnessIfNeeded() {
+        if let original = brightnessBeforeGesture {
+            UIScreen.main.brightness = original
+            brightnessBeforeGesture = nil
+            NSLog("%@", "[FullscreenPlayer] brightness restored to \(Int(original * 100))%")
+        }
+    }
+
+    /// 界面方向变化：进入过横屏后转回竖屏则退出全屏回详情页；只关全屏覆盖层，不暂停/不重建播放器
+    private func handleViewportChange(_ size: CGSize) {
+        let isLandscape = size.width > size.height
+        if isLandscape {
+            enteredLandscape = true
+        } else if enteredLandscape {
+            exitFullscreenForPortrait()
+        }
+    }
+
+    private func exitFullscreenForPortrait() {
+        guard PlayerStore.shared.fullscreenPresented else { return }
+        NSLog("%@", "[FullscreenPlayer] portrait detected -> dismiss fullscreen keep playback isPlaying=\(PlayerStore.shared.isPlaying) rate=\(player.rate)")
+        PlayerStore.shared.fullscreenPresented = false
+        // 同时走 SwiftUI 环境的 dismiss：fullScreenCover 的 isPresented 绑定由系统关闭，确保只关闭覆盖层、不触碰 AVPlayer
+        dismiss()
     }
 
     // MARK: - 全屏更多菜单

@@ -55,7 +55,9 @@ final class RemoteImageLoader {
         if let running = inFlight[url] {
             return await running.value
         }
-        let task = Task<UIImage?, Never> { [session] in
+        // 下载与解码放到脱离 MainActor 的后台任务：之前 Task 继承 @MainActor，
+        // 列表/动态页滚动时大量网络回调与 UIImage(data:) 解码在主线程执行，造成明显掉帧。
+        let task = Task.detached(priority: .userInitiated) { [session] () -> UIImage? in
             var request = URLRequest(url: url)
             request.setValue("https://www.bilibili.com", forHTTPHeaderField: "Referer")
             request.setValue(
@@ -67,10 +69,10 @@ final class RemoteImageLoader {
             do {
                 let (data, response) = try await session.data(for: request)
                 guard let http = response as? HTTPURLResponse,
-                      (200..<300).contains(http.statusCode),
-                      let decoded = UIImage(data: data)
+                      (200..<300).contains(http.statusCode)
                 else { return nil }
-                return decoded
+                // 下载已在后台线程，同步解码同样不占主线程；解码后交给内存缓存
+                return UIImage(data: data)
             } catch {
                 return nil
             }
@@ -88,7 +90,7 @@ final class RemoteImageLoader {
     func prefetch(_ urls: [String]) async {
         let unique = Array(Set(urls.filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }))
         guard !unique.isEmpty else { return }
-        let batchSize = 6
+        let batchSize = 4
         var index = 0
         while index < unique.count {
             let batch = Array(unique[index..<min(index + batchSize, unique.count)])
