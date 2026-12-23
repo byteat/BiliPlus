@@ -512,6 +512,27 @@
 | 玻璃按钮内图标/文字被洗淡 | `GlassEffectContainer` 包住自定义 `.appGlass`/`.liquidGlassButton` 按钮 | 撤回全部此类包裹（Profile 顶部、下载已完成行、消息/直播表情条、动态详情操作栏、弹幕面板、图片查看器）；仅保留包原生 `.glass` 按钮的容器（首页热门入口、排行榜/WebDAV/CDN 已截图正常的） |
 | 原生 `.glass` 按钮文字被根视图 tint 染成强调色 | 根部 `.tint(accent)` 会作用于 `.buttonStyle(.glass)` 的标签文字，按钮内写 `.foregroundStyle(.primary)` 不生效 | 中性玻璃按钮统一加 `.tint(.primary)`（首页热门入口、分区格、WebDAV 等），图标单独 `foregroundStyle(accent)`；主操作用 `.glassProminent`；实测热门入口恢复黑字 + 强调色图标 |
 
+## 2026-12-23 第九批：选中态 / 长按态 / 长按滑动对齐原生（移除手绘透镜）
+
+用户提供 iPhone 原生 App 三张参考图（选中态 IMG_6283、长按态 IMG_6282、长按并滑动态 IMG_6281）并指出：长按放大时原边缘仍在；选中态与长按态样式与原生完全不同；原生选中区域是类似放大镜的高斯模糊透镜，长按态整个胶囊/按钮/图标略放大、按压区域变清晰呈透镜。核查结论：参考图是系统 `TabView` 玻璃标签栏的原生行为；SwiftUI 公共 API 只有 `glassEffect` / `.buttonStyle(.glass)` / `.glassProminent` / `GlassEffectContainer`，无法用公共 API 给自绘胶囊复刻系统透镜，因此删除全部手绘仿造，改用系统原生控件/样式。
+
+| 文件 | 改动与原因 | 实测 |
+|---|---|---|
+| RootTabView.swift | 底部 Dock 改为系统原生 `TabView` 玻璃标签栏：移除 `.toolbar(.hidden, for: .tabBar)`、删除自绘 `customDock`/`dockBadge`/`RootTabSafeArea` 调用；未读数与「有新动态」改用原生 `.badge(...)`（`messageUnread`、`Text("•")`）；`tabContent` 保留壁纸背景 | 实测截图：首页/动态/我的三个 tab 选中时出现系统透镜玻璃 + 强调色图标与标签，未读 1、新动态红点由原生 badge 显示；长按「动态」期间连续帧显示按压区放大的清晰透镜（透出下方卡片文字并放大折射、无原边缘残留），松手切换到动态 |
+| Components.swift | 删除 `LiquidGlassLensBackground`、`LiquidGlassTabButtonStyle`、`liquidGlassLens` 及 `RestingGlassPill` 的白雾/渐变描边/色散/投影；`RestingGlassPill` 只保留系统玻璃 + 可选强调色轻染（`Glass.regular.tint`）；`LiquidGlassButtonModifier` 去除手绘高光边，未选中直接 `.glassEffect(...)`，选中用原生玻璃轻染；`AppGlassModifier` 恢复仅系统分隔线描边；`GlassBarBackground` 去掉手绘白色高光线。新增 `GlassTabButton`：选中 `.buttonStyle(.glass).tint(accent)`（中性玻璃 + 强调色文字/图标，贴近原生选中态），未选中 `.buttonStyle(.glass).tint(.primary)`；按下/长按由系统放大并液化融合 | 实测连续帧：长按顶部「热门」时该胶囊整体放大并与左右胶囊液化融合，无残留原边缘、无手绘透镜；松手后选中态为中性玻璃 + 强调色「热门」文字（原「推荐」变回黑色） |
+| HomeView.swift | 顶部 6 个胶囊 tabs 改 `GlassEffectContainer` + `GlassTabButton`，去掉外层单一玻璃与自绘选中镜片；调整标签内边距使 6 项 + 搜索圆钮完整显示 | 实测首页截图：直播/推荐/热门/分区/番剧/影视 + 搜索完整可见，选中项强调色文字，长按原生放大融合 |
+| FollowView.swift | 「综合/视频/追番」改 `GlassEffectContainer` + `GlassTabButton`，去掉外层玻璃与自绘镜片；保留吸边玻璃顶栏 | 实测截图：三项玻璃胶囊完整显示，选中「综合」强调色、其余黑字；深色见 testDark |
+| VideoDetailView.swift | 「详情/评论」改 `GlassEffectContainer` + `GlassTabButton` 双列原生玻璃按钮，去掉自绘胶囊底/选中填充 | 实测视频详情演示页：两项玻璃胶囊、选中强调色文字、卡片与底部玻璃操作栏正常 |
+| Components.swift `SegmentedPills` | 改为一组 `GlassTabButton`（去掉外层玻璃与手绘镜片），用于排行榜/搜索/消息/设置等分段 | 实测搜索/消息/登录/排行等页分段胶囊正常（校核与管理员截图） |
+| DanmakuComposerView.swift | 弹幕位置（滚动/顶部/底部）改 `GlassTabButton` 原生玻璃组 | 编译通过；弹幕面板未截图 |
+| ProfileView.swift / CommentsView.swift / RootTabView.swift | 4 处「加载更多」等按钮由 `.buttonStyle(.plain)` + 玻璃底改为 `PressableButtonStyle()` + 原生玻璃，保证按下有反馈 | 编译通过 |
+
+### 与前批的关系
+
+- 第八批的卡片/输入框/徽标/吸边玻璃保留；被替换的仅是**手绘的选中胶囊与长按透镜**。
+- 选中的底部 tab 由系统提供透镜；顶部/分段胶囊使用原生 `.glass` 中性玻璃 + 强调色标签（未使用 `.glassProminent` 实心粉填充，避免与原生选中态不符）。
+- 未验证：系统原生长按连续动画只采到关键帧（长按中/松手后），未逐帧量化时长；顶部胶囊长按滑动过程未单独录屏（系统 `.glass` 交互由系统实现）。
+
 ## 使用约定
 
 | 约定 | 内容 |

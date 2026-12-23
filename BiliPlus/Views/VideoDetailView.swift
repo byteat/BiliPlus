@@ -52,7 +52,6 @@ struct VideoDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-    @Namespace private var detailTabNamespace
 
     private var isAX: Bool { dynamicTypeSize.isAccessibilitySize }
     private var displayed: Video { fetched ?? video }
@@ -458,43 +457,24 @@ struct VideoDetailView: View {
     // MARK: 玻璃胶囊分段「详情 / 评论 N」（参考 ref_6235）
 
     private var tabPills: some View {
-        HStack(spacing: 2) {
-            ForEach(DetailTab.allCases) { item in
-                Button {
-                    withAnimation(reduceMotion ? nil : MotionToken.lens) {
-                        tab = item
+        // 原生玻璃按钮组：选中=强调色 prominent 玻璃，未选中=中性玻璃胶囊；按下/长按由系统放大、融合
+        GlassEffectContainer(spacing: 4) {
+            HStack(spacing: 4) {
+                ForEach(DetailTab.allCases) { item in
+                    GlassTabButton(selected: tab == item, action: {
+                        withAnimation(reduceMotion ? nil : MotionToken.lens) {
+                            tab = item
+                        }
+                    }) {
+                        Text(tabTitle(item))
+                            .font(.subheadline.weight(tab == item ? .semibold : .regular))
+                            .frame(maxWidth: .infinity, alignment: .center)
+                            .padding(.vertical, 10)
+                            .contentShape(Capsule())
                     }
-                } label: {
-                    // 选中印记与文字在同一按钮 frame 内同心对齐，保证上下居中
-                    Text(tabTitle(item))
-                        .font(.subheadline.weight(tab == item ? .semibold : .regular))
-                        .frame(maxWidth: .infinity, alignment: .center)
-                    .frame(height: 44)
-                    .contentShape(Capsule())
+                    .accessibilityAddTraits(tab == item ? .isSelected : [])
                 }
-                .buttonStyle(
-                    LiquidGlassTabButtonStyle(
-                        selected: tab == item,
-                        accent: SettingsStore.shared.accent.color,
-                        expandX: 2,
-                        expandY: 2,
-                        namespace: detailTabNamespace,
-                        matchedID: "detailTabPill",
-                        unselectedColor: Color.primary.opacity(0.78)
-                    )
-                )
             }
-        }
-        .frame(height: 44)
-        // 沉浸玻璃底：降低遮挡层，让视频取色与封面透出；与详情卡片材质一致
-        .background {
-            ZStack {
-                Capsule().fill(Color(uiColor: .systemBackground).opacity((1 - SettingsStore.shared.detailCardGlassOpacity) * 0.55))
-                Capsule().glassEffect(Glass.regular.interactive(true), in: Capsule())
-            }
-        }
-        .overlay {
-            Capsule().stroke(Color(uiColor: .separator), lineWidth: 0.5)
         }
     }
 

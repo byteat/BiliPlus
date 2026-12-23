@@ -134,7 +134,7 @@ struct CommentsView: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .liquidGlassButton(.capsule, insetY: 4)
                     .disabled(isLoadingMore)
                 }

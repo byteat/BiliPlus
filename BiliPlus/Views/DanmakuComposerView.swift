@@ -15,7 +15,6 @@ struct DanmakuComposerView: View {
     @State private var sending = false
     @State private var errorText = ""
     @State private var sentFeedbackCount = 0
-    @Namespace private var modeNamespace
     @FocusState private var draftFocused: Bool
 
     private let colors = ["#FFFFFF", "#FE0302", "#FFD302", "#00CD00", "#4266BE", "#CC0273"]
@@ -49,30 +48,22 @@ struct DanmakuComposerView: View {
                         }
                     }
 
-                // 弹幕位置分段：与首页/动态同款液态玻璃胶囊（选中=强调色内容+柔和玻璃胶囊，按住=高亮透镜）
+                // 弹幕位置分段：原生玻璃按钮组（选中=prominent 强调色玻璃，未选中=中性玻璃，按下由系统放大融合）
                 HStack(spacing: 10) {
-                    ForEach([(1, "滚动"), (5, "顶部"), (4, "底部")], id: \.0) { item in
-                        Button {
-                            mode = item.0
-                        } label: {
-                            Text(item.1)
-                                .font(.caption.weight(mode == item.0 ? .semibold : .regular))
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 7)
-                                .frame(minHeight: 44)
-                                .contentShape(Capsule())
+                    GlassEffectContainer(spacing: 4) {
+                        HStack(spacing: 4) {
+                            ForEach([(1, "滚动"), (5, "顶部"), (4, "底部")], id: \.0) { item in
+                                GlassTabButton(selected: mode == item.0, action: { mode = item.0 }) {
+                                    Text(item.1)
+                                        .font(.caption.weight(mode == item.0 ? .semibold : .regular))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 6)
+                                        .frame(minHeight: 40)
+                                        .contentShape(Capsule())
+                                }
+                                .accessibilityAddTraits(mode == item.0 ? .isSelected : [])
+                            }
                         }
-                        .buttonStyle(
-                            LiquidGlassTabButtonStyle(
-                                selected: mode == item.0,
-                                accent: SettingsStore.shared.accent.color,
-                                expandX: 4,
-                                expandY: 4,
-                                namespace: modeNamespace,
-                                matchedID: "danmakuMode",
-                                unselectedColor: .secondary
-                            )
-                        )
                     }
                     Spacer()
                 }

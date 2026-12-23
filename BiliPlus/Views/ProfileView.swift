@@ -579,7 +579,7 @@ struct HistoryView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 10)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableButtonStyle())
         .liquidGlassButton(.capsule, insetY: 4)
         .disabled(AccountStore.shared.isLoadingMoreHistory)
     }

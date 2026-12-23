@@ -72,7 +72,6 @@ struct HomeView: View {
     @State private var followedMidsAccountMid = 0
     /// 保留刷新时：前 lastRefreshBoundary 条是本次新内容，其后是上次的内容
     @State private var lastRefreshBoundary = 0
-    @Namespace private var tabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -281,14 +280,14 @@ struct HomeView: View {
             }
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 2) {
-                    ForEach(visibleFeeds) { item in
-                        tabButton(item, fixedWidth: true)
+                // 与原生玻璃按钮组一致：各标签是独立系统玻璃按钮，按下/长按由系统放大并液化融合
+                GlassEffectContainer(spacing: 2) {
+                    HStack(spacing: 2) {
+                        ForEach(visibleFeeds) { item in
+                            tabButton(item, fixedWidth: true)
+                        }
                     }
                 }
-                .padding(4)
-                .frame(height: 48)
-                .appGlass(.capsule, chrome: true)
             }
             .scrollClipDisabled()
             .frame(height: 48, alignment: .leading)
@@ -296,36 +295,25 @@ struct HomeView: View {
     }
 
     private func tabButton(_ item: HomeFeed, fixedWidth: Bool) -> some View {
-        Button {
+        GlassTabButton(selected: selectedFeed == item, action: {
             guard !isSwipingFeed else { return }
             let from = visibleFeeds.firstIndex(of: feed) ?? 0
             let to = visibleFeeds.firstIndex(of: item) ?? 0
             // 直接点「分区」胶囊或侧滑进入分区时回到默认排行榜；只有热门页入口才指定子页
             if item == .ranking { rankingInitialMode = nil }
             switchFeed(to: item, forward: to > from)
-        } label: {
+        }) {
             Text(item.title)
                 .font(.footnote.weight(selectedFeed == item ? .semibold : .regular))
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .fixedSize(horizontal: fixedWidth, vertical: false)
-                .padding(.horizontal, fixedWidth ? 9 : 10)
                 .frame(maxWidth: fixedWidth ? nil : .infinity)
-                .frame(height: 40)
+                .padding(.horizontal, fixedWidth ? 0 : 6)
+                .frame(minHeight: fixedWidth ? nil : 40)
                 .contentShape(Capsule())
-                .frame(height: 44)
-                .contentShape(Rectangle())
         }
-        .buttonStyle(
-            LiquidGlassTabButtonStyle(
-                selected: selectedFeed == item,
-                accent: SettingsStore.shared.accent.color,
-                expandX: 4,
-                expandY: 4,
-                namespace: tabNamespace,
-                matchedID: "homeTab"
-            )
-        )
+        .accessibilityAddTraits(selectedFeed == item ? .isSelected : [])
     }
 
     /// 旧内容先快速退出，再替换内容并从对侧飞入；全程只有一层内容，不会残留

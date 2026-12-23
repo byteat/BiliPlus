@@ -93,27 +93,10 @@ private struct AppGlassModifier: ViewModifier {
                         .padding(.vertical, insetY)
                 }
                 .overlay {
-                    ZStack {
-                        materialShape
-                            .stroke(Color(uiColor: .separator), lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.5)
-                        if colorSchemeContrast != .increased {
-                            // 液态玻璃高光边：左上亮、右下柔，玻璃边缘有折射感
-                            materialShape
-                                .stroke(
-                                    LinearGradient(
-                                        colors: [
-                                            Color.white.opacity(colorScheme == .dark ? 0.42 : 0.88),
-                                            Color.white.opacity(0.05),
-                                            Color.white.opacity(colorScheme == .dark ? 0.10 : 0.32)
-                                        ],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: 0.9
-                                )
-                        }
-                    }
-                    .padding(.vertical, insetY)
+                    // 玻璃边缘高光由系统 glassEffect 自带，这里只保留系统分隔线（无玻璃样式时保证轮廓）
+                    materialShape
+                        .stroke(Color(uiColor: .separator), lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.5)
+                        .padding(.vertical, insetY)
                 }
         } else {
             content
@@ -126,29 +109,11 @@ private struct AppGlassModifier: ViewModifier {
                         .padding(.vertical, insetY)
                 }
                 .overlay {
-                    ZStack {
-                        if needsOutline {
-                            materialShape
-                                .stroke(Color(uiColor: .separator), lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.5)
-                        }
-                        if colorSchemeContrast != .increased {
-                            // 液态玻璃按钮高光边（平常态）：左上亮、右下柔
-                            materialShape
-                                .stroke(
-                                    LinearGradient(
-                                        colors: [
-                                            Color.white.opacity(colorScheme == .dark ? 0.40 : 0.85),
-                                            Color.white.opacity(0.08),
-                                            Color.white.opacity(colorScheme == .dark ? 0.10 : 0.38)
-                                        ],
-                                        startPoint: .topLeading,
-                                        endPoint: .bottomTrailing
-                                    ),
-                                    lineWidth: 0.9
-                                )
-                        }
+                    if needsOutline {
+                        materialShape
+                            .stroke(Color(uiColor: .separator), lineWidth: colorSchemeContrast == .increased ? 1.5 : 0.5)
+                            .padding(.vertical, insetY)
                     }
-                    .padding(.vertical, insetY)
                 }
         }
     }
@@ -166,139 +131,34 @@ extension View {
 
 // MARK: - 液态玻璃按钮（平常态 / 选中态）
 
-/// 选中态的柔和玻璃胶囊（参考图第一张：选中项为强调色文字/图标 + 一块比页面略暗的柔和玻璃底）。
-/// accent 为 nil 时是中性玻璃；传入 accent 时带轻染色（用于独立按钮的激活态，如已点赞/已关注）。
+/// 选中/激活态的玻璃胶囊：直接用系统玻璃材质（可选强调色轻染），不手绘白雾、高光渐变或投影。
+/// accent 为 nil 时是中性玻璃；传入 accent 时带强调色轻染（用于独立按钮的激活态，如已点赞/已关注）。
 struct RestingGlassPill: View {
     let shape: AnyShape
     var accent: Color? = nil
 
     @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         Group {
             if reduceTransparency {
                 shape.fill(accent?.opacity(0.26) ?? Color(uiColor: .secondarySystemGroupedBackground))
+            } else if let accent {
+                // 原生玻璃 + 轻染：色调交给系统玻璃材质处理，不再叠白雾和手绘色散边
+                shape.fill(accent.opacity(colorScheme == .dark ? 0.18 : 0.10))
+                    .glassEffect(Glass.regular.tint(accent.opacity(colorScheme == .dark ? 0.30 : 0.22)), in: shape)
             } else {
-                ZStack {
-                    if let accent {
-                        shape.fill(accent.opacity(colorScheme == .dark ? 0.22 : 0.12))
-                    }
-                    shape.fill(Color.white.opacity(colorScheme == .dark ? 0.08 : 0.22))
-                    shape.glassEffect(Glass.regular, in: shape)
-                }
-                .overlay {
-                    ZStack {
-                        // 玻璃之上的轻微提亮：选中胶囊比页面略暗的柔和浅底（参考图第一张约暗 8%）
-                        shape.fill(Color.white.opacity(colorScheme == .dark ? 0.05 : 0.55))
-                        shape.stroke(
-                            LinearGradient(
-                                colors: [
-                                    Color.white.opacity(colorScheme == .dark ? 0.36 : 0.78),
-                                    Color.white.opacity(0.06),
-                                    (accent ?? Color.white).opacity(colorScheme == .dark ? 0.25 : 0.30)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: contrast == .increased ? 1.5 : 0.8
-                        )
-                    }
-                }
+                shape.fill(Color.clear)
+                    .glassEffect(Glass.regular, in: shape)
             }
         }
         .allowsHitTesting(false)
     }
 }
 
-/// 点按/长按态的液态玻璃透镜（参考图第二张）：鼓出外层胶囊的高亮镜片。
-/// 平常不绘制；仅在按钮被按下时显示，松手回到选中态的柔和玻璃胶囊。
-/// 视觉取自参考图：镜片透出并折射下方内容，顶部有一条亮高光，主题色轻染，
-/// 边缘一圈白色高光描边，底部带柔和辉光，整体略微鼓出外层胶囊。
-struct LiquidGlassLensBackground: View {
-    let shape: AnyShape
-    var accent: Color = SettingsStore.shared.accent.color
-
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-
-    var body: some View {
-        ZStack {
-            if reduceTransparency {
-                shape.fill(accent.opacity(0.30))
-            } else {
-                // 选中态镜片：真玻璃折射下方内容，再叠高亮雾面把底图明显提亮（参考图里透出的底图被提亮约 +40 亮度）
-                if colorScheme == .dark {
-                    shape.fill(accent.opacity(0.22))
-                    shape.glassEffect(Glass.regular.tint(accent.opacity(0.30)).interactive(true), in: shape)
-                    shape.fill(Color.white.opacity(0.14))
-                } else {
-                    shape.fill(accent.opacity(0.04))
-                    shape.glassEffect(Glass.regular.interactive(true), in: shape)
-                    // 高亮白雾：浅色下镜片比外层胶囊更亮、更接近白色（参考图透镜区接近纯白）
-                    shape.fill(Color.white.opacity(0.86))
-                }
-                // 顶部高光带：镜片上缘更亮，向下过渡到透明
-                shape.fill(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(colorScheme == .dark ? 0.26 : 0.64),
-                            Color.white.opacity(colorScheme == .dark ? 0.04 : 0.04),
-                            Color.white.opacity(0)
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-            }
-        }
-        .overlay {
-            ZStack {
-                // 玻璃之上的提亮白雾：确保镜片在浅色下接近纯白、在深色下比外层胶囊更亮
-                shape.fill(Color.white.opacity(reduceTransparency ? 0 : (colorScheme == .dark ? 0.07 : 0.52)))
-                // 色散亮边：白 → 粉 → 黄 → 青绿 → 白，模拟液态玻璃透镜边缘的棱镜色散（参考图左缘的粉/桃/黄/青）
-                if !reduceTransparency && colorScheme != .dark {
-                    shape.stroke(
-                        AngularGradient(
-                            gradient: Gradient(colors: [
-                                Color.white.opacity(0.95),
-                                Color(red: 1.0, green: 0.72, blue: 0.84).opacity(0.70),
-                                Color(red: 1.0, green: 0.92, blue: 0.66).opacity(0.70),
-                                Color(red: 0.72, green: 0.96, blue: 0.86).opacity(0.65),
-                                Color(red: 0.70, green: 0.90, blue: 1.0).opacity(0.65),
-                                Color.white.opacity(0.95)
-                            ]),
-                            center: .center,
-                            angle: .degrees(-40)
-                        ),
-                        lineWidth: contrast == .increased ? 1.8 : 1.3
-                    )
-                }
-                shape.stroke(
-                    LinearGradient(
-                        colors: [
-                            Color.white.opacity(0.98),
-                            Color.white.opacity(0.30),
-                            accent.opacity(colorScheme == .dark ? 0.55 : 0.30)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: contrast == .increased ? 1.6 : 0.9
-                )
-            }
-        }
-        // 透镜下方柔和灰影（参考图选中态透镜下方 lum≈242 的渐隐阴影），深色下用强调色微光
-        .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.42 : 0.16), radius: 12, x: 0, y: 6)
-        .shadow(color: accent.opacity(colorScheme == .dark ? 0.36 : 0.14), radius: 8, x: 0, y: 2)
-        .allowsHitTesting(false)
-    }
-}
-
-/// 独立按钮的液态玻璃底：平常态为通透玻璃（带高光描边，内容清晰在玻璃之上）；
-/// 选中/激活态换成染色高光镜片，与平常态形成明显区分。
+/// 独立按钮的液态玻璃底：平常态为原生通透玻璃（按压缩放由 PressableButtonStyle + 玻璃 interactive 提供）；
+/// 选中/激活态换成系统玻璃 + 强调色轻染。不手绘高光描边或色散。
 struct LiquidGlassButtonModifier: ViewModifier {
     let shape: GlassShape
     let selected: Bool
@@ -306,24 +166,10 @@ struct LiquidGlassButtonModifier: ViewModifier {
     let onMedia: Bool
     let insetY: CGFloat
 
-    @Environment(\.colorScheme) private var colorScheme
-    @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorSchemeContrast) private var contrast
 
     private var s: AnyShape { shape.anyShape }
-
-    private var rim: some View {
-        s.stroke(
-            LinearGradient(
-                colors: selected
-                    ? [Color.white.opacity(0.95), Color.white.opacity(0.30), accent.opacity(0.45)]
-                    : [Color.white.opacity(colorScheme == .dark ? 0.42 : 0.85), Color.white.opacity(0.10), Color.white.opacity(colorScheme == .dark ? 0.16 : 0.45)],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            ),
-            lineWidth: contrast == .increased ? 1.6 : (selected ? 1.0 : 0.8)
-        )
-    }
 
     func body(content: Content) -> some View {
         content
@@ -345,83 +191,40 @@ struct LiquidGlassButtonModifier: ViewModifier {
                 }
             }
             .overlay {
-                if !selected {
-                    if reduceTransparency {
-                        s.stroke(Color(uiColor: .separator), lineWidth: contrast == .increased ? 1.5 : 0.75)
-                            .padding(.vertical, insetY)
-                    } else {
-                        rim.padding(.vertical, insetY)
-                    }
+                if !selected && (reduceTransparency || contrast == .increased) {
+                    s.stroke(
+                        Color(uiColor: .separator),
+                        lineWidth: contrast == .increased ? 1.5 : 0.75
+                    )
+                    .padding(.vertical, insetY)
                 }
             }
     }
 }
 
-/// 分段胶囊 / Dock / 详情页 Tab 的液态玻璃按钮样式：
-/// - 未选中：透明（只在外层玻璃胶囊上显示文字/图标，强调色文字由调用方设置）；
-/// - 选中（平常）：强调色内容 + 柔和玻璃胶囊（可 matchedGeometryEffect 在兄弟间滑动）；
-/// - 点按/长按（isPressed）：整体放大，背景换成鼓出外层胶囊的高亮液态玻璃透镜（色散亮边 + 柔光投影）。
-struct LiquidGlassTabButtonStyle: ButtonStyle {
-    var selected: Bool
-    var accent: Color
-    var shape: GlassShape = .capsule
-    /// 选中胶囊相对按钮 frame 的扩展量
-    var expandX: CGFloat = 4
-    var expandY: CGFloat = 6
-    /// 是否绘制选中态（Dock 的选中印记由外层统一绘制，这里传 false）
-    var showsRestingSelected: Bool = true
-    /// 与兄弟项共享的命名空间：选中胶囊在切换时做液体滑动
-    var namespace: Namespace.ID? = nil
-    var matchedID: String = "tab"
-    var pressedScale: CGFloat = 1.12
-    /// 未选中且未按下时的文字颜色
-    var unselectedColor: Color = .primary
+    /// 原生气质的分段/标签按钮：选中=系统 prominent 玻璃（强调色），未选中=系统中性玻璃按钮。
+/// 按下/长按由 iOS 原生 `.glass` / `.glassProminent` 驱动（整体略放大并液化融合），不再手绘镜片。
+struct GlassTabButton<Label: View>: View {
+    let selected: Bool
+    var accent: Color? = nil
+    let action: () -> Void
+    @ViewBuilder let label: () -> Label
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed
-        configuration.label
-            // 平常态：选中=强调色、未选中=默认色；点按/长按时内容也变为强调色（参考图第二张）
-            .foregroundStyle((selected || pressed) ? accent : unselectedColor)
-            .background {
-                if pressed {
-                    // 点按/长按：高亮液态玻璃透镜，比选中胶囊再向外鼓出一圈
-                    LiquidGlassLensBackground(shape: shape.anyShape, accent: accent)
-                        .padding(.horizontal, -expandX - 4)
-                        .padding(.vertical, -expandY - 4)
-                } else if selected && showsRestingSelected {
-                    Group {
-                        if reduceMotion || namespace == nil {
-                            RestingGlassPill(shape: shape.anyShape)
-                        } else {
-                            RestingGlassPill(shape: shape.anyShape)
-                                .matchedGeometryEffect(id: matchedID, in: namespace!)
-                        }
-                    }
-                    .padding(.horizontal, -expandX)
-                    .padding(.vertical, -expandY)
-                }
-            }
-            .scaleEffect(reduceMotion ? 1 : (pressed ? pressedScale : 1))
-            .animation(
-                reduceMotion ? nil : (pressed ? .spring(response: 0.30, dampingFraction: 0.68) : MotionToken.lens),
-                value: pressed
-            )
-            .accessibilityAddTraits(selected ? .isSelected : [])
+    var body: some View {
+        if selected {
+            // 选中=原生玻璃 + 强调色标签（贴近原生 tab 选中态：强调色图标文字，玻璃本身保持中性）
+            Button(action: action) { label() }
+                .buttonStyle(.glass)
+                .tint(accent ?? SettingsStore.shared.accent.color)
+        } else {
+            Button(action: action) { label() }
+                .buttonStyle(.glass)
+                .tint(.primary)
+        }
     }
 }
 
 extension View {
-    /// 分段胶囊 / Dock 的选中镜片：仅选中时绘制液态玻璃镜片。
-    /// 调用方负责把镜片放进与兄弟项共享的命名空间（matchedGeometryEffect）或按槽位偏移，做液体滑动。
-    @MainActor
-    func liquidGlassLens(shape: GlassShape = .capsule, accent: Color? = nil) -> some View {
-        background {
-            LiquidGlassLensBackground(shape: shape.anyShape, accent: accent ?? SettingsStore.shared.accent.color)
-        }
-    }
-
     /// 独立按钮统一入口：平常态通透玻璃，选中/激活态染色高光镜片。
     @MainActor
     func liquidGlassButton(
@@ -521,14 +324,6 @@ struct GlassBarBackground: View {
             Rectangle()
                 .fill(Color(uiColor: colorScheme == .dark ? .black : .systemGroupedBackground).opacity(colorScheme == .dark ? 0.18 : 0.22))
                 .glassEffect(Glass.regular, in: Rectangle())
-                .overlay(alignment: edge == .top ? .bottom : .top) {
-                    LinearGradient(
-                        colors: [Color.white.opacity(colorScheme == .dark ? 0.14 : 0.45), Color.white.opacity(0)],
-                        startPoint: edge == .top ? .top : .bottom,
-                        endPoint: edge == .top ? .bottom : .top
-                    )
-                    .frame(height: 0.8)
-                }
                 .mask {
                     if edge == .top {
                         LinearGradient(
@@ -653,49 +448,37 @@ struct LiquidGlassPanel<Content: View>: View {
     }
 }
 
-/// 干净的分段切换（PiliPlus 风格）：选中淡品牌色胶囊，不使用玻璃滥用。
+/// 分段切换：一组原生玻璃按钮（选中=系统 prominent 强调色玻璃，未选中=中性玻璃胶囊）。
+/// 按下/长按由 iOS 原生 `.glass` 驱动（整体略放大并融合），不再手绘镜片或额外叠外层玻璃。
 struct SegmentedPills<T: Hashable & Identifiable>: View {
     let items: [T]
     let label: (T) -> String
     @Binding var selection: T
 
-    @Namespace private var namespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        let accent = SettingsStore.shared.accent.color
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(items) { item in
-                    let isSelected = selection == item
-                    Button {
-                        withAnimation(reduceMotion ? nil : MotionToken.lens) {
-                            selection = item
+            GlassEffectContainer(spacing: 4) {
+                HStack(spacing: 4) {
+                    ForEach(items) { item in
+                        let isSelected = selection == item
+                        GlassTabButton(selected: isSelected, action: {
+                            withAnimation(reduceMotion ? nil : MotionToken.lens) {
+                                selection = item
+                            }
+                        }) {
+                            Text(label(item))
+                                .font(.subheadline.weight(isSelected ? .semibold : .regular))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .frame(minHeight: 40)
+                                .contentShape(Capsule())
                         }
-                    } label: {
-                        Text(label(item))
-                            .font(.subheadline.weight(isSelected ? .semibold : .regular))
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .frame(minHeight: 44)
-                            .contentShape(Capsule())
+                        .accessibilityAddTraits(isSelected ? .isSelected : [])
                     }
-                    .buttonStyle(
-                        LiquidGlassTabButtonStyle(
-                            selected: isSelected,
-                            accent: accent,
-                            expandX: 4,
-                            expandY: 2,
-                            namespace: namespace,
-                            matchedID: "segment",
-                            unselectedColor: .secondary
-                        )
-                    )
                 }
             }
-            .padding(4)
-            .appGlass(.capsule, chrome: true)
         }
         .scrollClipDisabled()
         .sensoryFeedback(.selection, trigger: selection) { _, _ in

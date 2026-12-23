@@ -70,8 +70,6 @@ struct RootTabView: View {
     @State private var showLoginCover = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
-    @Namespace private var dockNamespace
-    @ScaledMetric(relativeTo: .caption) private var dockHeight: CGFloat = 56
 
     init() {
         let args = ProcessInfo.processInfo.arguments
@@ -174,7 +172,6 @@ struct RootTabView: View {
     private func tabContent(for tab: AppTab) -> some View {
         tabRoot(for: tab)
             .background(WallpaperBackground())
-            .toolbar(.hidden, for: .tabBar)
     }
 
     @ViewBuilder
@@ -210,6 +207,8 @@ struct RootTabView: View {
                     } label: {
                         Label(AppTab.follow.title, systemImage: AppTab.follow.symbol)
                     }
+                    // 有新动态：原生 tab 角标（红点）
+                    .badge(AccountStore.shared.hasNewDynamics ? Text("•") : nil)
                 }
                 if SettingsStore.shared.isTabEnabled(.favorites) {
                     Tab(value: AppTab.favorites) {
@@ -224,6 +223,8 @@ struct RootTabView: View {
                     } label: {
                         Label(AppTab.mine.title, systemImage: AppTab.mine.symbol)
                     }
+                    // 未读消息数：原生 tab 角标（0 自动隐藏）
+                    .badge(AccountStore.shared.messageUnread)
                 }
                 if SettingsStore.shared.isTabEnabled(.category) {
                     Tab(value: AppTab.category) {
@@ -250,17 +251,6 @@ struct RootTabView: View {
                 destination(for: route)
             }
             }
-            // 悬浮 Dock 用 overlay 浮在内容之上，不再用 safeAreaInset 把列表挡在 Dock 上方
-            .overlay(alignment: .bottom) {
-                customDock
-            }
-        }
-        .onAppear {
-            // 同步设置根标签页底部安全区，避免首帧后再变更导致 Dock 位置跳变
-            RootTabSafeArea.shared.apply(extend: path.count == 0)
-        }
-        .onChange(of: path.count) { _, count in
-            RootTabSafeArea.shared.apply(extend: count == 0)
         }
         .onChange(of: SettingsStore.shared.enabledTabs) { _, _ in
             // 关闭当前所在标签时自动回到第一个仍然开启的标签
@@ -404,121 +394,6 @@ struct RootTabView: View {
                 await AccountStore.shared.refreshDynamicBadge()
             }
         }
-    }
-
-    private func dockBadge(for tab: AppTab) -> String? {
-        switch tab {
-        case .mine:
-            let count = AccountStore.shared.messageUnread
-            if count > 0 { return count > 99 ? "99+" : "\(count)" }
-        case .follow:
-            if AccountStore.shared.hasNewDynamics { return "•" }
-        default:
-            break
-        }
-        return nil
-    }
-
-    /// 悬浮玻璃底栏：宽度随可用安全区与开启的标签数量自适应，不再用 UIScreen 固定比例。
-    private var customDock: some View {
-        GeometryReader { proxy in
-            let horizontalInset: CGFloat = 16
-            let available = max(proxy.size.width - horizontalInset * 2, 0)
-            let dockHeight = min(self.dockHeight, 84)
-            let slotCount = max(visibleTabs.count, 1)
-            // 四个纯图标入口：每槽 60pt，槽高 56pt ≥44pt 命中区；底栏宽度按槽位数计算
-            let preferred = CGFloat(slotCount) * 60
-            let dockWidth = min(available, max(preferred, 248))
-            let slotWidth = dockWidth / CGFloat(slotCount)
-            let selectedIndex = max(0, visibleTabs.firstIndex(of: selection) ?? 0)
-
-            HStack {
-                Spacer(minLength: 0)
-                // 按 Apple 用法：glassEffect 直接作用于控件本身（图标是其 content，保持清晰），
-                // 玻璃折射下方滚动内容 + 光影；选中印记在玻璃之上。
-                ZStack(alignment: .leading) {
-                    // 选中态（平常）：柔和玻璃胶囊，与参考图第一张的浅色高亮块一致（不鼓出 Dock、无投影）
-                    RestingGlassPill(shape: AnyShape(Capsule()))
-                        .frame(
-                            width: slotWidth - 8,
-                            height: dockHeight - 10
-                        )
-                        .offset(x: CGFloat(selectedIndex) * slotWidth + 4)
-                        .animation(reduceMotion ? nil : MotionToken.lens, value: selectedIndex)
-                    .allowsHitTesting(false)
-
-                    // 图标行：全部仅图标无文字，每槽命中区 ≥44×44
-                    HStack(spacing: 0) {
-                        ForEach(visibleTabs) { tab in
-                            Button {
-                                withAnimation(reduceMotion ? nil : MotionToken.lens) {
-                                    selection = tab
-                                }
-                            } label: {
-                                ZStack(alignment: .topTrailing) {
-                                    Image(systemName: tab.symbol)
-                                        .font(.system(size: tab.dockSymbolSize, weight: selection == tab ? .semibold : .regular))
-                                        .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : Color.primary)
-                                    if let badge = dockBadge(for: tab) {
-                                        // 角标挂在图标右上角外侧，只轻触图标边角、不遮挡图标主体；细描边保证深浅色下都干净
-                                        Group {
-                                            if badge == "•" {
-                                                Circle()
-                                                    .fill(Color(uiColor: .systemRed))
-                                                    .frame(width: 8, height: 8)
-                                            } else {
-                                                Text(badge)
-                                                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                                                    .foregroundStyle(.white)
-                                                    .padding(.horizontal, 4)
-                                                    .frame(minWidth: 16, minHeight: 16)
-                                                    .background(Color(uiColor: .systemRed), in: Capsule())
-                                            }
-                                        }
-                                        .overlay(
-                                            Group {
-                                                if badge == "•" {
-                                                    Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5)
-                                                } else {
-                                                    Capsule().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5)
-                                                }
-                                            }
-                                        )
-                                        // 位移放在描边之后，保证白色描边与红色角标一起移动
-                                        .offset(x: badge == "•" ? 4 : 8, y: badge == "•" ? -4 : -8)
-                                        .accessibilityHidden(true)
-                                    }
-                                }
-                                .frame(width: 40, height: 40)
-                                .frame(maxWidth: .infinity)
-                                .frame(height: dockHeight)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(
-                                LiquidGlassTabButtonStyle(
-                                    selected: selection == tab,
-                                    accent: SettingsStore.shared.accent.color,
-                                    expandX: 0,
-                                    expandY: 0,
-                                    showsRestingSelected: false,
-                                    pressedScale: 1.10
-                                )
-                            )
-                            .accessibilityLabel(tab == .favorites ? "稍后再看" : (dockBadge(for: tab).map { "\(tab.title)，\($0 == "•" ? "有新动态" : "\($0) 条未读")" } ?? tab.title))
-                        }
-                    }
-                }
-                .frame(width: dockWidth, height: dockHeight)
-                .appGlass(.capsule, chrome: true)
-                // 底栏属于导航 chrome：限制最大字号档位，避免 AX 字号下图标/角标溢出胶囊
-                .dynamicTypeSize(.large ... .xxLarge)
-                Spacer(minLength: 0)
-            }
-            .frame(width: proxy.size.width)
-        }
-        .frame(height: min(dockHeight, 84) + 6)
-        // 根标签页底部安全区已向下延伸，Dock 贴近底边，仅留少量 Home 指示条间距
-        .padding(.bottom, 18)
     }
 
     @ViewBuilder
@@ -815,7 +690,7 @@ struct UserProfileView: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .liquidGlassButton(.capsule, insetY: 4)
                     .disabled(isLoadingMore)
                 }
@@ -876,7 +751,7 @@ struct UserProfileView: View {
                         .padding(.horizontal, 20)
                         .padding(.vertical, 10)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableButtonStyle())
                     .liquidGlassButton(.capsule, insetY: 4)
                     .disabled(isLoadingDynamics)
                 }

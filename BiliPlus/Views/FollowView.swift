@@ -34,7 +34,6 @@ struct FollowView: View {
     @State private var pullRejected = false
     /// 当前滚动偏移：驱动「动态」标题淡出与分段胶囊上移吸顶
     @State private var scrollOffset: CGFloat = 0
-    @Namespace private var tabNamespace
     @State private var followOverrides: [Int: Bool] = [:]
     @State private var likedIDs: Set<String> = []
     @State private var followConfirmation: PendingFollow?
@@ -446,35 +445,26 @@ struct FollowView: View {
 
     private var pillsRow: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 2) {
-                ForEach(DynamicItem.Kind.allCases) { item in
-                    Button {
-                        guard !isSwipingFeed else { return }
-                        let from = DynamicItem.Kind.allCases.firstIndex(of: selectedKind) ?? 0
-                        let to = DynamicItem.Kind.allCases.firstIndex(of: item) ?? 0
-                        switchKind(to: item, forward: to > from)
-                    } label: {
-                        Text(item.rawValue)
-                            .font(.subheadline.weight(selectedKind == item ? .semibold : .regular))
-                            .padding(.horizontal, 18)
-                            .frame(minHeight: 44)
-                            .contentShape(Capsule())
+            // 与原生玻璃按钮组一致：各分段是独立系统玻璃按钮，选中=prominent 强调色玻璃，按下/长按由系统放大并融合
+            GlassEffectContainer(spacing: 4) {
+                HStack(spacing: 4) {
+                    ForEach(DynamicItem.Kind.allCases) { item in
+                        GlassTabButton(selected: selectedKind == item, action: {
+                            guard !isSwipingFeed else { return }
+                            let from = DynamicItem.Kind.allCases.firstIndex(of: selectedKind) ?? 0
+                            let to = DynamicItem.Kind.allCases.firstIndex(of: item) ?? 0
+                            switchKind(to: item, forward: to > from)
+                        }) {
+                            Text(item.rawValue)
+                                .font(.subheadline.weight(selectedKind == item ? .semibold : .regular))
+                                .padding(.horizontal, 14)
+                                .frame(minHeight: 40)
+                                .contentShape(Capsule())
+                        }
+                        .accessibilityAddTraits(selectedKind == item ? .isSelected : [])
                     }
-                    .buttonStyle(
-                        LiquidGlassTabButtonStyle(
-                            selected: selectedKind == item,
-                            accent: SettingsStore.shared.accent.color,
-                            expandX: 4,
-                            expandY: 4,
-                            namespace: tabNamespace,
-                            matchedID: "followTab"
-                        )
-                    )
                 }
             }
-            .padding(4)
-            .appGlass(.capsule, chrome: true)
-
             Spacer(minLength: 0)
         }
     }
