@@ -41,6 +41,11 @@ struct HomeView: View {
     @State private var isPullRefreshing = false
     /// 只有列表滚动到顶部时，向下拖动才触发下拉刷新（避免中途上滑回顶误触发）
     @State private var isScrolledAtTop = true
+    /// 顶栏吸边玻璃渐显进度：静止在顶部时为 0（与页面同色），向下滚动后用高斯模糊让卡片从栏后穿过
+    @State private var scrollOffset: CGFloat = 0
+    private var topBarGlassOpacity: Double {
+        min(max(Double(scrollOffset - 10) / 30, 0), 1)
+    }
     /// 本次下拉手势是否从顶部开始（中途滑到顶部的手势不算）
     @State private var pullEligible = false
     @State private var pullRejected = false
@@ -135,6 +140,7 @@ struct HomeView: View {
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, offset in
             isScrolledAtTop = offset <= 2
+            scrollOffset = offset
         }
         // 左右滑切换顶部 feed（替代底部 Dock 的滑动分页）：
         // 仅当水平位移明显大于垂直位移时触发，避免与纵向滚动冲突。
@@ -218,6 +224,13 @@ struct HomeView: View {
                     .clipped()
                     .animation(reduceMotion ? nil : MotionToken.fade, value: isPullRefreshing)
                 }
+            }
+            .background {
+                // 滚动时顶栏吸边高斯模糊：静止顶部无底色材质条，向下滚动渐显、向内容侧渐隐
+                GlassBarBackground(edge: .top, fadeRatio: 0.30)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+                    .opacity(topBarGlassOpacity)
             }
         }
         .onAppear {
