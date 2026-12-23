@@ -40,6 +40,13 @@ struct WatchLaterView: View {
     @State private var showNotice = false
     @State private var showClearConfirm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var headerBaseColor: Color {
+        colorScheme == .dark
+            ? Color.black
+            : Color(red: 239.0 / 255.0, green: 239.0 / 255.0, blue: 244.0 / 255.0)
+    }
 
     private var keyword: String {
         searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -84,13 +91,7 @@ struct WatchLaterView: View {
 
     var body: some View {
         GeometryReader { proxy in
-        VStack(alignment: .leading, spacing: 0) {
-            // 标题与右上角工具胶囊同一行对齐，固定在顶部不随列表滚动
-            topBar
-                .padding(.horizontal, 14)
-                .padding(.top, 4)
-                .padding(.bottom, 8)
-            ScrollView {
+        ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if showSearch && AccountStore.shared.isSignedIn {
                     searchField
@@ -139,7 +140,7 @@ struct WatchLaterView: View {
                     } else {
                         LazyVGrid(columns: refColumns, spacing: 12) {
                             ForEach(sortedVideos) { video in
-                                VideoCard(video: video)
+                                VideoCard(video: video, onRemoveFromWatchLater: { delete(video) })
                             }
                         }
                         .padding(.vertical, 4)
@@ -154,11 +155,30 @@ struct WatchLaterView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.top, 4)
+            .padding(.top, 70)
             .padding(.bottom, 104)
-            .frame(minHeight: max(proxy.size.height - 62, 0), alignment: .top)
-            }
-            .refreshable { await load(reset: true) }
+            .frame(minHeight: proxy.size.height, alignment: .top)
+        }
+        .refreshable { await load(reset: true) }
+        // 顶栏悬浮在列表之上：内容可滚动穿过顶栏与状态栏，标题与右上角按钮固定不动
+        .overlay(alignment: .top) {
+            topBar
+                .padding(.horizontal, 14)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+                .background(
+                    LinearGradient(
+                        stops: [
+                            .init(color: headerBaseColor.opacity(0.92), location: 0),
+                            .init(color: headerBaseColor.opacity(0.72), location: 0.72),
+                            .init(color: headerBaseColor.opacity(0), location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
+                )
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
@@ -172,11 +192,11 @@ struct WatchLaterView: View {
         } message: {
             Text(notice)
         }
-        .confirmationDialog("清空稍后再看？", isPresented: $showClearConfirm, titleVisibility: .visible) {
-            Button("清空", role: .destructive) { clearAll() }
+        .alert("确认删除全部视频？", isPresented: $showClearConfirm) {
+            Button("删除全部", role: .destructive) { clearAll() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("将调用 B 站接口清空账号下的稍后再看列表，无法撤销。")
+            Text("将调用 B 站接口清空稍后再看列表中的全部视频，无法撤销。")
         }
         // 搜索词变化（含首次出现）时防抖 350ms 后按关键词从第 1 页重新加载
         .task(id: searchText) {

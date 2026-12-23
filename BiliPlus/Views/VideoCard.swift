@@ -3,6 +3,8 @@ import SwiftUI
 /// 沉浸式视频卡片：封面铺满整卡，标题与信息叠在底部渐变上（参考用户提供的 PiliPlus 沉浸式布局）。
 struct VideoCard: View {
     let video: Video
+    /// 稍后再看列表传入：长按菜单把「添加到稍后再看」替换为「删除当前视频」
+    var onRemoveFromWatchLater: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var notice: String?
     @State private var noticeTask: Task<Void, Never>?
@@ -27,10 +29,18 @@ struct VideoCard: View {
             } label: {
                 Label("屏蔽 UP 主", systemImage: "hand.raised.fill")
             }
-            Button {
-                addToWatchLater()
-            } label: {
-                Label("添加到稍后再看", systemImage: "clock")
+            if let onRemoveFromWatchLater {
+                Button(role: .destructive) {
+                    onRemoveFromWatchLater()
+                } label: {
+                    Label("删除当前视频", systemImage: "trash")
+                }
+            } else {
+                Button {
+                    addToWatchLater()
+                } label: {
+                    Label("添加到稍后再看", systemImage: "clock")
+                }
             }
             Button {
                 showShareSheet = true

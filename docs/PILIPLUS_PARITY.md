@@ -449,6 +449,16 @@
 | 缓慢滑动时标题收起/展开 | `onScrollGeometryChange` 改为累计同方向滚动增量 `scrollAccumulator`（累计 >8pt 且偏移 >20 收起；累计 <-8pt 展开；回顶展开），不再要求单次事件跳变 >8pt | XCUITest passed：用 `press(forDuration:thenDragTo:withVelocity:.slow)` 缓慢拖动，向下浏览后「动态」标题消失、搜索按钮常驻；缓慢回滑后标题恢复原位置 (16, 69.67) |
 | 稍后再看固定顶栏与标题对齐 | `LibraryViews.WatchLaterView`：`topBar` 移出 `ScrollView` 到固定 `VStack` 顶部；标题「稍后再看」与返回/排序筛选/列表网格/清空按钮同一行居中对齐 | XCUITest `testWatchLaterHeaderFixedAndAligned` passed：标题 midY 89.0pt 与排序按钮 midY 89.0pt 对齐；上滑（slow）与再上滑（fast）后标题 y 68.67pt、排序按钮 y 67.0pt 均保持不变 |
 
+## 2026-12-23 第五批：动态胶囊滚动吸顶 / 稍后再看交互修复
+
+| 项目 | 实现与文件 | 复核结果（iPhone 17 · Xcode 27.3 · 模拟器 + XCUITest） |
+|---|---|---|
+| 动态分段胶囊随滚动上移并吸顶 | `FollowView.fixedHeader` 改为 ZStack：第一行「动态」标题 + 右侧搜索/发布图标固定；分段胶囊初始位于标题行下方（top 62pt），`pillsLift = min(max(scrollOffset,0),58)` 随滚动上移，到顶后吸顶；`titleOpacity` 在滚动 0…40pt 内淡出，回顶恢复；内容 padding top 固定 120pt，可穿过顶栏与状态栏 | XCUITest `Round5Tests/testDynamicPillsMoveWithScrollThenPin` passed：胶囊初始 y 126.0pt → 低速拖动 25pt 后 y 111.0pt（部分行程 15pt）→ 继续上滑后 y 68.0pt（上移 58pt 吸顶）→ 再上滑仍为 68.0pt → 回顶后恢复 126.0pt；上滑后「动态」标题节点消失，回顶恢复 |
+| 稍后再看视频无法点击 | 根因：`CoverImage` 无条件附加 `.onTapGesture`（即使 `tapToZoom=false`），拦截了外层 `NavigationLink` 点击；改为仅 `tapToZoom=true` 时附加手势（`Components.swift`） | XCUITest `Round5Tests` passed：点稍后再看第一张视频卡片进入详情页（出现「返回」按钮与 `detail-top-title` / 播放器）；Home 卡片点击同样恢复（`HomeProbeTests` 返回按钮存在） |
+| 稍后再看长按菜单 | `VideoCard` 新增 `onRemoveFromWatchLater` 闭包；传入时 contextMenu 用 destructive「删除当前视频」替代「添加到稍后再看」；`WatchLaterView` 网格传入 `{ delete(video) }` 调用真实移除接口并更新列表 | XCUITest passed：长按卡片菜单出现「删除当前视频」，不存在「添加到稍后再看」 |
+| 稍后再看清空全部需确认 | `WatchLaterView` 清空按钮改为 `.alert("确认删除全部视频？")`，按钮「删除全部」(destructive) /「取消」；仅确认后调用 `clearAll()`（真实接口 + 清空本地列表） | XCUITest passed：点清空按钮出现「删除全部」与「取消」，点取消后弹窗关闭、列表保持；未实际执行真实删除以免清空账号数据 |
+| 稍后再看固定顶栏 + 沉浸 | `WatchLaterView` 改为 `ScrollView` + `.overlay(alignment: .top)` 顶栏，标题与右上角工具胶囊同一行居中对齐；内容 top padding 70pt，滚动时穿过顶栏与状态栏；顶栏使用半透明渐变背景（`ignoresSafeArea(edges:.top)`） | XCUITest passed：上滑前后标题 y 68.67pt、排序按钮 y 67.0pt 不变；滚动后截图顶部状态栏/顶栏区域像素为内容图色透出（非纯底色），内容从顶栏下方穿过 |
+
 ## 使用约定
 
 | 约定 | 内容 |

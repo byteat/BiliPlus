@@ -32,12 +32,8 @@ struct FollowView: View {
     /// 本次下拉手势是否从顶部开始（中途滑到顶部的手势不算）
     @State private var pullEligible = false
     @State private var pullRejected = false
-    /// 向下浏览时收起「动态」大标题，向上回滑时展开
-    @State private var titleCollapsed = false
-    /// 上一次滚动偏移，用于判断滚动方向（向下浏览 / 向上回滑）
-    @State private var lastScrollOffset: CGFloat = 0
-    /// 同方向微小滚动量的累计，缓慢滑动也能触发标题收起/展开
-    @State private var scrollAccumulator: CGFloat = 0
+    /// 当前滚动偏移：驱动「动态」标题淡出与分段胶囊上移吸顶
+    @State private var scrollOffset: CGFloat = 0
     @Namespace private var tabNamespace
     @State private var followOverrides: [Int: Bool] = [:]
     @State private var likedIDs: Set<String> = []
@@ -202,27 +198,7 @@ struct FollowView: View {
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, offset in
             isScrolledAtTop = offset <= 2
-            let delta = offset - lastScrollOffset
-            lastScrollOffset = offset
-            // 累积同方向滚动量，缓慢滑动时每帧增量很小也能在累计超过 8pt 后触发
-            if offset <= 4 {
-                scrollAccumulator = 0
-                if titleCollapsed {
-                    withAnimation(reduceMotion ? nil : MotionToken.ui) { titleCollapsed = false }
-                }
-            } else if delta > 0 {
-                scrollAccumulator = max(0, scrollAccumulator) + delta
-                if scrollAccumulator > 8, offset > 20, !titleCollapsed {
-                    scrollAccumulator = 0
-                    withAnimation(reduceMotion ? nil : MotionToken.ui) { titleCollapsed = true }
-                }
-            } else if delta < 0 {
-                scrollAccumulator = min(0, scrollAccumulator) + delta
-                if scrollAccumulator < -8, titleCollapsed {
-                    scrollAccumulator = 0
-                    withAnimation(reduceMotion ? nil : MotionToken.ui) { titleCollapsed = false }
-                }
-            }
+            scrollOffset = offset
         }
         .toolbar(.hidden, for: .navigationBar)
         // 左右滑切换顶部综合/视频/追番，不切换底部 Dock；按钮在滑动期间不响应
@@ -399,17 +375,17 @@ struct FollowView: View {
     // MARK: - 固定顶栏（滚动时不动，下方列表从顶栏背后穿过）
 
     private var fixedHeader: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // 第一行：左侧「动态」大标题与右侧搜索/发布图标同一行居中对齐；向下浏览时标题收起
+        ZStack(alignment: .topLeading) {
+            // 固定在顶部的第一行：左侧「动态」大标题与右侧搜索/发布图标居中对齐；滚动时标题淡出
             HStack(spacing: 10) {
-                if !titleCollapsed {
+                if titleOpacity > 0.05 {
                     Text("动态")
                         .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(.primary)
                         .padding(.leading, 4)
                         .lineLimit(1)
+                        .opacity(titleOpacity)
                         .accessibilityAddTraits(.isHeader)
-                        .transition(.opacity)
                 }
                 Spacer(minLength: 0)
                 NavigationLink(value: Route.search) {
@@ -438,16 +414,19 @@ struct FollowView: View {
                 .appGlass(.circle, chrome: true)
                 .accessibilityLabel("发布动态")
             }
-            .frame(height: 48)
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
+            .frame(height: 4 + 48, alignment: .top)
 
-            // 第二行：综合 / 视频 / 追番分段胶囊，常驻固定
+            // 第二行：综合 / 视频 / 追番分段胶囊，随内容同步上移，到顶后吸顶不再移动；
+            // 向下回滑时在接近顶部时随之向下，回到顶部正好停在初始位置。
             pillsRow
                 .frame(height: 48)
+                .padding(.horizontal, 12)
+                .padding(.top, 4 + 48 + 10)
+                .offset(y: -pillsLift)
         }
-        .padding(.horizontal, 12)
-        .padding(.top, 4)
-        .padding(.bottom, 10)
-        .animation(reduceMotion ? nil : MotionToken.ui, value: titleCollapsed)
+        .frame(maxWidth: .infinity, minHeight: headerHeight, maxHeight: headerHeight, alignment: .topLeading)
         .background(
             LinearGradient(
                 stops: [
@@ -461,6 +440,16 @@ struct FollowView: View {
             .ignoresSafeArea(edges: .top)
             .allowsHitTesting(false)
         )
+    }
+
+    /// 分段胶囊可上移的最大距离：标题行 48 + 行间距 10
+    private var pillsLift: CGFloat {
+        min(max(scrollOffset, 0), 58)
+    }
+
+    /// 标题随滚动在 0…40pt 内淡出
+    private var titleOpacity: Double {
+        max(0, 1 - Double(min(max(scrollOffset, 0), 40)) / 40)
     }
 
     private var headerBaseColor: Color {

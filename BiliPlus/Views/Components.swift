@@ -275,6 +275,28 @@ struct CoverImage: View {
 
     var body: some View {
         Group {
+            if tapToZoom {
+                // 仅全屏看图场景才附加点击手势；默认不拦截外层 NavigationLink 的点击
+                cover
+                    .onTapGesture {
+                        if !url.isEmpty { ImageLightboxState.shared.present(url: url) }
+                    }
+            } else {
+                cover
+            }
+        }
+        .task(id: url) {
+            if let cached = RemoteImageLoader.shared.cachedImage(for: url) {
+                image = cached
+                return
+            }
+            image = nil
+            image = await RemoteImageLoader.shared.image(for: url)
+        }
+    }
+
+    private var cover: some View {
+        Group {
             if let image {
                 Image(uiImage: image)
                     .resizable()
@@ -287,17 +309,6 @@ struct CoverImage: View {
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .clipped()
         .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        .onTapGesture {
-            if tapToZoom, !url.isEmpty { ImageLightboxState.shared.present(url: url) }
-        }
-        .task(id: url) {
-            if let cached = RemoteImageLoader.shared.cachedImage(for: url) {
-                image = cached
-                return
-            }
-            image = nil
-            image = await RemoteImageLoader.shared.image(for: url)
-        }
     }
 
     private var placeholder: some View {
