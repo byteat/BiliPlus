@@ -43,7 +43,7 @@ struct ProfileView: View {
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 7)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .liquidGlassButton(.capsule, insetY: 4)
                 }
 
                 quickEntries
@@ -580,7 +580,7 @@ struct HistoryView: View {
             .padding(.vertical, 10)
         }
         .buttonStyle(.plain)
-        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .liquidGlassButton(.capsule, insetY: 4)
         .disabled(AccountStore.shared.isLoadingMoreHistory)
     }
 

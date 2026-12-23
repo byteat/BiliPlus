@@ -342,7 +342,7 @@ struct DanmakuOverlay: View {
             .frame(maxWidth: .infinity)
             .frame(minHeight: 44)
             .padding(.vertical, 4)
-            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+            .liquidGlassButton(.capsule, insetY: 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

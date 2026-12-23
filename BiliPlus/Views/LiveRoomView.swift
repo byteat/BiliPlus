@@ -399,7 +399,7 @@ struct LiveRoomView: View {
                             Text(emoji)
                                 .font(.title3)
                                 .frame(minWidth: 44, minHeight: 44)
-                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                .liquidGlassButton(.capsule, insetY: 4)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -421,7 +421,7 @@ struct LiveRoomView: View {
                         .foregroundStyle(SettingsStore.shared.accent.color)
                         .padding(.horizontal, 10)
                         .frame(minHeight: 44)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .liquidGlassButton(.capsule, insetY: 4)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

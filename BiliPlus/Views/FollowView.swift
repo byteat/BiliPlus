@@ -286,10 +286,7 @@ struct FollowView: View {
                         .foregroundStyle(SettingsStore.shared.accent.color)
                         .padding(.horizontal, 12)
                         .frame(height: 30)
-                        .background(
-                            Color(uiColor: .secondarySystemGroupedBackground),
-                            in: Capsule()
-                        )
+                        .liquidGlassButton(.capsule, accent: SettingsStore.shared.accent.color)
                     }
                     .buttonStyle(PressableButtonStyle())
                     .accessibilityLabel("有新动态，点击刷新")
@@ -472,26 +469,20 @@ struct FollowView: View {
                     } label: {
                         Text(item.rawValue)
                             .font(.subheadline.weight(selectedKind == item ? .semibold : .regular))
-                            .foregroundStyle(selectedKind == item ? SettingsStore.shared.accent.color : Color.primary)
                             .padding(.horizontal, 18)
                             .frame(minHeight: 44)
-                            .background {
-                                if selectedKind == item {
-                                    Group {
-                                        if reduceMotion {
-                                            Capsule().fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
-                                        } else {
-                                            Capsule()
-                                                .fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
-                                                .matchedGeometryEffect(id: "followTab", in: tabNamespace)
-                                        }
-                                    }
-                                }
-                            }
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(selectedKind == item ? .isSelected : [])
+                    .buttonStyle(
+                        LiquidGlassTabButtonStyle(
+                            selected: selectedKind == item,
+                            accent: SettingsStore.shared.accent.color,
+                            expandX: 4,
+                            expandY: 4,
+                            namespace: tabNamespace,
+                            matchedID: "followTab"
+                        )
+                    )
                 }
             }
             .padding(4)
@@ -508,7 +499,7 @@ struct FollowView: View {
         guard target != kind || target != selectedKind else { return }
         swipeForward = forward
         if selectedKind != target {
-            withAnimation(reduceMotion ? nil : MotionToken.selection) {
+            withAnimation(reduceMotion ? nil : MotionToken.lens) {
                 selectedKind = target
             }
         }
@@ -578,10 +569,11 @@ struct FollowView: View {
                     } label: {
                         Text(following ? "已关注" : "+ 关注")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(following ? .secondary : SettingsStore.shared.accent.color)
+                            .foregroundStyle(following ? SettingsStore.shared.accent.color : Color.primary)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 44)
-                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                            .liquidGlassButton(.capsule, selected: following, accent: SettingsStore.shared.accent.color, insetY: 6)
+                            .animation(reduceMotion ? nil : MotionToken.lens, value: following)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(PressableButtonStyle())
@@ -658,7 +650,10 @@ struct FollowView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemGroupedBackground), in: cardShape)
+        // 动态卡片：真液态玻璃底（与 GlassCard 同一材质），不再是白色不透明底
+        .background {
+            GlassCardSurface(shape: cardShape)
+        }
         .overlay(cardShape.stroke(Color(uiColor: .separator), lineWidth: 0.5))
     }
 
@@ -679,14 +674,13 @@ struct FollowView: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
         }
-        .foregroundStyle(active ? Color.white : accent)
+        .foregroundStyle(active ? accent : Color.primary)
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity)
         .frame(minHeight: 40)
-        .background(
-            active ? AnyShapeStyle(accent) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),
-            in: Capsule()
-        )
+        .liquidGlassButton(.capsule, selected: active, accent: accent, insetY: 4)
+        .scaleEffect(reduceMotion ? 1 : (active ? 1.05 : 1))
+        .animation(reduceMotion ? nil : MotionToken.lens, value: active)
         .contentShape(Capsule())
     }
 

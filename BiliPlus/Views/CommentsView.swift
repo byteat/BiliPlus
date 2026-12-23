@@ -135,7 +135,7 @@ struct CommentsView: View {
                         .padding(.vertical, 12)
                     }
                     .buttonStyle(.plain)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .liquidGlassButton(.capsule, insetY: 4)
                     .disabled(isLoadingMore)
                 }
             }
@@ -505,7 +505,7 @@ struct CommentsView: View {
                                     .font(.caption)
                                     .padding(.horizontal, 9)
                                     .padding(.vertical, 5)
-                                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                    .liquidGlassButton(.capsule, insetY: 4)
                             }
                             .buttonStyle(.plain)
                         }

@@ -332,7 +332,7 @@ struct WatchLaterView: View {
             .padding(.vertical, 10)
         }
         .buttonStyle(.plain)
-        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .liquidGlassButton(.capsule, insetY: 4)
         .disabled(isLoadingMore)
     }
 
@@ -812,7 +812,7 @@ struct FavoriteVideosView: View {
             .padding(.vertical, 10)
         }
         .buttonStyle(.plain)
-        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+        .liquidGlassButton(.capsule, insetY: 4)
         .disabled(isLoadingMore)
     }
 

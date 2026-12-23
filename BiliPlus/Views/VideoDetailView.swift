@@ -464,28 +464,28 @@ struct VideoDetailView: View {
         HStack(spacing: 2) {
             ForEach(DetailTab.allCases) { item in
                 Button {
-                    withAnimation(reduceMotion ? nil : MotionToken.selection) {
+                    withAnimation(reduceMotion ? nil : MotionToken.lens) {
                         tab = item
                     }
                 } label: {
                     // 选中印记与文字在同一按钮 frame 内同心对齐，保证上下居中
-                    ZStack {
-                        if tab == item {
-                            // 选中态满高，与外容器同心（与底部 Dock 选中印记一致）
-                            Capsule()
-                                .fill(selectedPillFill)
-                                .matchedGeometryEffect(id: "detailTabPill", in: detailTabNamespace)
-                        }
-                        Text(tabTitle(item))
-                            .font(.subheadline.weight(tab == item ? .semibold : .regular))
-                            .foregroundStyle(tab == item ? Color.primary : Color.primary.opacity(0.72))
-                            .frame(maxWidth: .infinity, alignment: .center)
-                    }
+                    Text(tabTitle(item))
+                        .font(.subheadline.weight(tab == item ? .semibold : .regular))
+                        .frame(maxWidth: .infinity, alignment: .center)
                     .frame(height: 44)
                     .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(tab == item ? .isSelected : [])
+                .buttonStyle(
+                    LiquidGlassTabButtonStyle(
+                        selected: tab == item,
+                        accent: SettingsStore.shared.accent.color,
+                        expandX: 2,
+                        expandY: 2,
+                        namespace: detailTabNamespace,
+                        matchedID: "detailTabPill",
+                        unselectedColor: Color.primary.opacity(0.78)
+                    )
+                )
             }
         }
         .frame(height: 44)
@@ -573,6 +573,9 @@ struct VideoDetailView: View {
             .foregroundStyle(active ? SettingsStore.shared.accent.color : Color.primary)
             .frame(maxWidth: .infinity)
             .frame(minWidth: 48, minHeight: 46)
+            .liquidGlassButton(.capsule, selected: active, accent: SettingsStore.shared.accent.color, insetY: 4)
+            .scaleEffect(reduceMotion ? 1 : (active ? 1.06 : 1))
+            .animation(reduceMotion ? nil : MotionToken.lens, value: active)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

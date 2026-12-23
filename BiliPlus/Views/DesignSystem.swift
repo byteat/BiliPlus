@@ -7,6 +7,8 @@ enum MotionToken {
     static let press = Animation.interpolatingSpring(stiffness: 300, damping: 24)
     // 选中胶囊滑动：ω=15, ζ=0.78 → stiffness=225, damping=23.4
     static let selection = Animation.interpolatingSpring(stiffness: 225, damping: 23.4)
+    // 液态玻璃选中镜片：略带回弹的液体感（参考图选中态镜片鼓起、内容放大）
+    static let lens = Animation.spring(response: 0.42, dampingFraction: 0.72)
     // 页面与面板：ω=14, ζ=0.86 → stiffness=196, damping=24.1
     static let ui = Animation.interpolatingSpring(stiffness: 196, damping: 24.1)
     // 菜单弹出：轻微过冲后迅速稳定，缩放与透明度共用一条弹簧
@@ -22,6 +24,9 @@ enum SelectionToken {
     static let tintOpacity: Double = 0.16
     static let dockInsetX: CGFloat = 4
     static let dockInsetY: CGFloat = 6
+    /// 液态玻璃选中镜片相对普通按钮的放大比例（参考图选中项图标与文字约放大 1.2 倍，
+    /// 镜片略微鼓出胶囊外轮廓；这里取 1.12 兼顾 44pt 命中区与不遮挡相邻项）
+    static let lensScale: CGFloat = 1.16
     static func fill(_ accent: Color) -> Color { accent.opacity(tintOpacity) }
 }
 

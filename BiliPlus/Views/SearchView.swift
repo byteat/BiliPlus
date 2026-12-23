@@ -611,7 +611,7 @@ struct SearchView: View {
                         .frame(minHeight: 44)
                     }
                     .buttonStyle(.plain)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .liquidGlassButton(.capsule, insetY: 4)
                     .disabled(isLoadingMore)
                 }
             }

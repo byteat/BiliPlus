@@ -309,32 +309,26 @@ struct HomeView: View {
         } label: {
             Text(item.title)
                 .font(.footnote.weight(selectedFeed == item ? .semibold : .regular))
-                .foregroundStyle(selectedFeed == item ? SettingsStore.shared.accent.color : .primary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
                 .fixedSize(horizontal: fixedWidth, vertical: false)
                 .padding(.horizontal, fixedWidth ? 9 : 10)
                 .frame(maxWidth: fixedWidth ? nil : .infinity)
                 .frame(height: 40)
-                .background {
-                    if selectedFeed == item {
-                        Group {
-                            if reduceMotion {
-                                Capsule().fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
-                            } else {
-                                Capsule()
-                                    .fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
-                                    .matchedGeometryEffect(id: "homeTab", in: tabNamespace)
-                            }
-                        }
-                    }
-                }
                 .contentShape(Capsule())
                 .frame(height: 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selectedFeed == item ? .isSelected : [])
+        .buttonStyle(
+            LiquidGlassTabButtonStyle(
+                selected: selectedFeed == item,
+                accent: SettingsStore.shared.accent.color,
+                expandX: 4,
+                expandY: 4,
+                namespace: tabNamespace,
+                matchedID: "homeTab"
+            )
+        )
     }
 
     /// 旧内容先快速退出，再替换内容并从对侧飞入；全程只有一层内容，不会残留
@@ -343,7 +337,7 @@ struct HomeView: View {
         guard target != feed || target != selectedFeed else { return }
         swipeForward = forward
         if selectedFeed != target {
-            withAnimation(reduceMotion ? nil : MotionToken.selection) {
+            withAnimation(reduceMotion ? nil : MotionToken.lens) {
                 selectedFeed = target
             }
         }

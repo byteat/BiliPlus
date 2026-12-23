@@ -467,6 +467,15 @@
 | 我的页移除账号区块 | `ProfileView` 移除底部 `accountSection`（账号列表、添加账号、退出当前账号）及调用；保留顶部消息/设置入口、资料卡、四宫格、稍后再看/观看记录预览 | XCUITest `Round6Tests` passed：我的页滑到底部不存在「退出当前账号」「添加账号」「退出登录」 |
 | 设置 › 账号与隐私新增「添加账号」 | `PrivacySettingsView` 新增 `@State showLogin` 与「添加账号」行（`accessibilityIdentifier("settings-add-account")`），点击弹出 `LoginView` 全屏扫码；账号信息与「退出登录」保留 | XCUITest passed：设置搜索进入「账号与隐私」，存在「添加账号」与「退出登录」；点「添加账号」弹出登录页（出现「取消」与「扫码登录」），点取消返回 |
 
+## 2026-12-23 第七批：液态玻璃按钮（平常态 / 选中态 / 点按·长按态）与动态卡片玻璃
+
+| 项目 | 实现与文件 | 复核结果（iPhone 17 · Xcode 27.3 · 模拟器 + XCUITest） |
+|---|---|---|
+| 统一液态玻璃按钮 | `Components.swift` 新增 `LiquidGlassTabButtonStyle`、`RestingGlassPill`、`LiquidGlassLensBackground`（点按透镜）、`LiquidGlassButtonModifier`（独立按钮平常/激活态）、`GlassCardSurface`；`DesignSystem.swift` 新增 `MotionToken.lens` | 参考图 6271/6272 像素测量（非目视，模型不支持图像输入）：平常态选中项=强调色文字/图标+柔和玻璃胶囊（白色背景下比白低约 8%）；点按/长按态=镜片向栏外鼓出、透出底图被提亮约 +40、粉/黄/青绿色散亮边、透镜下方柔和灰影、选中内容放大到约 1.2×。实现取内容放大 1.12×、镜片比胶囊向外多鼓 4pt |
+| 顶部胶囊 / 分段 / Dock | `HomeView.tabButton`、`FollowView.pillsRow`、`Components.SegmentedPills`、`VideoDetailView.tabPills` 改用 `LiquidGlassTabButtonStyle`；`RootTabView.customDock` 选中印记改 `RestingGlassPill`、按钮接入样式（选中态由外层统一绘制） | XCUITest `testPressed` passed：点按「视频」期间（`PRESS-START-pill`）镜片鼓出、背景 (237..241) 亮于页面底 (235)，文字转强调色 (207,93,115)/(194,34,65)；松手后 `62-follow-after-release` 选中「视频」=强调色 (194,34,65)+柔和胶囊 (220)，「综合」恢复黑色；Dock 点按「首页」期间镜片 (239..245)、松手恢复选中胶囊；`testGlass` passed：首页/动态/我的/设置正常 |
+| 动态页卡片底色 | `FollowView.dynamicCard` 由 `Color(uiColor: .secondarySystemGroupedBackground)` 改为 `GlassCardSurface(shape: RoundedRectangle(24))`（与 `GlassCard` 同材质）；`GlassCard` 复用同一 surface | 浅色实拍：卡片内空区 (217,217,219)、页面底 (231,231,236) 且随卡片周边渐暗（玻璃投影），不再是纯白 255；彩色配图区可见玻璃透色；OCR 正常读到正文、点赞/评论数、UP 名、已关注 |
+| 其它胶囊按钮 | 动态操作栏 `capsuleLabel`、关注按钮、`SearchView`/`ProfileView`/`LibraryViews`/`BangumiView`/`CommentsView`/`LiveRoomView`/`RootTabView` 中 17 处 `.background(.tertiarySystemFill, in: Capsule())` 改 `.liquidGlassButton(.capsule, insetY: 4)`；`AppGlassModifier` 增加高光描边 | 构建通过；动态操作栏/关注按钮为通透玻璃，已关注/已追番激活态为强调色+轻染色玻璃胶囊；加载更多等按钮玻璃化 |
+
 ## 使用约定
 
 | 约定 | 内容 |

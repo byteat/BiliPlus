@@ -437,24 +437,21 @@ struct RootTabView: View {
                 // 按 Apple 用法：glassEffect 直接作用于控件本身（图标是其 content，保持清晰），
                 // 玻璃折射下方滚动内容 + 光影；选中印记在玻璃之上。
                 ZStack(alignment: .leading) {
-                    // 选中印记：与顶部胶囊同款内收 Capsule，上下左右内收后与外 Dock 同心
-                    Group {
-                        Capsule()
-                            .fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
-                            .frame(
-                                width: slotWidth - SelectionToken.dockInsetX * 2,
-                                height: dockHeight - SelectionToken.dockInsetY * 2
-                            )
-                            .offset(x: CGFloat(selectedIndex) * slotWidth + SelectionToken.dockInsetX)
-                            .animation(reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.84), value: selectedIndex)
-                    }
+                    // 选中态（平常）：柔和玻璃胶囊，与参考图第一张的浅色高亮块一致（不鼓出 Dock、无投影）
+                    RestingGlassPill(shape: AnyShape(Capsule()))
+                        .frame(
+                            width: slotWidth - 8,
+                            height: dockHeight - 10
+                        )
+                        .offset(x: CGFloat(selectedIndex) * slotWidth + 4)
+                        .animation(reduceMotion ? nil : MotionToken.lens, value: selectedIndex)
                     .allowsHitTesting(false)
 
                     // 图标行：全部仅图标无文字，每槽命中区 ≥44×44
                     HStack(spacing: 0) {
                         ForEach(visibleTabs) { tab in
                             Button {
-                                withAnimation(reduceMotion ? nil : MotionToken.selection) {
+                                withAnimation(reduceMotion ? nil : MotionToken.lens) {
                                     selection = tab
                                 }
                             } label: {
@@ -462,8 +459,6 @@ struct RootTabView: View {
                                     Image(systemName: tab.symbol)
                                         .font(.system(size: tab.dockSymbolSize, weight: selection == tab ? .semibold : .regular))
                                         .foregroundStyle(selection == tab ? SettingsStore.shared.accent.color : Color.primary)
-                                        .scaleEffect(selection == tab ? 1.06 : 1.0)
-                                        .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: selection)
                                     if let badge = dockBadge(for: tab) {
                                         // 角标挂在图标右上角外侧，只轻触图标边角、不遮挡图标主体；细描边保证深浅色下都干净
                                         Group {
@@ -499,9 +494,17 @@ struct RootTabView: View {
                                 .frame(height: dockHeight)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(
+                                LiquidGlassTabButtonStyle(
+                                    selected: selection == tab,
+                                    accent: SettingsStore.shared.accent.color,
+                                    expandX: 0,
+                                    expandY: 0,
+                                    showsRestingSelected: false,
+                                    pressedScale: 1.10
+                                )
+                            )
                             .accessibilityLabel(tab == .favorites ? "稍后再看" : (dockBadge(for: tab).map { "\(tab.title)，\($0 == "•" ? "有新动态" : "\($0) 条未读")" } ?? tab.title))
-                            .accessibilityAddTraits(selection == tab ? .isSelected : [])
                         }
                     }
                 }
@@ -814,7 +817,7 @@ struct UserProfileView: View {
                         .padding(.vertical, 10)
                     }
                     .buttonStyle(.plain)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .liquidGlassButton(.capsule, insetY: 4)
                     .disabled(isLoadingMore)
                 }
             }
@@ -876,7 +879,7 @@ struct UserProfileView: View {
                         .padding(.vertical, 10)
                     }
                     .buttonStyle(.plain)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .liquidGlassButton(.capsule, insetY: 4)
                     .disabled(isLoadingDynamics)
                 }
             }
@@ -1023,10 +1026,10 @@ struct UserProfileView: View {
                         } label: {
                             Text(followed ? "已关注" : "+ 关注")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(followed ? .secondary : .primary)
+                                .foregroundStyle(followed ? SettingsStore.shared.accent.color : Color.primary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
-                                .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                .liquidGlassButton(.capsule, selected: followed, accent: SettingsStore.shared.accent.color, insetY: 4)
                                 .frame(minHeight: 44)
                                 .contentShape(Rectangle())
                         }

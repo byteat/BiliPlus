@@ -102,7 +102,7 @@ struct MovieFeedView: View {
                         .padding(.vertical, 12)
                     }
                     .buttonStyle(.plain)
-                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                    .liquidGlassButton(.capsule, insetY: 4)
                     .disabled(isLoadingMore)
                 }
             }
@@ -207,6 +207,7 @@ struct BangumiDetailView: View {
     @State private var followBusy = false
     @State private var notice = ""
     @State private var showNotice = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ScrollView {
@@ -299,10 +300,11 @@ struct BangumiDetailView: View {
                 } label: {
                     Text(followed ? "已追番" : "+ 追番")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(followed ? .secondary : .primary)
+                        .foregroundStyle(followed ? SettingsStore.shared.accent.color : Color.primary)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 6)
-                        .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                        .liquidGlassButton(.capsule, selected: followed, accent: SettingsStore.shared.accent.color, insetY: 4)
+                        .animation(reduceMotion ? nil : MotionToken.lens, value: followed)
                         .frame(minHeight: 44)
                         .contentShape(Rectangle())
                 }
