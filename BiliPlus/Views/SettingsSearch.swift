@@ -45,7 +45,7 @@ enum SettingsSearch {
         Entry(id: "privacy", section: "账号与网络", sectionEN: "Account & Network", title: "账号与隐私", titleEN: "Account & Privacy", subtitle: "隐身模式、登录状态、消息设置", symbol: "lock.shield.fill", keywords: "privacy account incognito 隐私 账号 登录 隐身"),
         Entry(id: "network", section: "账号与网络", sectionEN: "Account & Network", title: "网络与缓存", titleEN: "Network & Cache", subtitle: "重试、代理、缓存上限", symbol: "antenna.radiowaves.left.and.right", keywords: "network proxy cache retry 网络 代理 缓存 重试"),
         Entry(id: "advanced", section: "账号与网络", sectionEN: "Account & Network", title: "高级设置", titleEN: "Advanced", subtitle: "快捷收藏、AI 总结等", symbol: "gearshape.2.fill", keywords: "advanced quick fav ai 高级 收藏 总结"),
-        Entry(id: "webdav", section: "备份与同步", sectionEN: "Backup & Sync", title: "WebDAV 备份", titleEN: "WebDAV Backup", subtitle: "把设置备份到 WebDAV，或从备份恢复", symbol: "externaldrive.badge.icloud", keywords: "webdav backup restore 备份 恢复"),
+        Entry(id: "webdav", section: "备份与同步", sectionEN: "Backup & Sync", title: "备份与恢复", titleEN: "Backup & Restore", subtitle: "本地文件或 WebDAV 导出/导入全部设置与账号", symbol: "externaldrive.badge.icloud", keywords: "webdav backup restore export import 导出 导入 备份 恢复 本地文件"),
 
         Entry(id: "about", section: "关于", sectionEN: "About", title: "关于 BiliPlus", titleEN: "About BiliPlus", subtitle: "版本、项目说明与致谢", symbol: "info.circle.fill", keywords: "about version credits 关于 版本 致谢"),
     ]
@@ -106,7 +106,9 @@ struct SettingsSearchRow: View {
                 Text("\(entry.section) · \(entry.subtitle)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 4)
             Image(systemName: "chevron.right")

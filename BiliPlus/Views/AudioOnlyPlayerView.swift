@@ -133,7 +133,9 @@ struct AudioOnlyPlayerView: View {
                 Text(video.uploader.name)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack(spacing: 8) {
@@ -316,7 +318,9 @@ struct AudioOnlyPlayerView: View {
                                         Text("P\(page.page) \(page.part)")
                                             .font(.subheadline)
                                             .foregroundStyle(.primary)
-                                            .lineLimit(1)
+                                            .multilineTextAlignment(.center)
+                                            .lineLimit(nil)
+                                            .fixedSize(horizontal: false, vertical: true)
                                         Text(timeText(page.duration))
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)

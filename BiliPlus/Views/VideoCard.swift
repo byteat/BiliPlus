@@ -274,7 +274,7 @@ struct VideoCard: View {
                 Text(video.title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.white)
-                    .lineLimit(isAX ? 3 : 1)
+                    .lineLimit(isAX ? 3 : 2)
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
@@ -284,8 +284,9 @@ struct VideoCard: View {
                     HStack(spacing: 5) {
                         if SettingsStore.shared.showUploaderName {
                             Text(video.uploader.name)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                         if SettingsStore.shared.showViewCount {
                             HStack(spacing: 2) {
@@ -302,7 +303,6 @@ struct VideoCard: View {
                     }
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.94))
-                    .lineLimit(1)
                 }
             }
             .padding(.horizontal, 12)
@@ -356,7 +356,10 @@ struct VideoCard: View {
                     .multilineTextAlignment(.leading)
                 HStack(spacing: 8) {
                     if SettingsStore.shared.showUploaderName {
-                        Text(video.uploader.name).lineLimit(1)
+                        Text(video.uploader.name)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 2)
                     if !isAX {
@@ -370,8 +373,6 @@ struct VideoCard: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(isAX ? 1 : 0.8)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -397,7 +398,9 @@ struct VideoCard: View {
             Text(video.uploader.name)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .multilineTextAlignment(.leading)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
     }

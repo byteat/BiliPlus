@@ -386,7 +386,8 @@ struct FollowView: View {
                 ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
                     dynamicCard(item)
                         // 距底部还剩 3 条时预取下一页，滑到接近底部时无感续载
-                        .task(id: "\(item.id)-\(store.items.count)") {
+                        // 只对末尾 3 条挂预取任务，避免每张卡都创建并反复重启任务
+                        .task(id: index >= list.count - 3 ? "\(item.id)-\(store.items.count)" : "none") {
                             if index >= list.count - 3 {
                                 await store.loadMore()
                             }
@@ -453,7 +454,9 @@ struct FollowView: View {
                                         Text(update.title)
                                             .font(.subheadline.weight(.semibold))
                                             .foregroundStyle(.primary)
-                                            .lineLimit(1)
+                                            .multilineTextAlignment(.leading)
+                                            .lineLimit(nil)
+                                            .fixedSize(horizontal: false, vertical: true)
                                         Text(update.seasonTypeName)
                                             .font(.caption2.weight(.medium))
                                             .foregroundStyle(SettingsStore.shared.accent.color)
@@ -464,7 +467,9 @@ struct FollowView: View {
                                     Text(update.updateLine)
                                         .font(.caption)
                                         .foregroundStyle(.primary)
-                                        .lineLimit(1)
+                                        .multilineTextAlignment(.leading)
+                                        .lineLimit(nil)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     Text(update.relativeTimeText)
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
@@ -530,7 +535,9 @@ struct FollowView: View {
                         .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(.primary)
                         .padding(.leading, 4)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                         .opacity(titleOpacity)
                         .accessibilityAddTraits(.isHeader)
                 }
@@ -609,6 +616,9 @@ struct FollowView: View {
                             Text(item.rawValue)
                                 // 字重/字号不随选中变化：切换时文字保持不动，仅颜色变为强调色
                                 .font(.subheadline.weight(.medium))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 3)
                                 .contentShape(Capsule())
@@ -682,7 +692,9 @@ struct FollowView: View {
                         Text(item.author)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(SettingsStore.shared.accent.color)
-                            .lineLimit(1)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                         if let badge = AuthorBadgeStore.shared.badge(for: item.authorMid) {
                             LevelBadge(level: badge.level, isVip: badge.isVip)
                         }
@@ -705,7 +717,14 @@ struct FollowView: View {
                             .foregroundStyle(following ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 44)
-                            .liquidGlassButton(.capsule, selected: following, accent: SettingsStore.shared.accent.color, insetY: 6)
+                            .background {
+                                ListGlassPillSurface(
+                                    shape: Capsule(),
+                                    selected: following,
+                                    accent: SettingsStore.shared.accent.color
+                                )
+                                .padding(.vertical, 6)
+                            }
                             .animation(reduceMotion ? nil : MotionToken.lens, value: following)
                             .contentShape(Rectangle())
                     }
@@ -802,16 +821,19 @@ struct FollowView: View {
             if let text {
                 Text(text)
                     .font(.footnote.weight(.medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .foregroundStyle(active ? (colorScheme == .dark ? Color.white : accent) : Color.primary)
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity)
         .frame(minHeight: 40)
-        .liquidGlassButton(.capsule, selected: active, accent: accent, insetY: 4)
+        .background {
+            ListGlassPillSurface(shape: Capsule(), selected: active, accent: accent)
+                .padding(.vertical, 4)
+        }
         .scaleEffect(reduceMotion ? 1 : (active ? 1.05 : 1))
         .animation(reduceMotion ? nil : MotionToken.lens, value: active)
         .contentShape(Capsule())

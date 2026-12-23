@@ -243,8 +243,8 @@ struct ImmersiveVideoTitleBackdrop: View {
                         .blur(radius: 18)
                         .saturation(1.25)
                         .clipped()
-                    // 轻量可读性蒙层：亮色盖白、暗色盖黑，浓度低于原方案，保留视频色彩
-                    (colorScheme == .dark ? Color.black : Color.white).opacity(colorScheme == .dark ? 0.34 : 0.36)
+                    // 深色下与整页 VideoAmbientBackground 一致的压暗浓度，保证状态栏/标题栏与下方连续
+                    (colorScheme == .dark ? Color.black : Color.white).opacity(colorScheme == .dark ? 0.82 : 0.36)
                 }
             }
         }
@@ -276,8 +276,18 @@ struct VideoAmbientBackground: View {
                 }
                 .ignoresSafeArea()
                 (colorScheme == .dark ? Color.black : Color.white)
-                    .opacity(colorScheme == .dark ? 0.45 : 0.30)
+                    // 深色下压暗亮色视频取色，避免下部背景发亮破坏对比度（浅色保持原样）
+                    .opacity(colorScheme == .dark ? 0.82 : 0.30)
                     .ignoresSafeArea()
+                if colorScheme == .dark {
+                    // 从下往上再压暗，让深色详情页下部接近深灰/黑，仅保留轻微视频取色
+                    LinearGradient(
+                        colors: [Color.black.opacity(0), Color.black.opacity(0.28)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .ignoresSafeArea()
+                }
             }
         }
         .ignoresSafeArea()

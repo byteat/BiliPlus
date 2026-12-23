@@ -119,7 +119,9 @@ struct MessagesView: View {
                     Text(item.author)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                     PillLabel(item.kind)
                     Spacer()
                     Text(item.timeText)
@@ -133,7 +135,9 @@ struct MessagesView: View {
                 Text(item.source)
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if showsChevron {
                 Image(systemName: "chevron.right")
@@ -158,7 +162,9 @@ struct MessagesView: View {
                     Text(session.name)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Text(session.timeText)
                         .font(.caption2)
@@ -168,7 +174,9 @@ struct MessagesView: View {
                     Text(session.lastMessage.isEmpty ? "（暂无消息）" : session.lastMessage)
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     if session.unread > 0 {
                         Text(session.unread > 99 ? "99+" : "\(session.unread)")
@@ -311,6 +319,7 @@ struct ChatView: View {
         .navigationTitle(session.name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+        .edgeSwipeBack()
     }
 
     private func bubble(_ message: IMMessage) -> some View {

@@ -306,9 +306,9 @@ struct HomeView: View {
         }) {
             Text(item.title)
                 .font(.footnote.weight(.medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .fixedSize(horizontal: fixedWidth, vertical: false)
+                .multilineTextAlignment(.center)
+                .lineLimit(nil)
+                .fixedSize(horizontal: fixedWidth, vertical: !fixedWidth)
                 .frame(maxWidth: fixedWidth ? nil : .infinity)
                 .padding(.horizontal, fixedWidth ? 0 : 6)
                 .padding(.vertical, 2)
@@ -436,8 +436,9 @@ struct HomeView: View {
                 Text(title)
                     .font(.footnote.weight(.medium))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 3)
@@ -573,9 +574,15 @@ struct HomeView: View {
                     .multilineTextAlignment(.leading)
                     .shadow(color: .black.opacity(0.5), radius: 2, y: 1)
                 HStack(spacing: 5) {
-                    Text(room.uname).lineLimit(1)
+                    Text(room.uname)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                     if !room.watchedText.isEmpty {
-                        Text("· \(room.watchedText)").lineLimit(1)
+                        Text("· \(room.watchedText)")
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .font(.caption2)

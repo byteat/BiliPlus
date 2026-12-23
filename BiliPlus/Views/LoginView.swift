@@ -69,6 +69,7 @@ struct LoginView: View {
                 await runQRLogin()
             }
         }
+        .edgeSwipeBack()
     }
 
     // MARK: - 扫码登录

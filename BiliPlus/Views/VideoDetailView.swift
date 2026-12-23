@@ -44,6 +44,8 @@ struct VideoDetailView: View {
     @State private var showDanmakuSettings = false
     @State private var savingCover = false
     @State private var inWatchLater = false
+    /// 当前在看人数（/x/player/online/total 的 data.total），nil 时不显示
+    @State private var onlineCount: String?
     @State private var commentSortLabel = "最热"
     @Environment(\.colorScheme) private var colorScheme
     @State private var showReport = false
@@ -58,26 +60,37 @@ struct VideoDetailView: View {
     private var isAX: Bool { dynamicTypeSize.isAccessibilitySize }
     private var displayed: Video { fetched ?? video }
 
+    /// 状态栏安全区高度：即使本页 `.ignoresSafeArea(.container, edges: .top)` 让背景铺满状态栏，
+    /// 仍要从窗口读取真实 top inset 让顶部标题栏落在状态栏下方（GeometryReader 此时 inset 为 0）。
+    private var statusBarTopInset: CGFloat {
+        (UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first?
+            .windows.first(where: { $0.isKeyWindow })?.safeAreaInsets.top) ?? 59
+    }
+
     var body: some View {
         GeometryReader { proxy in
-        let topInset = proxy.safeAreaInsets.top
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
-                // 标题栏与播放器无缝贴合：同一 VStack(spacing: 0)，标题栏背景连续过渡到视频画面
-                VStack(spacing: 0) {
-                    topBar(topInset: topInset)
-                    if collapsedVideo {
-                        collapsedBar
-                            .padding(.top, 14)
-                    } else {
-                        playerSection
-                    }
+        // 标题栏 + 播放器固定在 ScrollView 之外：上滑时视频播放器及以上区域不动；
+        // 沉浸背景铺在固定头与滚动区共同之下，滚动时无硬分割线或白条。
+        VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                topBar(topInset: statusBarTopInset)
+                if collapsedVideo {
+                    collapsedBar
+                        .padding(.top, 14)
+                } else {
+                    playerSection
                 }
-                // 与 VStack 其它间距一致，统一 14pt
-                tabPills
+            }
+            .padding(.horizontal, 14)
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    // 与 VStack 其它间距一致，统一 14pt
+                    tabPills
+                        .padding(.top, 14)
                 // 详情/评论切换跟随胶囊位置：详情在左、评论在右，
                 // 切到评论从右滑入、切回详情从左滑入，与胶囊高亮滑动方向一致。
-                Group {
+                VStack(alignment: .leading, spacing: 0) {
                     if tab == .detail {
                         detailSection
                             .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .leading)))
@@ -87,39 +100,46 @@ struct VideoDetailView: View {
                     }
                 }
                 .animation(reduceMotion ? nil : MotionToken.ui, value: tab)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // 只在播放器下方的详情/评论内容区识别左右滑：左滑详情→评论，右滑评论→详情。
+                // UIKit 手势层按内容区屏幕矩形过滤（起始左缘 28pt 交给返回上级的 EdgeSwipeBackRegistry），
+                // 并排除落在可横向滚动的嵌套 ScrollView（评论图片横滑条等）上的触摸。
+                .background(
+                    DetailTabSwipeAnchor(onSwipe: handleDetailTabSwipe)
+                        .allowsHitTesting(false)
+                )
+                }
             }
             .padding(.horizontal, 14)
-            .padding(.bottom, 40)
+            .padding(.bottom, 110)
         }
-        .ignoresSafeArea(.container, edges: .top)
+        }
         .background {
-            // 沉浸背景：视频实时取色 + 视频封面模糊铺底，详情与评论两个 tab 共用，切换无断层
+            // 沉浸背景：视频实时取色 + 视频封面模糊铺底，固定头与滚动区共用，切换无断层
             VideoAmbientBackground()
             CoverImage(url: displayed.coverURL, cornerRadius: 0)
                 .blur(radius: 24)
-                .opacity(0.45)
+                // 深色下大幅降低亮色封面的模糊叠加，避免详情页下部发亮、与深色模式不匹配
+                .opacity(colorScheme == .dark ? 0.10 : 0.45)
                 .overlay(Color(uiColor: .systemBackground).opacity(0.12))
                 .ignoresSafeArea()
                 .allowsHitTesting(false)
         }
-        // 屏幕左缘向右滑返回上一页；纵向滑动仍交给 ScrollView 滚动，播放器区域内左右滑由播放器自己处理
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 24)
-                .onEnded { value in
-                    guard value.startLocation.x < 44,
-                          value.translation.width > 90,
-                          abs(value.translation.width) > abs(value.translation.height) * 1.6 else { return }
-                    dismiss()
-                }
-        )
+        .ignoresSafeArea(.container, edges: .top)
+        // 左缘向右滑返回上一页由全局 EdgeSwipeBackRegistry（UIScreenEdgePanGestureRecognizer）统一提供
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if tab == .detail {
-                bottomActionBar
-            } else {
-                commentBar
+        // 底部操作栏浮在沉浸背景之上，内容可滚到栏与 Home 指示条下方；用 overlay 替代
+        // safeAreaInset，避免固定头重构后 ScrollView 与操作栏之间出现 34pt 空白断层。
+        .overlay(alignment: .bottom) {
+            Group {
+                if tab == .detail {
+                    bottomActionBar
+                } else {
+                    commentBar
+                }
             }
+            .padding(.bottom, 34)
         }
         .overlay(alignment: .topTrailing) {
             moreMenuLayer
@@ -237,6 +257,12 @@ struct VideoDetailView: View {
             }
             if let fresh = await BiliService.shared.video(bvid: video.bvid) {
                 fetched = fresh
+                let cid = fresh.cid > 0 ? fresh.cid : (PlayerStore.shared.selectedPageID ?? video.cid)
+                onlineCount = await BiliService.shared.videoOnlineCount(
+                    bvid: fresh.bvid,
+                    aid: fresh.aid,
+                    cid: cid
+                )
             }
             tags = await BiliService.shared.videoTags(bvid: video.bvid)
             bgmText = await BiliService.shared.videoBGM(bvid: video.bvid)
@@ -291,7 +317,10 @@ struct VideoDetailView: View {
             // 进入页面时设备已经横置且是常规横屏视频：直接进入全屏播放
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                 let o = UIDevice.current.orientation
-                if (o == .landscapeLeft || o == .landscapeRight), isHorizontalVideo, !PlayerStore.shared.fullscreenPresented {
+                if (o == .landscapeLeft || o == .landscapeRight), isHorizontalVideo,
+                   !PlayerStore.shared.fullscreenPresented,
+                   !OrientationManager.shared.isReturningToPortrait,
+                   !OrientationManager.shared.isInterfacePortrait {
                     PlayerStore.shared.fullscreenPresented = true
                 }
             }
@@ -300,6 +329,8 @@ struct VideoDetailView: View {
             let o = UIDevice.current.orientation
             guard o == .landscapeLeft || o == .landscapeRight else { return }
             guard isHorizontalVideo, !PlayerStore.shared.fullscreenPresented else { return }
+            guard !OrientationManager.shared.isReturningToPortrait,
+                  !OrientationManager.shared.isInterfacePortrait else { return }
             PlayerStore.shared.fullscreenPresented = true
         }
         .onReceive(NotificationCenter.default.publisher(for: .biliPlusOpenComments)) { _ in
@@ -322,7 +353,6 @@ struct VideoDetailView: View {
         }
         .sensoryFeedback(.success, trigger: favorited) { _, newValue in
             newValue && SettingsStore.shared.vibrationFeedback
-        }
         }
     }
 
@@ -420,7 +450,9 @@ struct VideoDetailView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(displayed.title)
                     .font(.footnote.weight(.semibold))
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("视频区域已收起 · 音频继续播放")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -471,6 +503,9 @@ struct VideoDetailView: View {
                     }) {
                         Text(tabTitle(item))
                             .font(.subheadline.weight(.medium))
+                            .multilineTextAlignment(.center)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .center)
                             .padding(.vertical, 4)
                             .contentShape(Capsule())
@@ -478,6 +513,22 @@ struct VideoDetailView: View {
                     .accessibilityAddTraits(tab == item ? .isSelected : [])
                 }
             }
+        }
+    }
+
+    /// 详情/评论左右滑：左滑进入评论，右滑回到详情；不循环、不越界，动画与点击切换一致
+    private func handleDetailTabSwipe(_ direction: DetailSwipeDirection) {
+        let target: DetailTab
+        switch direction {
+        case .next:
+            guard tab == .detail else { return }
+            target = .comments
+        case .previous:
+            guard tab == .comments else { return }
+            target = .detail
+        }
+        withAnimation(reduceMotion ? nil : MotionToken.lens) {
+            tab = target
         }
     }
 
@@ -502,7 +553,9 @@ struct VideoDetailView: View {
                         .font(.system(size: 16, weight: .medium))
                     Text("发弹幕")
                         .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .foregroundStyle(.primary)
                 .padding(.horizontal, 16)
@@ -894,8 +947,9 @@ struct VideoDetailView: View {
                 Text(title)
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)
@@ -914,7 +968,9 @@ struct VideoDetailView: View {
             Text(title)
                 .font(.body)
                 .foregroundStyle(.primary)
-                .lineLimit(1)
+                .multilineTextAlignment(.center)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if let detail {
                 Text(detail).font(.caption).foregroundStyle(.secondary)
@@ -1158,20 +1214,32 @@ struct VideoDetailView: View {
         let accent = SettingsStore.shared.accent.color
         return DetailGlassCard(cornerRadius: 24) {
             VStack(alignment: .leading, spacing: 14) {
-                Text(displayed.title)
-                    .font(.title3.bold())
-                    .foregroundStyle(.primary)
-                    .fixedSize(horizontal: false, vertical: true)
+            Text(displayed.title)
+                .font(.title3.bold())
+                .foregroundStyle(.primary)
+                .multilineTextAlignment(.leading)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
 
-                HStack(spacing: 12) {
+                // 标题下方：播放量 / 弹幕数 / 在看数字 / 简化发布时间，紧凑排在同一行
+                HStack(spacing: 6) {
                     Label(displayed.viewLabel, systemImage: "play.fill")
                     Label(displayed.danmakuLabel, systemImage: "text.bubble.fill")
-                    Label(displayed.relativeDate.isEmpty ? "刚刚" : displayed.relativeDate, systemImage: "clock.fill")
+                    if let onlineCount, !onlineCount.isEmpty {
+                        Label(onlineCount, systemImage: "person.2.fill")
+                            .accessibilityIdentifier("detail-online-count")
+                    }
+                    if !displayed.publishedDateTimeText.isEmpty {
+                        Label(displayed.publishedDateTimeText, systemImage: "calendar")
+                            .accessibilityIdentifier("detail-published-date")
+                    } else if !displayed.relativeDate.isEmpty {
+                        Label(displayed.relativeDate, systemImage: "clock.fill")
+                    }
                     Spacer(minLength: 0)
                 }
-                .font(.caption)
+                .font(.caption2)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .minimumScaleFactor(0.85)
 
                 HStack(spacing: 10) {
                     NavigationLink(value: Route.user(displayed.uploader)) {
@@ -1181,7 +1249,9 @@ struct VideoDetailView: View {
                                 Text(displayed.uploader.name)
                                     .font(.subheadline.weight(.semibold))
                                     .foregroundStyle(.primary)
-                                    .lineLimit(1)
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(nil)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 Text("UP 主 · 点击进入空间")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
@@ -1226,7 +1296,9 @@ struct VideoDetailView: View {
                         Text(displayed.pages.first?.part ?? "分 P")
                             .font(.subheadline)
                             .foregroundStyle(accent.opacity(0.85))
-                            .lineLimit(1)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 4)
                         Image(systemName: showPages ? "chevron.up" : "chevron.down")
                             .font(.caption.weight(.semibold))
@@ -1254,7 +1326,9 @@ struct VideoDetailView: View {
                                     Text("P\(page.page) \(page.part)")
                                         .font(.subheadline)
                                         .foregroundStyle(.primary)
-                                        .lineLimit(1)
+                                        .multilineTextAlignment(.center)
+                                        .lineLimit(nil)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     Spacer()
                                     Text(timeText(page.duration))
                                         .font(.caption2)
@@ -1512,11 +1586,11 @@ struct VideoDetailView: View {
                             Text("# \(tag)")
                                 .font(.caption.weight(.medium))
                                 .foregroundStyle(accent)
-                                .lineLimit(1)
-                                .truncationMode(.tail)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(nil)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 12)
-                                .frame(minHeight: 32, maxHeight: 32)
+                                .frame(minHeight: 32)
                                 .frame(maxWidth: 260, alignment: .leading)
                                 .overlay(Capsule().stroke(accent.opacity(0.45), lineWidth: 1))
                         }
@@ -1533,5 +1607,143 @@ struct VideoDetailView: View {
     private func isCurrentPage(_ page: VideoPage) -> Bool {
         if let selectedPageID { return selectedPageID == page.cid }
         return page.cid == displayed.pages.first?.cid
+    }
+}
+
+// MARK: - 详情 / 评论左右滑切换
+
+enum DetailSwipeDirection {
+    case previous
+    case next
+}
+
+/// 仅在播放器下方的详情/评论内容区生效的横向滑动识别：
+/// - 通过内容区背景锚点在屏幕中的矩形过滤触摸，不覆盖播放器、顶部胶囊或底部操作栏；
+/// - 起始点位于左缘 28pt 返回区时拒绝，交给 EdgeSwipeBackRegistry 的 UIScreenEdgePanGestureRecognizer；
+/// - 触摸落在可横向滚动的嵌套 UIScrollView（评论多图横滑条、表情条等）时拒绝，避免误切页签；
+/// - 与纵向 ScrollView 手势同时识别，只有位移明显横向（|dx| > 1.5|dy| 且 |dx| ≥ 60pt）才在结束时触发。
+private struct DetailTabSwipeAnchor: UIViewRepresentable {
+    let onSwipe: (DetailSwipeDirection) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onSwipe: onSwipe)
+    }
+
+    func makeUIView(context: Context) -> DetailSwipeAnchorView {
+        let view = DetailSwipeAnchorView()
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        view.isUserInteractionEnabled = false
+        view.onMoveToWindow = { [weak coordinator = context.coordinator] anchor in
+            coordinator?.attach(anchor: anchor)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: DetailSwipeAnchorView, context: Context) {
+        context.coordinator.onSwipe = onSwipe
+        context.coordinator.attach(anchor: uiView)
+    }
+
+    static func dismantleUIView(_ uiView: DetailSwipeAnchorView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onSwipe: (DetailSwipeDirection) -> Void
+        private weak var anchorView: UIView?
+        private weak var pan: UIPanGestureRecognizer?
+        private weak var hostView: UIView?
+        private var attached = false
+        private var installing = false
+
+        init(onSwipe: @escaping (DetailSwipeDirection) -> Void) {
+            self.onSwipe = onSwipe
+        }
+
+        func attach(anchor: UIView) {
+            anchorView = anchor
+            guard !attached, !installing else { return }
+            installing = true
+            DispatchQueue.main.async { [weak self, weak anchor] in
+                guard let self else { return }
+                self.installing = false
+                guard !self.attached, let anchor, anchor.window != nil else { return }
+                guard let host = Self.findHostView(from: anchor) else { return }
+                let pan = UIPanGestureRecognizer(target: self, action: #selector(self.handlePan(_:)))
+                pan.minimumNumberOfTouches = 1
+                pan.maximumNumberOfTouches = 1
+                pan.cancelsTouchesInView = false
+                pan.delaysTouchesBegan = false
+                pan.delegate = self
+                host.addGestureRecognizer(pan)
+                self.pan = pan
+                self.hostView = host
+                self.attached = true
+            }
+        }
+
+        func detach() {
+            if let pan {
+                pan.view?.removeGestureRecognizer(pan)
+            }
+            pan = nil
+            hostView = nil
+            attached = false
+            installing = false
+        }
+
+        @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
+            guard gesture.state == .ended, let host = gesture.view else { return }
+            let translation = gesture.translation(in: host)
+            guard abs(translation.x) > abs(translation.y) * 1.5,
+                  abs(translation.x) >= 60 else { return }
+            onSwipe(translation.x < 0 ? .next : .previous)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let anchor = anchorView, anchor.window != nil else { return false }
+            let location = touch.location(in: nil)
+            let region = anchor.convert(anchor.bounds, to: nil)
+            guard region.width > 0, region.height > 0, region.contains(location) else { return false }
+            // 左缘返回区：交给全局 UIScreenEdgePanGestureRecognizer，避免同一次滑动既返回又切页签
+            guard location.x >= 28 else { return false }
+            // 排除嵌套横向 ScrollView（评论多图横向列表等）上的滑动，避免抢占横向滚动
+            if let touched = touch.view {
+                var current: UIView? = touched
+                while let view = current {
+                    if let scroll = view as? UIScrollView,
+                       scroll !== hostView,
+                       scroll.contentSize.width > scroll.bounds.width + 2 {
+                        return false
+                    }
+                    current = view.superview
+                }
+            }
+            return true
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            // 与详情页纵向 ScrollView 并行识别；纵向滚动仍由 ScrollView 正常处理
+            true
+        }
+
+        private static func findHostView(from anchor: UIView) -> UIView? {
+            var view = anchor.superview
+            while let current = view {
+                if let scroll = current as? UIScrollView { return scroll }
+                view = current.superview
+            }
+            return anchor.window
+        }
+    }
+}
+
+private final class DetailSwipeAnchorView: UIView {
+    var onMoveToWindow: ((UIView) -> Void)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { onMoveToWindow?(self) }
     }
 }

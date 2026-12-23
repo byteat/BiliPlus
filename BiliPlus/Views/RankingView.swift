@@ -175,11 +175,15 @@ struct RankingFeedView: View {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(issue.subject)
                                         .font(.subheadline.weight(.semibold))
-                                        .lineLimit(1)
+                                        .multilineTextAlignment(.leading)
+                                        .lineLimit(nil)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     Text("第\(issue.number)期 · \(issue.name)")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
-                                        .lineLimit(1)
+                                        .multilineTextAlignment(.leading)
+                                        .lineLimit(nil)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
                                 Spacer(minLength: 4)
                                 Image(systemName: "chevron.right")

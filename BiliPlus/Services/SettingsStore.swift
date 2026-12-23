@@ -737,6 +737,13 @@ final class SettingsStore {
               let settings = root["settings"] as? [String: Any] else {
             throw SettingsBackupError.invalidFormat
         }
+        return applySettingsBackupDictionary(settings)
+    }
+
+    /// 应用备份中的设置字典（仅白名单键、仅 String/Number/Array 类型），立即重载内存状态。
+    /// 供旧版设置备份与新版完整备份（含账号）共用；不接收/写入账号凭据。
+    @discardableResult
+    func applySettingsBackupDictionary(_ settings: [String: Any]) -> Int {
         var applied = 0
         let allowed = Set(Self.backupKeys)
         for (key, value) in settings where allowed.contains(key) {
@@ -746,7 +753,7 @@ final class SettingsStore {
             }
         }
         reloadFromStore()
-        NSLog("%@", "[WebDAV] settings imported keys=\(applied)")
+        NSLog("%@", "[Backup] settings imported keys=\(applied)")
         return applied
     }
 

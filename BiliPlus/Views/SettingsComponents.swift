@@ -61,7 +61,9 @@ struct SettingsLinkRow<Destination: View>: View {
                         Text(subtitle)
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 8)
@@ -69,7 +71,9 @@ struct SettingsLinkRow<Destination: View>: View {
                     Text(value)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Image(systemName: "chevron.right")
                     .font(.system(size: 12, weight: .semibold))
@@ -201,14 +205,20 @@ struct PlainPickerRow<Value: Hashable>: View {
                 HStack(spacing: 4) {
                     Text(options.first { $0.value == selection.wrappedValue }?.label ?? "")
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(.primary)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
                 .glassBadge(.capsule)
+                // Menu 标签会继承根部 .tint(accent) 把文字染成粉色（浅色下对比度不足）；
+                // 显式锁回 primary/secondary 保证浅色与深色下胶囊选项清晰可读
+                .tint(.primary)
             }
         }
         .padding(.horizontal, 14)
@@ -288,5 +298,7 @@ struct SettingsPageScaffold<Content: View>: View {
         .background(WallpaperBackground())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
+        // 设置二三级页面（含 NavigationLink 闭包推入与 Sheet 内）统一支持左缘右滑返回
+        .edgeSwipeBack()
     }
 }

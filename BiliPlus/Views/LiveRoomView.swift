@@ -195,12 +195,16 @@ struct LiveRoomView: View {
                             Text(displayUname)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.white)
-                                .lineLimit(1)
+                                .multilineTextAlignment(.leading)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
                             if !displayArea.isEmpty {
                                 Text("· \(displayArea)")
                                     .font(.caption2)
                                     .foregroundStyle(.white.opacity(0.85))
-                                    .lineLimit(1)
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(nil)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }

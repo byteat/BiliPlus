@@ -123,6 +123,42 @@ final class AccountStore {
         return true
     }
 
+    /// 完整备份恢复后同步内存态：账号列表、激活账号资料、历史与未读角标。
+    /// 凭据已由 CredentialStore.restoreBackup 写回钥匙串；此处不重复写钥匙串。
+    func reloadAfterRestore() async {
+        savedAccounts = CredentialStore.accounts
+        history.removeAll()
+        historyHasMore = false
+        historyMax = 0
+        historyViewAt = 0
+        dynamicVideoIDs = []
+        seenDynamicVideoIDs = []
+        UserDefaults.standard.removeObject(forKey: seenDynamicVideosKey)
+        unseenDynamicVideoCount = 0
+        hasNewDynamics = false
+        messageUnread = 0
+        SearchCache.clear()
+        locallyReadIM.removeAll()
+        guard let credential = CredentialStore.current else {
+            profile = .guest
+            return
+        }
+        if let data = UserDefaults.standard.data(forKey: profileKey),
+           let cached = try? JSONDecoder().decode(AccountProfile.self, from: data),
+           cached.mid == credential.mid {
+            profile = cached
+        } else {
+            profile = AccountProfile(
+                mid: credential.mid,
+                name: credential.name.isEmpty ? "B 站用户" : credential.name,
+                avatar: "", level: 0, coins: 0, followers: 0, following: 0
+            )
+        }
+        await refreshProfile()
+        await refreshHistory()
+        await refreshUnreadCounts()
+    }
+
     func refreshProfile() async {
         guard isSignedIn else { return }
         if let fresh = await BiliService.shared.fetchProfile() {

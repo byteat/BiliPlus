@@ -56,6 +56,9 @@ struct DanmakuComposerView: View {
                                 GlassTabButton(selected: mode == item.0, action: { mode = item.0 }) {
                                     Text(item.1)
                                         .font(.caption.weight(.medium))
+                                        .multilineTextAlignment(.center)
+                                        .lineLimit(nil)
+                                        .fixedSize(horizontal: false, vertical: true)
                                         .padding(.horizontal, 4)
                                         .padding(.vertical, 2)
                                         .contentShape(Capsule())
@@ -136,6 +139,7 @@ struct DanmakuComposerView: View {
         }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
+        .edgeSwipeBack()
         .sensoryFeedback(.success, trigger: sentFeedbackCount) { _, _ in
             SettingsStore.shared.vibrationFeedback
         }

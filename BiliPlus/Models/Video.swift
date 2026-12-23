@@ -138,6 +138,15 @@ struct Video: Identifiable, Hashable, Decodable {
     var viewLabel: String { compactNumber(stats.view) }
     var danmakuLabel: String { compactNumber(stats.danmaku) }
 
+    /// 简化发布日期时间（本地时区，MM-dd HH:mm），用于详情页标题下方紧凑展示
+    var publishedDateTimeText: String {
+        guard let publishedAt else { return "" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.dateFormat = "MM-dd HH:mm"
+        return f.string(from: publishedAt)
+    }
+
     var relativeDate: String {
         guard let publishedAt else { return "" }
         let days = Calendar.current.dateComponents([.day], from: publishedAt, to: Date()).day ?? 0

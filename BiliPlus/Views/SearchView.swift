@@ -255,7 +255,9 @@ struct SearchView: View {
         Text(title)
             .font(.subheadline.weight(.medium))
             .foregroundStyle(selected ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : .primary)
-            .lineLimit(1)
+            .multilineTextAlignment(.center)
+            .lineLimit(nil)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 40)
             .liquidGlassButton(.capsule, selected: selected, insetY: 4)
@@ -370,7 +372,9 @@ struct SearchView: View {
                             } label: {
                                 Text(term)
                                     .font(.caption)
-                                    .lineLimit(1)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(nil)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             .buttonStyle(.plain)
 
@@ -410,7 +414,9 @@ struct SearchView: View {
                             Text(suggestion)
                                 .font(.subheadline)
                                 .foregroundStyle(.primary)
-                                .lineLimit(1)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
                             Spacer()
                         }
                         .padding(.horizontal, 12)
@@ -444,7 +450,9 @@ struct SearchView: View {
                                 Text(word)
                                     .font(.subheadline)
                                     .foregroundStyle(.primary)
-                                    .lineLimit(1)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(nil)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 Spacer()
                                 if index < 3 {
                                     Image(systemName: "flame.fill")
@@ -710,7 +718,9 @@ struct SearchView: View {
                 Text(item.indexShow)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -722,12 +732,16 @@ struct SearchView: View {
                 Text(user.name)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !user.sign.isEmpty {
                     Text(user.sign)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 Text("\(compactNumber(user.fans)) 粉丝 · \(user.videos) 个投稿")
                     .font(.caption2)
@@ -765,7 +779,9 @@ struct SearchView: View {
                 Text("\(room.areaName) · \(room.uname)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                 if !room.watchedText.isEmpty {
                     Text(room.watchedText)
                         .font(.caption2)

@@ -219,73 +219,78 @@ struct WatchLaterView: View {
             Text("稍后再看")
                 .font(.system(size: 34, weight: .bold))
                 .foregroundStyle(.primary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .multilineTextAlignment(.leading)
+                .lineLimit(nil)
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
 
             Spacer(minLength: 4)
 
-            // 右上工具改为系统原生玻璃按钮（推荐做法）：每个图标一枚 .buttonStyle(.glass)，
-            // 不再用自绘 .appGlass 胶囊包三个无按压样式的纯图标；同组置于 GlassEffectContainer。
-            GlassEffectContainer(spacing: 6) {
-                HStack(spacing: 6) {
-                    Menu {
-                        ForEach(WatchSort.allCases) { option in
-                            Button {
-                                sort = option
-                            } label: {
-                                if sort == option {
-                                    Label(option.rawValue, systemImage: "checkmark")
-                                } else {
-                                    Text(option.rawValue)
-                                }
+            // 右上工具与动态页/首页右上角按钮同款：圆形玻璃底 + PressableButtonStyle 按压反馈 + 44pt 命中区
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(WatchSort.allCases) { option in
+                        Button {
+                            sort = option
+                        } label: {
+                            if sort == option {
+                                Label(option.rawValue, systemImage: "checkmark")
+                            } else {
+                                Text(option.rawValue)
                             }
                         }
-                        Divider()
-                        Button {
-                            withAnimation(reduceMotion ? nil : MotionToken.ui) { showSearch.toggle() }
-                        } label: {
-                            Label(showSearch ? "收起搜索" : "按关键词筛选", systemImage: "magnifyingglass")
-                        }
-                    } label: {
-                        toolIcon("line.3.horizontal.decrease.circle")
                     }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
-                    .tint(.primary)
-                    .accessibilityLabel("排序与筛选")
-
+                    Divider()
                     Button {
-                        withAnimation(reduceMotion ? nil : MotionToken.ui) { gridMode.toggle() }
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) { showSearch.toggle() }
                     } label: {
-                        toolIcon(gridMode ? "list.bullet" : "square.grid.2x2")
+                        Label(showSearch ? "收起搜索" : "按关键词筛选", systemImage: "magnifyingglass")
                     }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
-                    .tint(.primary)
-                    .accessibilityLabel(gridMode ? "切换为列表视图" : "切换为网格视图")
-
-                    Button(role: .destructive) {
-                        showClearConfirm = true
-                    } label: {
-                        toolIcon("trash")
-                    }
-                    .buttonStyle(.glass)
-                    .controlSize(.small)
-                    .tint(.red)
-                    .disabled(!AccountStore.shared.isSignedIn || videos.isEmpty)
-                    .accessibilityLabel("清空稍后再看")
+                } label: {
+                    toolIcon("line.3.horizontal.decrease.circle")
+                        .foregroundStyle(Color.primary)
+                        .appGlass(.circle, chrome: true)
+                        .hitArea44()
                 }
+                .accessibilityLabel("排序与筛选")
+
+                Button {
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { gridMode.toggle() }
+                } label: {
+                    toolIcon(gridMode ? "list.bullet" : "square.grid.2x2")
+                        .foregroundStyle(Color.primary)
+                        .appGlass(.circle, chrome: true)
+                        .hitArea44()
+                }
+                .buttonStyle(PressableButtonStyle())
+                .accessibilityLabel(gridMode ? "切换为列表视图" : "切换为网格视图")
+
+                Button(role: .destructive) {
+                    showClearConfirm = true
+                } label: {
+                    toolIcon("trash")
+                        .foregroundStyle(Color.red)
+                        .appGlass(.circle, chrome: true)
+                        .hitArea44()
+                        .opacity(canClearWatchLater ? 1 : 0.45)
+                }
+                .buttonStyle(PressableButtonStyle())
+                .disabled(!canClearWatchLater)
+                .accessibilityLabel("清空稍后再看")
             }
         }
-        .frame(height: 46)
+        .frame(minHeight: 46)
+    }
+
+    private var canClearWatchLater: Bool {
+        AccountStore.shared.isSignedIn && !videos.isEmpty
     }
 
     private func toolIcon(_ symbol: String) -> some View {
         Image(systemName: symbol)
             .font(.system(size: 16, weight: .semibold))
-            .frame(width: 34, height: 34)
-            .contentShape(Rectangle())
+            .frame(width: 40, height: 40)
+            .contentShape(Circle())
     }
 
     private var searchField: some View {
@@ -343,7 +348,9 @@ struct WatchLaterView: View {
                 Text(video.uploader.name)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(video.durationLabel)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -477,7 +484,9 @@ struct FavoritesView: View {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(folder.title)
                                             .font(.subheadline.weight(.semibold))
-                                            .lineLimit(1)
+                                            .multilineTextAlignment(.leading)
+                                            .lineLimit(nil)
+                                            .fixedSize(horizontal: false, vertical: true)
                                         Text("\(folder.mediaCount) 个视频")
                                             .font(.caption2)
                                             .foregroundStyle(.secondary)
@@ -819,7 +828,9 @@ struct FavoriteVideosView: View {
                 Text(video.uploader.name)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(video.durationLabel)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -884,7 +895,9 @@ struct FavoriteVideosView: View {
                                     Text(folder.title)
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
-                                        .lineLimit(1)
+                                        .multilineTextAlignment(.center)
+                                        .lineLimit(nil)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     Text("\(folder.mediaCount) 个视频")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)

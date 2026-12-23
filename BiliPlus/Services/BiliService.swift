@@ -203,6 +203,37 @@ final class BiliService {
         return "♫ BGM：" + trimmed
     }
 
+    /// 视频当前在看人数（PiliPlus `/x/player/online/total`，匿名可用）。
+    /// 实测返回 `data.total` 为字符串（如 "1000+"、"375"），`data.count` 为精确人数字符串。
+    /// 取 total 展示；失败、code 非 0、无 cid 时返回 nil（不伪造），并按 bvid+cid 内存缓存避免重复请求。
+    private static var onlineCountCache: [String: String] = [:]
+
+    func videoOnlineCount(bvid: String, aid: Int, cid: Int) async -> String? {
+        guard !bvid.isEmpty, cid > 0 else { return nil }
+        let key = "\(bvid)-\(cid)"
+        if let cached = Self.onlineCountCache[key] { return cached }
+        struct OnlineTotalData: Decodable {
+            let total: String?
+            let count: String?
+        }
+        var query = ["bvid": bvid, "cid": "\(cid)"]
+        if aid > 0 { query["aid"] = "\(aid)" }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/player/online/total",
+                query: query,
+                as: OnlineTotalData.self
+            )
+            guard envelope.code == 0, let data = envelope.data else { return nil }
+            let text = (data.total ?? data.count)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let text, !text.isEmpty else { return nil }
+            Self.onlineCountCache[key] = text
+            return text
+        } catch {
+            return nil
+        }
+    }
+
     func video(bvid: String) async -> Video? {
         guard !bvid.isEmpty else { return nil }
         do {

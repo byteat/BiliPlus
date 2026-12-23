@@ -128,6 +128,45 @@ enum CredentialStore {
         UserDefaults.standard.removeObject(forKey: activeKey)
     }
 
+    /// 从完整备份恢复全部账号凭据：先校验并写入新账号到钥匙串，再清理不在备份中的旧账号；
+    /// 保持 `activeMID` 为当前激活账号（找不到时回退到第一个账号）。日志只记录数量/mid，不打印任何凭据字段。
+    @discardableResult
+    static func restoreBackup(accounts: [BiliCredential], activeMID: Int?) -> Bool {
+        ensureBootstrapped()
+        // 去重并丢弃 mid 无效的条目，保持备份内顺序
+        var seen = Set<Int>()
+        var restored: [BiliCredential] = []
+        for item in accounts where item.mid > 0 && seen.insert(item.mid).inserted {
+            restored.append(item)
+        }
+        // 先写钥匙串：任一写入失败则不改变内存态与账号列表，避免破坏当前可用登录
+        for credential in restored {
+            guard let data = try? JSONEncoder().encode(credential) else { return false }
+            let status = write(data, account: "account-\(credential.mid)")
+            guard status == errSecSuccess else {
+                log("restoreBackup aborted write failed mid=\(credential.mid) status=\(status)")
+                return false
+            }
+        }
+        // 写入全部成功后再删除备份里没有的旧账号，保留旧账号中仍存在于备份的
+        let keptMids = Set(restored.map(\.mid))
+        for old in _accounts where !keptMids.contains(old.mid) {
+            delete(account: "account-\(old.mid)")
+        }
+        delete(account: legacyAccount)
+        _accounts = restored
+        UserDefaults.standard.set(restored.map(\.mid), forKey: midsKey)
+        let active = restored.first(where: { $0.mid == activeMID }) ?? restored.first
+        _current = active
+        if let active {
+            UserDefaults.standard.set(active.mid, forKey: activeKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: activeKey)
+        }
+        log("restoreBackup accounts=\(restored.count) currentMid=\(_current?.mid ?? 0) activeBackupMid=\(activeMID ?? 0)")
+        return true
+    }
+
     // MARK: - Keychain
 
     private static func log(_ message: String) {

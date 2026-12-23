@@ -108,6 +108,7 @@ struct FollowPGCView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task(id: type) { await load(reset: true) }
         .refreshable { await load(reset: true) }
+        .edgeSwipeBack()
     }
 
     @MainActor

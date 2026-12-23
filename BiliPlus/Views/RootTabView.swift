@@ -248,7 +248,8 @@ struct RootTabView: View {
             .animation(reduceMotion ? nil : MotionToken.ui, value: selection)
             .tint(SettingsStore.shared.accent.color)
             .navigationDestination(for: Route.self) { route in
-                destination(for: route)
+                // 所有 NavigationStack 推入的二级页面统一支持左缘向右滑返回
+                destination(for: route).edgeSwipeBack()
             }
             }
         }
@@ -811,7 +812,9 @@ struct UserProfileView: View {
                                     Text(folder.title)
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
-                                        .lineLimit(1)
+                                        .multilineTextAlignment(.leading)
+                                        .lineLimit(nil)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     Text("\(folder.mediaCount) 个视频")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)
@@ -887,7 +890,9 @@ struct UserProfileView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(displayName)
                             .font(.title3.bold())
-                            .lineLimit(1)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                         HStack(spacing: 6) {
                             if let level = profile?.level, level > 0 {
                                 PillLabel("LV\(level)", symbol: "diamond.fill")
@@ -1079,5 +1084,206 @@ final class RootTabSafeArea {
             if let found = find(child) { return found }
         }
         return nil
+    }
+}
+
+// MARK: - 全局左缘右滑返回（非左右滑切换内容的页面）
+
+/// 在页面所在 UIViewController 的 view 上安装 UIScreenEdgePanGestureRecognizer(.left)。
+/// 同一控制器只安装一枚识别器（避免宿主与页面同时挂载导致一次滑动返回两级），
+/// 手势仅响应从左边缘开始、以水平方向为主的向右滑动；按钮与纵向 ScrollView 正常接收触摸。
+@MainActor
+private final class EdgeSwipeBackRegistry {
+    static let shared = EdgeSwipeBackRegistry()
+
+    private final class Entry {
+        weak var viewController: UIViewController?
+        let recognizer: UIScreenEdgePanGestureRecognizer
+        let target: EdgeSwipeTarget
+        var handlers: [(UUID, () -> Void)] = []
+
+        init(viewController: UIViewController, recognizer: UIScreenEdgePanGestureRecognizer, target: EdgeSwipeTarget) {
+            self.viewController = viewController
+            self.recognizer = recognizer
+            self.target = target
+        }
+    }
+
+    private final class EdgeSwipeTarget: NSObject, UIGestureRecognizerDelegate {
+        weak var entry: Entry?
+
+        @objc func handle(_ gesture: UIScreenEdgePanGestureRecognizer) {
+            switch gesture.state {
+            case .changed:
+                // 轻触反馈：超过阈值后先给一次轻微触感，松手时执行返回
+                if !didTriggeredHaptic, let view = gesture.view {
+                    let t = gesture.translation(in: view)
+                    if t.x > 60, abs(t.x) > abs(t.y) * 1.2 {
+                        didTriggeredHaptic = true
+                        if SettingsStore.shared.vibrationFeedback {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        }
+                    }
+                }
+            case .ended:
+                defer { didTriggeredHaptic = false }
+                guard let view = gesture.view else { return }
+                let t = gesture.translation(in: view)
+                guard t.x > 70, abs(t.x) > abs(t.y) * 1.2 else { return }
+                entry?.handlers.last?.1()
+            case .cancelled, .failed:
+                didTriggeredHaptic = false
+            default:
+                break
+            }
+        }
+
+        private var didTriggeredHaptic = false
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            // 与纵向滚动、播放器内部手势共存；只有真正的左缘水平右滑才返回
+            true
+        }
+    }
+
+    private var entries: [ObjectIdentifier: Entry] = [:]
+
+    func register(viewController: UIViewController, id: UUID, handler: @escaping () -> Void) {
+        pruneDeallocated()
+        let key = ObjectIdentifier(viewController)
+        if let existing = entries[key] {
+            existing.handlers.removeAll { $0.0 == id }
+            existing.handlers.append((id, handler))
+            return
+        }
+        let target = EdgeSwipeTarget()
+        let recognizer = UIScreenEdgePanGestureRecognizer(target: target, action: #selector(EdgeSwipeTarget.handle(_:)))
+        recognizer.edges = .left
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.cancelsTouchesInView = false
+        recognizer.delegate = target
+        let entry = Entry(viewController: viewController, recognizer: recognizer, target: target)
+        entry.handlers = [(id, handler)]
+        target.entry = entry
+        viewController.view.addGestureRecognizer(recognizer)
+        entries[key] = entry
+    }
+
+    func unregister(viewController: UIViewController, id: UUID) {
+        let key = ObjectIdentifier(viewController)
+        guard let entry = entries[key] else { return }
+        entry.handlers.removeAll { $0.0 == id }
+        if entry.handlers.isEmpty {
+            entry.recognizer.view?.removeGestureRecognizer(entry.recognizer)
+            entries.removeValue(forKey: key)
+        }
+    }
+
+    private func pruneDeallocated() {
+        entries = entries.filter { $0.value.viewController != nil }
+    }
+}
+
+/// 零尺寸背景锚点：找到所属 UIViewController 并注册边缘手势；不拦截任何触摸。
+private struct EdgeSwipeBackAnchor: UIViewRepresentable {
+    let onBack: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onBack: onBack) }
+
+    func makeUIView(context: Context) -> EdgeSwipeAnchorView {
+        let view = EdgeSwipeAnchorView()
+        view.isUserInteractionEnabled = false
+        view.onMoveToWindow = { [weak coordinator = context.coordinator] anchor in
+            coordinator?.attach(from: anchor)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: EdgeSwipeAnchorView, context: Context) {
+        context.coordinator.onBack = onBack
+        context.coordinator.attach(from: uiView)
+    }
+
+    static func dismantleUIView(_ uiView: EdgeSwipeAnchorView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class Coordinator {
+        let id = UUID()
+        var onBack: () -> Void
+        private weak var viewController: UIViewController?
+        private var installed = false
+
+        init(onBack: @escaping () -> Void) {
+            self.onBack = onBack
+        }
+
+        func attach(from view: UIView) {
+            guard !installed else { return }
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self, let view, view.window != nil else { return }
+                guard let vc = Self.enclosingViewController(from: view) else { return }
+                self.installed = true
+                self.viewController = vc
+                EdgeSwipeBackRegistry.shared.register(viewController: vc, id: self.id) { [weak self] in
+                    self?.onBack()
+                }
+            }
+        }
+
+        func detach() {
+            guard installed, let vc = viewController else { return }
+            installed = false
+            let token = id
+            Task { @MainActor in
+                EdgeSwipeBackRegistry.shared.unregister(viewController: vc, id: token)
+            }
+        }
+
+        private static func enclosingViewController(from view: UIView) -> UIViewController? {
+            var responder: UIResponder? = view
+            while let current = responder {
+                if let vc = current as? UIViewController { return vc }
+                responder = current.next
+            }
+            return nil
+        }
+    }
+}
+
+private final class EdgeSwipeAnchorView: UIView {
+    var onMoveToWindow: ((UIView) -> Void)?
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { onMoveToWindow?(self) }
+    }
+}
+
+private struct EdgeSwipeBackModifier: ViewModifier {
+    var enabled: Bool = true
+    var action: (() -> Void)?
+    @Environment(\.dismiss) private var dismiss
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.background(
+                EdgeSwipeBackAnchor(onBack: {
+                    if let action { action() } else { dismiss() }
+                })
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+            )
+        } else {
+            content
+        }
+    }
+}
+
+extension View {
+    /// 左缘向右滑返回上级（pop 或 dismiss）。左右滑动切换内容的根页面不要启用。
+    func edgeSwipeBack(enabled: Bool = true, action: (() -> Void)? = nil) -> some View {
+        modifier(EdgeSwipeBackModifier(enabled: enabled, action: action))
     }
 }

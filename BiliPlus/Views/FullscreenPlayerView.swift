@@ -9,6 +9,9 @@ struct FullscreenPlayerView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
+    /// 与详情页 PlayerView 同步：提交 seek 后固定显示目标，避免 timeObserver 回弹
+    @State private var pendingSeekTarget: Double?
+    @State private var pendingSeekWatchdog: Task<Void, Never>?
     @State private var controlsVisible = true
     @State private var showMore = false
     @State private var showDanmakuSettings = false
@@ -21,7 +24,7 @@ struct FullscreenPlayerView: View {
     @State private var enteredLandscape = false
 
     private var player: AVPlayer { PlayerStore.shared.player }
-    private var position: Double { isScrubbing ? scrubValue : PlayerStore.shared.position }
+    private var position: Double { isScrubbing ? scrubValue : (pendingSeekTarget ?? PlayerStore.shared.position) }
     private var currentCID: Int { PlayerStore.shared.selectedPageID ?? (video.cid > 0 ? video.cid : (video.pages.first?.cid ?? 0)) }
 
     var body: some View {
@@ -80,8 +83,9 @@ struct FullscreenPlayerView: View {
                         Text(video.title)
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(.white)
-                            .lineLimit(1)
+                            .lineLimit(nil)
                             .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("fullscreen-title")
 
@@ -93,8 +97,8 @@ struct FullscreenPlayerView: View {
                     Spacer()
 
                     HStack(spacing: 30) {
-                        circleButton("gobackward.15", label: "后退 15 秒", size: 50) {
-                            seek(by: -15)
+                        circleButton("gobackward.10", label: "后退 10 秒", size: 50) {
+                            seek(by: -10)
                         }
                         Button {
                             PlayerStore.shared.toggle()
@@ -108,8 +112,8 @@ struct FullscreenPlayerView: View {
                         .buttonStyle(PressableButtonStyle())
                         .appGlass(.circle, onMedia: true)
                         .accessibilityLabel(PlayerStore.shared.isPlaying ? "暂停" : "播放")
-                        circleButton("goforward.5", label: "前进 5 秒", size: 50) {
-                            seek(by: 5)
+                        circleButton("goforward.10", label: "前进 10 秒", size: 50) {
+                            seek(by: 10)
                         }
                     }
 
@@ -136,9 +140,7 @@ struct FullscreenPlayerView: View {
                                     isScrubbing = true
                                 },
                                 onCommit: { target in
-                                    isScrubbing = false
-                                    player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
-                                    PlayerStore.shared.position = target
+                                    seekTo(target)
                                 }
                             )
                             .frame(height: 22)
@@ -217,7 +219,8 @@ struct FullscreenPlayerView: View {
             let deviceOrientation = UIDevice.current.orientation
             if deviceOrientation.isLandscape {
                 enteredLandscape = true
-            } else if deviceOrientation.isPortrait, enteredLandscape {
+            } else if deviceOrientation.isPortrait, enteredLandscape, OrientationManager.shared.isInterfacePortrait {
+                // 仅在界面方向也已回到竖屏时退出；按钮触发的程序化横屏期间物理设备可能仍竖置
                 exitFullscreenForPortrait()
             }
         }
@@ -228,7 +231,13 @@ struct FullscreenPlayerView: View {
             guard !Task.isCancelled else { return }
             handleViewportChange(CGSize(width: 402, height: 874))
         }
+        .onChange(of: PlayerStore.shared.position) { _, newPosition in
+            if let pending = pendingSeekTarget, abs(newPosition - pending) <= 0.6 {
+                clearPendingSeek()
+            }
+        }
         .onDisappear {
+            clearPendingSeek()
             if longPressActive {
                 PlayerStore.shared.applyLongPressSpeed(false)
                 longPressActive = false
@@ -326,6 +335,9 @@ struct FullscreenPlayerView: View {
     private func exitFullscreenForPortrait() {
         guard PlayerStore.shared.fullscreenPresented else { return }
         NSLog("%@", "[FullscreenPlayer] portrait detected -> dismiss fullscreen keep playback isPlaying=\(PlayerStore.shared.isPlaying) rate=\(player.rate)")
+        // 先立即锁回竖屏并启动带重试的几何更新（可跨过 fullScreenCover 关闭动画），再关闭覆盖层；
+        // 只关覆盖层，不 pause / replaceCurrentItem / close，底层 PlayerView 继续播放。
+        OrientationManager.shared.exitPortrait()
         PlayerStore.shared.fullscreenPresented = false
         // 同时走 SwiftUI 环境的 dismiss：fullScreenCover 的 isPresented 绑定由系统关闭，确保只关闭覆盖层、不触碰 AVPlayer
         dismiss()
@@ -488,9 +500,42 @@ struct FullscreenPlayerView: View {
     private func seek(by delta: Double) {
         let current = player.currentTime().seconds.isFinite ? player.currentTime().seconds : PlayerStore.shared.position
         let target = min(max(current + delta, 0), max(PlayerStore.shared.duration, 0))
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
-        PlayerStore.shared.position = target
+        seekTo(target)
         flash(delta >= 0 ? "快进 \(Int(delta)) 秒" : "快退 \(Int(-delta)) 秒")
+    }
+
+    private func seekTo(_ target: Double) {
+        let clamped = min(max(target, 0), max(PlayerStore.shared.duration, 0))
+        isScrubbing = false
+        pendingSeekTarget = clamped
+        PlayerStore.shared.position = clamped
+        player.seek(
+            to: CMTime(seconds: clamped, preferredTimescale: 600),
+            toleranceBefore: CMTime(seconds: 0.3, preferredTimescale: 600),
+            toleranceAfter: CMTime(seconds: 0.3, preferredTimescale: 600)
+        )
+        pendingSeekWatchdog?.cancel()
+        pendingSeekWatchdog = Task { @MainActor in
+            // 轮询等待 AVPlayer 实际到达目标（暂停时 timeObserver 不触发，仍需清除 pending）
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled else { return }
+                let actual = player.currentTime().seconds
+                if actual.isFinite, abs(actual - clamped) <= 0.6 {
+                    clearPendingSeek()
+                    return
+                }
+            }
+            guard !Task.isCancelled, pendingSeekTarget != nil else { return }
+            pendingSeekTarget = nil
+            NSLog("%@", "[FullscreenPlayer] pendingSeek watchdog cleared target=\(clamped)")
+        }
+    }
+
+    private func clearPendingSeek() {
+        pendingSeekTarget = nil
+        pendingSeekWatchdog?.cancel()
+        pendingSeekWatchdog = nil
     }
 
     private func flash(_ text: String) {

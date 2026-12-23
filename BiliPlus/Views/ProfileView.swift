@@ -133,7 +133,9 @@ struct ProfileView: View {
                             HStack(spacing: 6) {
                                 Text(profile.name)
                                     .font(.title3.bold())
-                                    .lineLimit(1)
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(nil)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 LevelBadge(level: profile.level, isVip: profile.isVip)
                             }
                             HStack(spacing: 14) {
@@ -230,8 +232,9 @@ struct ProfileView: View {
                 Text(title)
                     .font(.caption)
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .frame(maxWidth: .infinity)
             .frame(minHeight: 52)

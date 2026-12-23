@@ -53,7 +53,9 @@ struct CategoryView: View {
                                 Text(category.name)
                                     .font(.caption.weight(.medium))
                                     .foregroundStyle(.primary)
-                                    .lineLimit(1)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(nil)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                             .frame(maxWidth: .infinity)
                             .padding(10)

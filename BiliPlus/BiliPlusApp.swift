@@ -30,6 +30,22 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         try? session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
         try? session.setActive(true)
         let args = ProcessInfo.processInfo.arguments
+        if args.contains("--probe-backup") {
+            Task { @MainActor in
+                let line = BiliBackupService.probeSummary()
+                if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                    try? line.write(to: dir.appendingPathComponent("probe-backup.txt"), atomically: true, encoding: .utf8)
+                }
+            }
+        }
+        if args.contains("--probe-restore") {
+            Task { @MainActor in
+                let line = BiliBackupService.probeRestoreRoundTrip()
+                if let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                    try? line.write(to: dir.appendingPathComponent("probe-restore.txt"), atomically: true, encoding: .utf8)
+                }
+            }
+        }
         if args.contains("--probe-keychain") || args.contains("--probe-keychain-read") || args.contains("--probe-credential-load") {
             let line: String
             if args.contains("--probe-keychain") {

@@ -253,3 +253,295 @@ enum SettingsBackupError: LocalizedError {
         }
     }
 }
+
+// MARK: - 完整备份（全部设置 + 全部账号登录凭据）
+
+enum BiliBackupError: LocalizedError {
+    case invalidFormat
+    case invalidAccounts
+    case credentialWriteFailed
+    case invalidWallpaper
+    case wallpaperWriteFailed
+
+    var errorDescription: String? {
+        switch self {
+        case .invalidFormat:
+            return "备份文件格式不正确或已损坏（支持 \(BiliBackupService.fullFormat) 与旧版 \(WebDAVClient.backupFormat)）"
+        case .invalidAccounts:
+            return "备份中的账号登录信息无法解析，未修改当前数据"
+        case .credentialWriteFailed:
+            return "账号凭据写入钥匙串失败，未修改当前设置与账号"
+        case .invalidWallpaper:
+            return "备份中的自定义壁纸图片无效或超出大小上限，未修改当前数据"
+        case .wallpaperWriteFailed:
+            return "自定义壁纸图片写入失败，请检查设备存储空间后重试"
+        }
+    }
+}
+
+struct BiliBackupPreview {
+    let format: String
+    let settingsCount: Int
+    let accountCount: Int
+    let activeMid: Int?
+    let isLegacy: Bool
+    let hasWallpaper: Bool
+    let wallpaperBytes: Int
+}
+
+struct BiliBackupRestoreResult {
+    let isLegacy: Bool
+    let settingsApplied: Int
+    let accountsRestored: Int
+    let activeMid: Int?
+    let wallpaperRestored: Bool
+}
+
+/// 完整备份服务：导出全部设置（SettingsStore.backupKeys，与 save() 105 项一一对应）+
+/// 全部已保存账号凭据及当前激活账号 + 自定义壁纸图片（Documents/custom-wallpaper.jpg，base64）。
+/// 导出文件含明文登录凭据，界面必须提示并确认；
+/// 日志只记录数量与格式，不打印任何凭据字段。旧版 `biliplus.settings.v1` 仅设置备份仍可导入。
+@MainActor
+enum BiliBackupService {
+    static let fullFormat = "biliplus.backup.v2"
+    static let wallpaperFileName = "custom-wallpaper.jpg"
+    /// 自定义壁纸图片上限 20MB；超过时仅跳过图片本体并记录日志，不阻塞其余设置/账号导出
+    static let maxWallpaperBytes = 20 * 1024 * 1024
+
+    private enum Payload {
+        case legacy(settings: [String: Any])
+        case full(settings: [String: Any], accounts: [BiliCredential], activeMID: Int?, wallpaperData: Data?)
+    }
+
+    /// 与 SettingsStore.saveCustomWallpaper / customWallpaperURL 写入位置完全一致：Documents/custom-wallpaper.jpg
+    static var wallpaperFileURL: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent(wallpaperFileName)
+    }
+
+    /// 生成完整备份 JSON：settings（全部设置）+ accounts（BiliCredential 全部实际字段）+
+    /// activeAccountMid（当前激活账号，未登录为 null）+ customWallpaperBase64（如有合法自定义壁纸）+
+    /// format/exportedAt/appVersion。
+    static func exportFullBackup() -> Data? {
+        guard let legacyData = SettingsStore.shared.exportSettingsBackup(),
+              let legacyRoot = try? JSONSerialization.jsonObject(with: legacyData) as? [String: Any],
+              let settings = legacyRoot["settings"] as? [String: Any] else { return nil }
+        let accounts = CredentialStore.accounts
+        let accountObjects: [[String: Any]]
+        do {
+            let encoded = try JSONEncoder().encode(accounts)
+            accountObjects = (try JSONSerialization.jsonObject(with: encoded) as? [[String: Any]]) ?? []
+        } catch {
+            return nil
+        }
+        var payload: [String: Any] = [
+            "format": fullFormat,
+            "exportedAt": ISO8601DateFormatter().string(from: Date()),
+            "appVersion": AppVersion.display,
+            "settings": settings,
+            "accounts": accountObjects,
+        ]
+        if let active = CredentialStore.current {
+            payload["activeAccountMid"] = active.mid
+        } else {
+            payload["activeAccountMid"] = NSNull()
+        }
+        // 自定义壁纸本体：只有路径但图片已缺失时不写入字段，不影响其余备份内容
+        var wallpaperBytes = 0
+        if let wallpaperURL = SettingsStore.shared.customWallpaperURL {
+            if let values = try? wallpaperURL.resourceValues(forKeys: [.fileSizeKey]),
+               let fileSize = values.fileSize,
+               fileSize > 0,
+               fileSize <= maxWallpaperBytes,
+               let imageData = try? Data(contentsOf: wallpaperURL),
+               imageData.count == fileSize,
+               imageData.count >= 2,
+               imageData[imageData.startIndex] == 0xFF,
+               imageData[imageData.startIndex + 1] == 0xD8 {
+                payload["customWallpaperBase64"] = imageData.base64EncodedString()
+                payload["customWallpaperBytes"] = imageData.count
+                wallpaperBytes = imageData.count
+            } else {
+                NSLog("%@", "[Backup] wallpaper skipped (missing, unreadable, not JPEG or exceeds \(maxWallpaperBytes) bytes)")
+            }
+        }
+        guard let data = try? JSONSerialization.data(withJSONObject: payload, options: [.prettyPrinted, .sortedKeys]) else { return nil }
+        NSLog("%@", "[Backup] export full format=\(fullFormat) settings=\(settings.count) accounts=\(accountObjects.count) activeMid=\(CredentialStore.current?.mid ?? 0) wallpaperBytes=\(wallpaperBytes) bytes=\(data.count)")
+        return data
+    }
+
+    private static func parse(_ data: Data) throws -> Payload {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let format = root["format"] as? String else {
+            throw BiliBackupError.invalidFormat
+        }
+        if format == fullFormat {
+            guard let settings = root["settings"] as? [String: Any],
+                  let rawAccounts = root["accounts"] as? [Any] else {
+                throw BiliBackupError.invalidFormat
+            }
+            let accounts: [BiliCredential]
+            do {
+                let accountsData = try JSONSerialization.data(withJSONObject: rawAccounts, options: [])
+                accounts = try JSONDecoder().decode([BiliCredential].self, from: accountsData)
+            } catch {
+                throw BiliBackupError.invalidAccounts
+            }
+            let activeMID = (root["activeAccountMid"] as? NSNumber)?.intValue
+            let wallpaperData = try decodeWallpaper(from: root)
+            return .full(settings: settings, accounts: accounts, activeMID: activeMID, wallpaperData: wallpaperData)
+        } else if format == WebDAVClient.backupFormat {
+            guard let settings = root["settings"] as? [String: Any] else {
+                throw BiliBackupError.invalidFormat
+            }
+            return .legacy(settings: settings)
+        }
+        throw BiliBackupError.invalidFormat
+    }
+
+    /// 校验并解码自定义壁纸（可选字段）：限制大小、必须是合法 base64 且为 JPEG（SOI 0xFFD8）
+    private static func decodeWallpaper(from root: [String: Any]) throws -> Data? {
+        guard let raw = root["customWallpaperBase64"] as? String, !raw.isEmpty else { return nil }
+        // base64 字符数上限（防止超大字符串先解码占内存）
+        let maxBase64Length = ((maxWallpaperBytes + 2) / 3) * 4 + 8
+        guard raw.utf8.count <= maxBase64Length else { throw BiliBackupError.invalidWallpaper }
+        guard let data = Data(base64Encoded: raw, options: []),
+              !data.isEmpty,
+              data.count <= maxWallpaperBytes,
+              data.count >= 2,
+              data[data.startIndex] == 0xFF,
+              data[data.startIndex + 1] == 0xD8 else {
+            throw BiliBackupError.invalidWallpaper
+        }
+        return data
+    }
+
+    private static func validSettingsCount(_ settings: [String: Any]) -> Int {
+        let allowed = Set(SettingsStore.backupKeys)
+        return settings.filter { key, value in
+            allowed.contains(key) && (value is String || value is NSNumber || value is [Any])
+        }.count
+    }
+
+    /// 只解析校验并返回摘要（用于导入前确认弹窗）；不修改当前设置或账号。
+    static func preview(_ data: Data) throws -> BiliBackupPreview {
+        switch try parse(data) {
+        case .legacy(let settings):
+            return BiliBackupPreview(
+                format: WebDAVClient.backupFormat,
+                settingsCount: validSettingsCount(settings),
+                accountCount: 0,
+                activeMid: nil,
+                isLegacy: true,
+                hasWallpaper: false,
+                wallpaperBytes: 0
+            )
+        case .full(let settings, let accounts, let activeMID, let wallpaperData):
+            return BiliBackupPreview(
+                format: fullFormat,
+                settingsCount: validSettingsCount(settings),
+                accountCount: accounts.filter { $0.mid > 0 }.count,
+                activeMid: activeMID,
+                isLegacy: false,
+                hasWallpaper: wallpaperData != nil,
+                wallpaperBytes: wallpaperData?.count ?? 0
+            )
+        }
+    }
+
+    /// 应用备份：完整备份先写回全部账号到钥匙串（失败则不改内存/设置），再应用设置并重载；
+    /// 旧版仅设置备份只应用设置，不动当前账号。
+    @discardableResult
+    static func restore(_ data: Data) throws -> BiliBackupRestoreResult {
+        switch try parse(data) {
+        case .legacy(let settings):
+            let applied = SettingsStore.shared.applySettingsBackupDictionary(settings)
+            return BiliBackupRestoreResult(
+                isLegacy: true,
+                settingsApplied: applied,
+                accountsRestored: 0,
+                activeMid: CredentialStore.current?.mid,
+                wallpaperRestored: false
+            )
+        case .full(let settings, let accounts, let activeMID, let wallpaperData):
+            // 先预检壁纸可写（写临时文件）再动钥匙串，避免磁盘空间不足时只恢复了账号
+            var preflightURL: URL?
+            if let wallpaperData {
+                let directory = wallpaperFileURL.deletingLastPathComponent()
+                do {
+                    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                    let temp = directory.appendingPathComponent(".custom-wallpaper-restore-\(UUID().uuidString).tmp")
+                    try wallpaperData.write(to: temp, options: .atomic)
+                    preflightURL = temp
+                } catch {
+                    throw BiliBackupError.wallpaperWriteFailed
+                }
+            }
+            defer {
+                if let preflightURL { try? FileManager.default.removeItem(at: preflightURL) }
+            }
+            guard CredentialStore.restoreBackup(accounts: accounts, activeMID: activeMID) else {
+                throw BiliBackupError.credentialWriteFailed
+            }
+            var adjustedSettings = settings
+            var wallpaperRestored = false
+            if let wallpaperData {
+                do {
+                    try wallpaperData.write(to: wallpaperFileURL, options: .atomic)
+                } catch {
+                    throw BiliBackupError.wallpaperWriteFailed
+                }
+                // 无论备份里记录的原路径叫什么，都统一回写到 saveCustomWallpaper 使用的文件名
+                adjustedSettings["customWallpaperPath"] = wallpaperFileName
+                wallpaperRestored = true
+            }
+            let applied = SettingsStore.shared.applySettingsBackupDictionary(adjustedSettings)
+            NSLog("%@", "[Backup] restored full settings=\(applied) accounts=\(CredentialStore.accounts.count) activeMid=\(CredentialStore.current?.mid ?? 0) wallpaperBytes=\(wallpaperRestored ? wallpaperData?.count ?? 0 : 0)")
+            return BiliBackupRestoreResult(
+                isLegacy: false,
+                settingsApplied: applied,
+                accountsRestored: CredentialStore.accounts.count,
+                activeMid: CredentialStore.current?.mid,
+                wallpaperRestored: wallpaperRestored
+            )
+        }
+    }
+
+    /// 只读诊断：导出完整备份并返回预览摘要（不修改设置、账号或壁纸文件，不打印任何凭据内容）
+    static func probeSummary() -> String {
+        guard let data = exportFullBackup() else {
+            let line = "probe=backup-export-failed"
+            NSLog("%@", "[Backup] \(line)")
+            return line
+        }
+        do {
+            let p = try preview(data)
+            let line = "probe=backup format=\(p.format) settings=\(p.settingsCount) accounts=\(p.accountCount) wallpaper=\(p.hasWallpaper) wallpaperBytes=\(p.wallpaperBytes) totalBytes=\(data.count)"
+            NSLog("%@", "[Backup] \(line)")
+            return line
+        } catch {
+            let line = "probe=backup-preview-failed error=\(error.localizedDescription)"
+            NSLog("%@", "[Backup] \(line)")
+            return line
+        }
+    }
+
+    /// 仅诊断：导出当前状态后立即还原同一份备份，验证完整恢复链条（不导入外部文件、不打印凭据）
+    static func probeRestoreRoundTrip() -> String {
+        guard let data = exportFullBackup() else {
+            let line = "probe=restore-export-failed"
+            NSLog("%@", "[Backup] \(line)")
+            return line
+        }
+        do {
+            let result = try restore(data)
+            let line = "probe=restore result=ok settings=\(result.settingsApplied) accounts=\(result.accountsRestored) activeMid=\(result.activeMid ?? 0) wallpaper=\(result.wallpaperRestored) bytes=\(data.count)"
+            NSLog("%@", "[Backup] \(line)")
+            return line
+        } catch {
+            let line = "probe=restore failed error=\(error.localizedDescription)"
+            NSLog("%@", "[Backup] \(line)")
+            return line
+        }
+    }
+}

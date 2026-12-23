@@ -68,6 +68,7 @@ struct DownloadsView: View {
         } message: {
             Text("将删除 \(DownloadManager.shared.finishedTasks.count) 个已下载视频的本地文件。")
         }
+        .edgeSwipeBack()
     }
 
     @ViewBuilder
@@ -80,7 +81,9 @@ struct DownloadsView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(task.video.title)
                             .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                         Text("\(task.quality) · \(stateLabel(task.state))")
                             .font(.caption2)
                             .foregroundStyle(.secondary)
@@ -164,7 +167,9 @@ struct DownloadsView: View {
                         .foregroundStyle(.green)
                     Text(group.title)
                         .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     Text("\(group.tasks.count) 个视频")
                         .font(.caption2)

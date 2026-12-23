@@ -52,6 +52,9 @@ struct PlayerView: View {
     @State private var showVolumeSlider = false
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
+    /// 用户主动 seek 的目标值：缓冲到位前固定显示目标，避免 timeObserver 用旧进度把进度条弹回
+    @State private var pendingSeekTarget: Double?
+    @State private var pendingSeekWatchdog: Task<Void, Never>?
     @State private var pipRequested = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -68,7 +71,7 @@ struct PlayerView: View {
     }
 
     private var displayedPosition: Double {
-        isScrubbing ? scrubValue : PlayerStore.shared.position
+        isScrubbing ? scrubValue : (pendingSeekTarget ?? PlayerStore.shared.position)
     }
 
     private var volumeSymbol: String {
@@ -170,8 +173,9 @@ struct PlayerView: View {
             }
 
             // 4. 自定义叠层控件（参考 ref_6235：左上工具胶囊、右上音量、中间三圆钮、底部进度条）
-            // 取流期间也保留控件，慢网下仍可直接全屏或重试
-            if !streamError {
+            // 加载提示显示期间让出画面，避免「正在获取视频…」与播放控件重叠；加载结束后按原有
+            // controlsVisible 与自动隐藏规则显示。
+            if !streamError, !isLoadingStream {
                 customControls
             }
 
@@ -297,6 +301,18 @@ struct PlayerView: View {
         }
         .onChange(of: playbackStarted) { _, started in
             if started { hideControlsLater() }
+        }
+        // UI 自动化探针：验证提交 seek 后进度条立即停在目标值、不回弹到旧进度
+        .onChange(of: playbackStarted) { _, started in
+            guard started, ProcessInfo.processInfo.arguments.contains("--probe-seek") else { return }
+            Task { @MainActor in
+                seekTo(60)
+                NSLog("%@", String(format: "[SeekProbe] submit displayed=%.2f pending=%.2f actual=%.2f", displayedPosition, pendingSeekTarget ?? -1, player.currentTime().seconds))
+                try? await Task.sleep(for: .milliseconds(200))
+                NSLog("%@", String(format: "[SeekProbe] t+0.2 displayed=%.2f pending=%.2f actual=%.2f", displayedPosition, pendingSeekTarget ?? -1, player.currentTime().seconds))
+                try? await Task.sleep(for: .seconds(2))
+                NSLog("%@", String(format: "[SeekProbe] t+2.2 displayed=%.2f pending=%.2f actual=%.2f", displayedPosition, pendingSeekTarget ?? -1, player.currentTime().seconds))
+            }
         }
         .onChange(of: selectedQuality) { _, _ in syncMenuBridge() }
         .onChange(of: audioQuality) { _, _ in syncMenuBridge() }
@@ -499,8 +515,8 @@ struct PlayerView: View {
                     Spacer(minLength: 0)
 
                     HStack(spacing: 26) {
-                        circleControl("gobackward.15", label: "后退 15 秒", size: 44) {
-                            seek(by: -15)
+                        circleControl("gobackward.10", label: "后退 10 秒", size: 44) {
+                            seek(by: -10)
                             revealControls()
                         }
                         circleControl(
@@ -514,8 +530,8 @@ struct PlayerView: View {
                         .onLongPressGesture(minimumDuration: 0.25, maximumDistance: 30, pressing: { pressing in
                             PlayerStore.shared.applyLongPressSpeed(pressing)
                         }, perform: {})
-                        circleControl("goforward.5", label: "前进 5 秒", size: 44) {
-                            seek(by: 5)
+                        circleControl("goforward.10", label: "前进 10 秒", size: 44) {
+                            seek(by: 10)
                             revealControls()
                         }
                     }
@@ -570,8 +586,7 @@ struct PlayerView: View {
                     ForEach(viewPoints) { vp in
                         Button {
                             let target = min(max(vp.from, 0), max(PlayerStore.shared.duration, 0))
-                            player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
-                            PlayerStore.shared.position = target
+                            seekTo(target)
                             showViewPointList = false
                             showNotice("已跳转到 \(timeText(Int(vp.from))) · \(vp.content)")
                             NSLog("%@", "[ViewPoint] seek content=\(vp.content) from=\(vp.from)")
@@ -623,9 +638,7 @@ struct PlayerView: View {
                     hideControlsTask?.cancel()
                 },
                 onCommit: { target in
-                    isScrubbing = false
-                    player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
-                    PlayerStore.shared.position = target
+                    seekTo(target)
                     revealControls()
                 }
             )
@@ -1079,8 +1092,7 @@ struct PlayerView: View {
             PlayerStore.shared.position = 0
         }
         if target > 0 {
-            _ = await player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
-            PlayerStore.shared.position = target
+            seekTo(target)
         }
         player.rate = PlayerStore.shared.isPlaying ? Float(PlayerStore.shared.speed) : 0
     }
@@ -1240,9 +1252,44 @@ struct PlayerView: View {
     private func seek(by delta: Double) {
         let current = player.currentTime().seconds.isFinite ? player.currentTime().seconds : PlayerStore.shared.position
         let target = min(max(current + delta, 0), max(PlayerStore.shared.duration, 0))
-        player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
-        PlayerStore.shared.position = target
+        seekTo(target)
         showNotice(delta >= 0 ? "快进 \(Int(delta.rounded())) 秒" : "快退 \(Int((-delta).rounded())) 秒")
+    }
+
+    /// 统一的用户 seek 入口：立即固定显示目标进度（pendingSeekTarget），用 0.3s 容差减少缓冲等待；
+    /// timeObserver 接近目标时清除 pending，6 秒看门狗防止 seek 失败永久卡在目标值。
+    private func seekTo(_ target: Double) {
+        let clamped = min(max(target, 0), max(PlayerStore.shared.duration, 0))
+        isScrubbing = false
+        pendingSeekTarget = clamped
+        PlayerStore.shared.position = clamped
+        player.seek(
+            to: CMTime(seconds: clamped, preferredTimescale: 600),
+            toleranceBefore: CMTime(seconds: 0.3, preferredTimescale: 600),
+            toleranceAfter: CMTime(seconds: 0.3, preferredTimescale: 600)
+        )
+        pendingSeekWatchdog?.cancel()
+        pendingSeekWatchdog = Task { @MainActor in
+            // 轮询等待 AVPlayer 实际到达目标（暂停时 timeObserver 不触发，仍需清除 pending）
+            for _ in 0..<60 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled else { return }
+                let actual = player.currentTime().seconds
+                if actual.isFinite, abs(actual - clamped) <= 0.6 {
+                    clearPendingSeek()
+                    return
+                }
+            }
+            guard !Task.isCancelled, pendingSeekTarget != nil else { return }
+            pendingSeekTarget = nil
+            NSLog("%@", "[Player] pendingSeek watchdog cleared target=\(clamped)")
+        }
+    }
+
+    private func clearPendingSeek() {
+        pendingSeekTarget = nil
+        pendingSeekWatchdog?.cancel()
+        pendingSeekWatchdog = nil
     }
 
     private func showNotice(_ message: String) {
@@ -1295,8 +1342,7 @@ struct PlayerView: View {
             lastSkipKey = key
             let target = segment.end + 0.15
             Task { @MainActor in
-                _ = await player.seek(to: CMTime(seconds: target, preferredTimescale: 600))
-                PlayerStore.shared.position = target
+                seekTo(target)
                 showNotice("已跳过 \(segment.label)")
             }
             return
@@ -1385,7 +1431,17 @@ struct PlayerView: View {
         timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { time in
             let seconds = time.seconds
             Task { @MainActor in
-                PlayerStore.shared.position = seconds
+                if let pending = pendingSeekTarget {
+                    if abs(seconds - pending) <= 0.6 {
+                        clearPendingSeek()
+                        PlayerStore.shared.position = seconds
+                    } else {
+                        // 缓冲未到位：保持目标进度，不让旧时间点把进度条弹回
+                        PlayerStore.shared.position = pending
+                    }
+                } else {
+                    PlayerStore.shared.position = seconds
+                }
                 if let size = player.currentItem?.presentationSize, size.width > 0, size.height > 0,
                    PlayerStore.shared.streamAspectRatio == nil {
                     PlayerStore.shared.streamAspectRatio = size.width / size.height
@@ -1415,6 +1471,7 @@ struct PlayerView: View {
     private func teardownPlayer() {
         loadWatchdog?.cancel()
         loadWatchdog = nil
+        clearPendingSeek()
         if let token = timeObserver {
             player.removeTimeObserver(token)
         }

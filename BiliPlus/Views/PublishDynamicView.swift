@@ -76,6 +76,9 @@ struct PublishDynamicView: View {
                                 Text(replyOptionLabel)
                                     .font(.subheadline)
                                     .foregroundStyle(.primary)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(nil)
+                                    .fixedSize(horizontal: false, vertical: true)
                                 Image(systemName: "chevron.down")
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(.secondary)
@@ -146,6 +149,7 @@ struct PublishDynamicView: View {
                 Task { await loadPickedImages(newItems) }
             }
         }
+        .edgeSwipeBack()
     }
 
     private var imageSection: some View {

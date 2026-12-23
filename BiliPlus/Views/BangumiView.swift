@@ -142,7 +142,9 @@ struct MovieFeedView: View {
                 Text(item.indexShow)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -348,12 +350,16 @@ struct BangumiDetailView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             Text(episode.title)
                                 .font(.caption.weight(.semibold))
-                                .lineLimit(1)
+                                .multilineTextAlignment(.center)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
                             if !episode.longTitle.isEmpty {
                                 Text(episode.longTitle)
                                     .font(.system(size: 10))
                                     .foregroundStyle(.secondary)
-                                    .lineLimit(1)
+                                    .multilineTextAlignment(.leading)
+                                    .lineLimit(nil)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
                         }
                         .foregroundStyle(selected ? SettingsStore.shared.accent.color : .primary)

@@ -40,6 +40,7 @@ struct FavoritePickerSheet: View {
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .presentationBackground(Color(uiColor: .systemGroupedBackground))
+        .edgeSwipeBack { onCancel() }
         .task { await load() }
     }
 
@@ -90,7 +91,9 @@ struct FavoritePickerSheet: View {
                                     Text(folder.title)
                                         .font(.subheadline.weight(.semibold))
                                         .foregroundStyle(.primary)
-                                        .lineLimit(1)
+                                        .multilineTextAlignment(.center)
+                                        .lineLimit(nil)
+                                        .fixedSize(horizontal: false, vertical: true)
                                     Text("\(folder.mediaCount) 个视频")
                                         .font(.caption2)
                                         .foregroundStyle(.secondary)

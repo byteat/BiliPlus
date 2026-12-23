@@ -234,7 +234,7 @@ struct GlassTabButton<Label: View>: View {
         // 始终是同一个 Button 身份（不要按 selected 走 if/else 换分支）：选中时只变 tint 颜色。
         // 之前分支切换会重建系统玻璃按钮，滑动/点击切换时系统玻璃把标签文字做出现/消失的缩放模糊，
         // 表现为文字大小跳变；单一身份后文字位置、字重、字号全程不变，仅颜色变化。
-        Button(action: action) { label() }
+        Button(action: action) { label().multilineTextAlignment(.center) }
             .buttonStyle(.glass)
             .tint(selected ? (accent ?? SettingsStore.shared.accent.color) : Color.primary)
             .controlSize(controlSize)
@@ -425,6 +425,62 @@ struct ListGlassCardSurface<S: InsettableShape>: View {
     }
 }
 
+/// 滚动列表内轻量玻璃按钮底：静态半透明填充 + 顶部微高光 + 细描边，零 `.glassEffect` 实时采样。
+/// 用于动态卡片内部按钮（关注、操作胶囊、内嵌视频/投票卡），解决逐卡多枚 real glass 在滚动时掉帧。
+/// `selected` 时按深浅色切换为强调色轻染/压暗，按压反馈由 PressableButtonStyle 提供。
+struct ListGlassPillSurface<S: InsettableShape>: View {
+    let shape: S
+    var selected: Bool = false
+    var accent: Color = SettingsStore.shared.accent.color
+    var highlightColor: Color = .primary
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    var body: some View {
+        if reduceTransparency {
+            shape.fill(
+                selected
+                    ? accent.opacity(0.26)
+                    : Color(uiColor: .secondarySystemGroupedBackground)
+            )
+        } else {
+            ZStack {
+                shape.fill(
+                    selected
+                        ? (colorScheme == .dark ? accent.opacity(0.82) : accent.opacity(0.14))
+                        : (colorScheme == .dark ? Color.white.opacity(0.07) : Color.white.opacity(0.34))
+                )
+                if selected {
+                    shape.fill(Color.black.opacity(colorScheme == .dark ? 0.22 : 0))
+                }
+                shape.fill(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(colorScheme == .dark ? 0.08 : 0.28),
+                            Color.white.opacity(0)
+                        ],
+                        startPoint: .top,
+                        endPoint: .center
+                    )
+                )
+            }
+            .overlay(
+                shape.stroke(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(colorScheme == .dark ? 0.24 : 0.70),
+                            Color.white.opacity(0.04)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 0.7
+                )
+            )
+        }
+    }
+}
+
 /// 内容卡片的液态玻璃底：与 GlassCard 同一套材质参数（半透明 tint + 真玻璃 + 浅色白提亮 / 深色压暗）。
 /// 供 GlassCard 与动态页等需要自定义圆角/内边距的卡片复用。
 struct GlassCardSurface<S: InsettableShape>: View {
@@ -521,6 +577,9 @@ struct SegmentedPills<T: Hashable & Identifiable>: View {
                         }) {
                             Text(label(item))
                                 .font(.subheadline.weight(.medium))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(nil)
+                                .fixedSize(horizontal: false, vertical: true)
                                 .padding(.horizontal, 4)
                                 .padding(.vertical, 3)
                                 .contentShape(Capsule())

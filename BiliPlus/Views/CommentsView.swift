@@ -295,7 +295,9 @@ struct CommentsView: View {
                         Text(comment.author)
                             .font(.body.weight(.semibold))
                             .foregroundStyle(comment.isUploader ? uploaderNameColor : Color.primary)
-                            .lineLimit(1)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                         LevelBadge(level: comment.level, isVip: comment.isVip)
                         if comment.isPinned {
                             Label("置顶", systemImage: "pin.fill")
@@ -444,7 +446,9 @@ struct CommentsView: View {
             if !text.isEmpty {
                 Text(text)
                     .font(.caption.weight(.medium))
-                    .lineLimit(1)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .foregroundStyle(active ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary.opacity(0.82))
@@ -506,7 +510,9 @@ struct CommentsView: View {
                     Text("回复 \(replyTo.author)")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
 
                 TextField(replyTo == nil ? "写下评论…" : "写下回复…", text: $draft)

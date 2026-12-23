@@ -7,7 +7,7 @@ struct DynamicContentView: View {
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             if !item.text.isEmpty {
                 Text(item.text)
                     .font(.body)
@@ -50,7 +50,9 @@ struct DynamicContentView: View {
                 Text(origin.author)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.primary)
-                    .lineLimit(1)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text("· \(origin.kindLabel)")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -73,9 +75,12 @@ struct DynamicContentView: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            ListGlassCardSurface(shape: RoundedRectangle(cornerRadius: 10, style: .continuous))
         )
-        .appSurfaceBorder(cornerRadius: 12)
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color(uiColor: .separator), lineWidth: 0.5)
+        )
     }
 
     // MARK: - 视频
@@ -84,7 +89,7 @@ struct DynamicContentView: View {
         NavigationLink(value: Route.video(video)) {
             HStack(spacing: 10) {
                 ZStack(alignment: .bottomTrailing) {
-                    CoverImage(url: video.coverURL, cornerRadius: 8, progress: VideoWatchProgress.fraction(for: video))
+                    CoverImage(url: video.coverURL, cornerRadius: 6, progress: VideoWatchProgress.fraction(for: video))
                         .frame(width: 112, height: 68)
                     if video.duration > 0 {
                         Text(video.durationLabel)
@@ -96,27 +101,41 @@ struct DynamicContentView: View {
                             .padding(4)
                     }
                 }
+                // 让标题占满至右侧箭头前的全部可用宽度再换行，不在右侧留大块空闲
                 VStack(alignment: .leading, spacing: 4) {
                     Text(video.title)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
+                        .multilineTextAlignment(.leading)
                         .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     if !video.uploader.name.isEmpty {
                         Text(video.uploader.name)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .layoutPriority(1)
                 Image(systemName: "chevron.right")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
+                    .padding(.leading, 2)
             }
             .padding(8)
-            // 可点击的视频内嵌卡：玻璃胶囊（按压缩放由 PressableButtonStyle 提供）
-            .liquidGlassButton(.rounded)
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            // 可点击的视频内嵌卡：与外层动态卡片同 24pt 弧度，静态轻量玻璃底避免逐卡实时采样掉帧
+            .background(
+                ListGlassCardSurface(shape: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color(uiColor: .separator), lineWidth: 0.5)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(PressableButtonStyle())
     }
@@ -144,8 +163,14 @@ struct DynamicContentView: View {
                     .foregroundStyle(.tertiary)
             }
             .padding(10)
-            .liquidGlassButton(.rounded)
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .background(
+                ListGlassCardSurface(shape: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .stroke(Color(uiColor: .separator), lineWidth: 0.5)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         .buttonStyle(PressableButtonStyle())
     }
@@ -155,7 +180,7 @@ struct DynamicContentView: View {
     private func liveCard(roomID: Int, title: String, coverURL: String?) -> some View {
         HStack(spacing: 10) {
             ZStack(alignment: .topLeading) {
-                CoverImage(url: coverURL ?? "", cornerRadius: 8, tapToZoom: true)
+                CoverImage(url: coverURL ?? "", cornerRadius: 6, tapToZoom: true)
                     .frame(width: 112, height: 68)
                 Text("直播中")
                     .font(.system(size: 10, weight: .bold))
@@ -178,9 +203,12 @@ struct DynamicContentView: View {
         }
         .padding(8)
         .background(
-            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            ListGlassCardSurface(shape: RoundedRectangle(cornerRadius: 10, style: .continuous))
         )
-        .appSurfaceBorder(cornerRadius: 12)
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color(uiColor: .separator), lineWidth: 0.5)
+        )
     }
 
     // MARK: - 专栏
@@ -188,7 +216,7 @@ struct DynamicContentView: View {
     private func articleCard(title: String, coverURL: String?) -> some View {
         HStack(spacing: 10) {
             if let coverURL, !coverURL.isEmpty {
-                CoverImage(url: coverURL, cornerRadius: 8, tapToZoom: true)
+                CoverImage(url: coverURL, cornerRadius: 6, tapToZoom: true)
                     .frame(width: 112, height: 68)
             }
             VStack(alignment: .leading, spacing: 4) {
@@ -204,9 +232,12 @@ struct DynamicContentView: View {
         }
         .padding(8)
         .background(
-            GlassCardSurface(shape: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            ListGlassCardSurface(shape: RoundedRectangle(cornerRadius: 10, style: .continuous))
         )
-        .appSurfaceBorder(cornerRadius: 12)
+        .overlay(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .stroke(Color(uiColor: .separator), lineWidth: 0.5)
+        )
     }
 }
 
@@ -233,8 +264,8 @@ struct DynamicImageGrid: View {
                         CoverImage(url: url, cornerRadius: 8, expand: false)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                     )
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .onTapGesture { ImageLightboxState.shared.present(urls: shown, index: index) }
                     .overlay(alignment: .bottomTrailing) {
                         if index == 8 && urls.count > 9 {
@@ -375,7 +406,9 @@ struct DynamicVoteView: View {
                     Text(option.optDesc ?? "选项 \(idx)")
                         .font(.subheadline)
                         .foregroundStyle(.primary)
-                        .multilineTextAlignment(.leading)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
                     Spacer()
                     if showResult {
                         Text("\(Int((ratio * 100).rounded()))% · \(option.cnt ?? 0)")
@@ -397,8 +430,14 @@ struct DynamicVoteView: View {
             }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            // 投票选项：可交互玻璃表面，已选项为强调色轻染胶囊
-            .liquidGlassButton(.rounded, selected: chosen, accent: SettingsStore.shared.accent.color)
+            // 投票选项：静态轻量玻璃底，已选项为强调色轻染（不实时采样）
+            .background(
+                ListGlassPillSurface(
+                    shape: RoundedRectangle(cornerRadius: 18, style: .continuous),
+                    selected: chosen,
+                    accent: SettingsStore.shared.accent.color
+                )
+            )
         }
         .buttonStyle(PressableButtonStyle())
     }

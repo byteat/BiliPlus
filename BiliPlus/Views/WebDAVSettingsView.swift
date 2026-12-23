@@ -1,9 +1,25 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// 设置 → WebDAV：配置 WebDAV 服务器，测试连接，把 App 设置备份到 WebDAV 或从备份恢复。
-/// 对应 PiliPlus「WebDAV 设置」（地址 / 用户 / 密码 / 目录 + 备份 / 恢复）。
-/// 凭据只保存在钥匙串，界面不回显已保存密码，日志不打印密码或 Authorization。
+/// 设置 → 备份与恢复。
+/// 备份方式可选「本地文件」或「WebDAV」；两者使用同一份完整备份（全部设置 + 全部账号登录凭据 + 当前激活账号）。
+/// 导出含明文凭据，导出/上传与导入/恢复前都必须确认；日志不打印任何凭据内容。
+/// WebDAV 配置仍只把密码存钥匙串，界面不回显已保存密码。
 struct WebDAVSettingsView: View {
+    private enum BackupMethod: String, CaseIterable, Identifiable {
+        case local = "本地文件"
+        case webdav = "WebDAV"
+        var id: String { rawValue }
+    }
+
+    private enum BackupAlert: String, Identifiable {
+        case exportConfirm
+        case importConfirm
+        case clearWebDAV
+        var id: String { rawValue }
+    }
+
+    @State private var method: BackupMethod = .webdav
     @State private var serverURL = ""
     @State private var username = ""
     @State private var password = ""
@@ -12,186 +28,23 @@ struct WebDAVSettingsView: View {
     @State private var busy = false
     @State private var statusText = ""
     @State private var statusIsError = false
-    @State private var showClearConfirm = false
+    @State private var activeAlert: BackupAlert?
+    @State private var pendingImportData: Data?
+    @State private var pendingPreview: BiliBackupPreview?
+    @State private var shareURL: URL?
+    @State private var showShareSheet = false
+    @State private var showImporter = false
 
     var body: some View {
-        SettingsPageScaffold(title: "WebDAV 备份") {
-            SettingsGroup {
-                fieldRow(title: "地址", prompt: "https://dav.example.com/dav") {
-                    TextField("https://dav.example.com/dav", text: $serverURL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .multilineTextAlignment(.trailing)
-                        .accessibilityIdentifier("webdav-url")
-                }
-                RowDivider()
-                fieldRow(title: "用户", prompt: "用户名") {
-                    TextField("用户名", text: $username)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .multilineTextAlignment(.trailing)
-                        .accessibilityIdentifier("webdav-user")
-                }
-                RowDivider()
-                fieldRow(title: "密码", prompt: "密码") {
-                    SecureField(hasStoredPassword ? "已保存（留空沿用）" : "密码", text: $password)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .multilineTextAlignment(.trailing)
-                        .accessibilityIdentifier("webdav-password")
-                }
-                RowDivider()
-                fieldRow(title: "目录", prompt: "BiliPlus") {
-                    TextField("BiliPlus", text: $directory)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .multilineTextAlignment(.trailing)
-                        .accessibilityIdentifier("webdav-dir")
-                }
-            }
+        SettingsPageScaffold(title: "备份与恢复") {
+            SectionHeader(title: "备份方式")
+            SegmentedPills(items: BackupMethod.allCases, label: { $0.rawValue }, selection: $method)
+                .accessibilityIdentifier("backup-method-picker")
 
-            // 配置操作：由「玻璃分组 + 纯文字行」改为每行一枚原生玻璃按钮（常态通透、按下/长按为系统交互式玻璃），
-            // 同组按钮放进 GlassEffectContainer 由系统统一采样、融合与动画
-            GlassEffectContainer(spacing: 8) {
-                VStack(spacing: 8) {
-                    Button {
-                        saveConfig()
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "key.fill")
-                                .foregroundStyle(SettingsStore.shared.accent.color)
-                            Text("保存配置到钥匙串")
-                            Spacer()
-                        }
-                        // 玻璃按钮的文字保持主色、图标用强调色，符合原生「玻璃中性 + 少量强调色」预算
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 46)
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.roundedRectangle(radius: 16))
-                    // 玻璃按钮继承全局强调色会把整页按钮都染成粉色；显式用 primary 让玻璃与文字保持原生中性
-                    .tint(.primary)
-                    .disabled(busy)
-                    Button {
-                        runConnectionTest()
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "antenna.radiowaves.left.and.right")
-                                .foregroundStyle(SettingsStore.shared.accent.color)
-                            Text("测试连接")
-                            Spacer()
-                            if busy { ProgressView().controlSize(.small) }
-                        }
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 46)
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.roundedRectangle(radius: 16))
-                    // 玻璃按钮继承全局强调色会把整页按钮都染成粉色；显式用 primary 让玻璃与文字保持原生中性
-                    .tint(.primary)
-                    .disabled(busy)
-                    .accessibilityIdentifier("webdav-test")
-                }
-            }
-
-            SectionHeader(title: "备份与恢复")
-            // 四个备份/恢复操作各用一枚原生玻璃按钮；危险操作保留 destructive 语义（系统红色文字）
-            GlassEffectContainer(spacing: 8) {
-                VStack(spacing: 8) {
-                    Button {
-                        backupToWebDAV()
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "icloud.and.arrow.up")
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("备份设置到 WebDAV")
-                                Text("上传 biliplus_settings_ios.json（仅设置项，不含登录凭证、下载任务与播放记录）")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                        }
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .frame(minHeight: 46)
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.roundedRectangle(radius: 16))
-                    // 玻璃按钮继承全局强调色会把整页按钮都染成粉色；显式用 primary 让玻璃与文字保持原生中性
-                    .tint(.primary)
-                    .disabled(busy)
-                    .accessibilityIdentifier("webdav-backup")
-                    Button {
-                        restoreFromWebDAV()
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "icloud.and.arrow.down")
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("从 WebDAV 恢复设置")
-                                Text("下载备份并立即应用，未知字段会被忽略")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                        }
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .frame(minHeight: 46)
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.roundedRectangle(radius: 16))
-                    // 玻璃按钮继承全局强调色会把整页按钮都染成粉色；显式用 primary 让玻璃与文字保持原生中性
-                    .tint(.primary)
-                    .disabled(busy)
-                    .accessibilityIdentifier("webdav-restore")
-                    Button(role: .destructive) {
-                        showClearConfirm = true
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "trash")
-                            Text("清除 WebDAV 配置")
-                            Spacer()
-                        }
-                        // 破坏性操作保留系统红色语义
-                        .foregroundStyle(.red)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 46)
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.roundedRectangle(radius: 16))
-                    // 玻璃按钮继承全局强调色会把整页按钮都染成粉色；显式用 primary 让玻璃与文字保持原生中性
-                    .tint(.primary)
-                    .disabled(busy)
-                    Button {
-                        runSelfCheck()
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "checklist")
-                            Text("本地备份格式自检")
-                            Spacer()
-                        }
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 14)
-                        .frame(minHeight: 46)
-                        .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.roundedRectangle(radius: 16))
-                    // 玻璃按钮继承全局强调色会把整页按钮都染成粉色；显式用 primary 让玻璃与文字保持原生中性
-                    .tint(.primary)
-                    .disabled(busy)
-                    .accessibilityIdentifier("webdav-selfcheck")
-                }
+            if method == .local {
+                localSection
+            } else {
+                webDAVSection
             }
 
             if !statusText.isEmpty {
@@ -202,14 +55,29 @@ struct WebDAVSettingsView: View {
                         Text(statusText)
                             .font(.footnote)
                             .foregroundStyle(statusIsError ? .primary : .secondary)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("webdav-status")
                     }
                     .padding(14)
                 }
             }
-
-            SettingsFooterText(text: "地址、用户名与目录存本机；密码仅保存在系统钥匙串，不写日志、不上传到 B 站。备份文件格式 biliplus.settings.v1，与 PiliPlus 的设置备份同为 JSON（文件名不同，互不通用）。")
+        }
+        .fileImporter(
+            isPresented: $showImporter,
+            allowedContentTypes: [.json, .data]
+        ) { result in
+            handleImportedFile(result)
+        }
+        .sheet(isPresented: $showShareSheet, onDismiss: cleanupSharedFile) {
+            if let shareURL {
+                NativeShareSheet(items: [shareURL])
+            }
+        }
+        .alert(item: $activeAlert) { kind in
+            makeAlert(kind)
         }
         .onAppear {
             let cfg = WebDAVConfigStore.current
@@ -218,21 +86,325 @@ struct WebDAVSettingsView: View {
             if directory.isEmpty || directory == "BiliPlus" { directory = cfg.directory.isEmpty ? "BiliPlus" : cfg.directory }
             hasStoredPassword = !cfg.password.isEmpty
         }
-        .alert("清除 WebDAV 配置？", isPresented: $showClearConfirm) {
-            Button("清除", role: .destructive) {
-                WebDAVConfigStore.clear()
-                serverURL = ""
-                username = ""
-                password = ""
-                directory = "BiliPlus"
-                hasStoredPassword = false
-                setStatus("已清除本机保存的 WebDAV 配置（服务器上的备份文件不受影响）", error: false)
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("只删除本机钥匙串中的地址、用户名与密码。")
+        .onDisappear {
+            cleanupSharedFile()
+            pendingImportData = nil
+            pendingPreview = nil
         }
     }
+
+    // MARK: - 本地文件方式
+
+    @ViewBuilder
+    private var localSection: some View {
+        SectionHeader(title: "本地导出 / 导入")
+        GlassEffectContainer(spacing: 8) {
+            VStack(spacing: 8) {
+                Button {
+                    activeAlert = .exportConfirm
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "square.and.arrow.up")
+                            .foregroundStyle(SettingsStore.shared.accent.color)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("导出完整备份")
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("生成 JSON 文件并通过系统面板保存/分享（全部设置、自定义壁纸与 \(CredentialStore.accounts.count) 个账号的登录凭据）")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 46)
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .tint(.primary)
+                .disabled(busy)
+                .accessibilityIdentifier("backup-local-export")
+
+                Button {
+                    showImporter = true
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "square.and.arrow.down")
+                            .foregroundStyle(SettingsStore.shared.accent.color)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("从本地文件导入")
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("选择 JSON 备份文件恢复；恢复前先校验并确认覆盖")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 46)
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .tint(.primary)
+                .disabled(busy)
+                .accessibilityIdentifier("backup-local-import")
+            }
+        }
+        SettingsFooterText(text: "完整备份为 biliplus.backup.v2 JSON：包含全部设置项、自定义壁纸图片（Documents/custom-wallpaper.jpg，base64，上限 20MB）、所有已保存账号的登录凭据（SESSDATA、bili_jct、DedeUserID、access_key、refresh_token 等实际字段）与当前激活账号。导出文件是明文，请妥善保管，不要分享给不可信的人；恢复会覆盖当前设置与账号，并把备份中的壁纸写回 Documents/custom-wallpaper.jpg。旧版 biliplus.settings.v1 仅设置备份仍可导入，只恢复设置，不改动当前账号。")
+    }
+
+    // MARK: - WebDAV 方式
+
+    @ViewBuilder
+    private var webDAVSection: some View {
+        SectionHeader(title: "WebDAV 服务器")
+        SettingsGroup {
+            fieldRow(title: "地址", prompt: "https://dav.example.com/dav") {
+                TextField("https://dav.example.com/dav", text: $serverURL)
+                    .keyboardType(.URL)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityIdentifier("webdav-url")
+            }
+            RowDivider()
+            fieldRow(title: "用户", prompt: "用户名") {
+                TextField("用户名", text: $username)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityIdentifier("webdav-user")
+            }
+            RowDivider()
+            fieldRow(title: "密码", prompt: "密码") {
+                SecureField(hasStoredPassword ? "已保存（留空沿用）" : "密码", text: $password)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityIdentifier("webdav-password")
+            }
+            RowDivider()
+            fieldRow(title: "目录", prompt: "BiliPlus") {
+                TextField("BiliPlus", text: $directory)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityIdentifier("webdav-dir")
+            }
+        }
+
+        GlassEffectContainer(spacing: 8) {
+            VStack(spacing: 8) {
+                Button {
+                    saveConfig()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "key.fill")
+                            .foregroundStyle(SettingsStore.shared.accent.color)
+                        Text("保存配置到钥匙串")
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 46)
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .tint(.primary)
+                .disabled(busy)
+
+                Button {
+                    runConnectionTest()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "antenna.radiowaves.left.and.right")
+                            .foregroundStyle(SettingsStore.shared.accent.color)
+                        Text("测试连接")
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        if busy { ProgressView().controlSize(.small) }
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 46)
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .tint(.primary)
+                .disabled(busy)
+                .accessibilityIdentifier("webdav-test")
+            }
+        }
+
+        SectionHeader(title: "备份与恢复")
+        GlassEffectContainer(spacing: 8) {
+            VStack(spacing: 8) {
+                Button {
+                    activeAlert = .exportConfirm
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "icloud.and.arrow.up")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("备份到 WebDAV（完整备份）")
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("上传 biliplus_settings_ios.json（全部设置、自定义壁纸 + \(CredentialStore.accounts.count) 个账号的登录凭据，含明文）")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 46)
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .tint(.primary)
+                .disabled(busy)
+                .accessibilityIdentifier("webdav-backup")
+
+                Button {
+                    requestRestoreFromWebDAV()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "icloud.and.arrow.down")
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("从 WebDAV 恢复")
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Text("下载备份，校验后确认覆盖；兼容旧版仅设置备份")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer()
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .frame(minHeight: 46)
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .tint(.primary)
+                .disabled(busy)
+                .accessibilityIdentifier("webdav-restore")
+
+                Button {
+                    runSelfCheck()
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "checklist")
+                        Text("本地备份格式自检")
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                    }
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 46)
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .tint(.primary)
+                .disabled(busy)
+                .accessibilityIdentifier("webdav-selfcheck")
+
+                Button(role: .destructive) {
+                    activeAlert = .clearWebDAV
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "trash")
+                        Text("清除 WebDAV 配置")
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                    }
+                    .foregroundStyle(.red)
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 46)
+                    .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.roundedRectangle(radius: 16))
+                .tint(.primary)
+                .disabled(busy)
+            }
+        }
+        SettingsFooterText(text: "WebDAV 上传/下载与本地文件使用同一份完整备份（全部设置 + 自定义壁纸图片 + 全部账号登录凭据 + 当前激活账号），包含明文凭据，请使用可信的私有服务器。地址、用户名与目录存本机；密码仅保存在系统钥匙串，不写日志、不上传到 B 站。旧版 biliplus.settings.v1 仅设置备份仍可恢复。")
+    }
+
+    // MARK: - 确认弹窗
+
+    private func makeAlert(_ kind: BackupAlert) -> Alert {
+        switch kind {
+        case .exportConfirm:
+            let count = CredentialStore.accounts.count
+            let isLocal = method == .local
+            return Alert(
+                title: Text(isLocal ? "确认导出完整备份？" : "确认上传完整备份到 WebDAV？"),
+                message: Text("备份包含全部设置、自定义壁纸图片（如已设置）以及 \(count) 个已保存账号的明文登录凭据（Cookie 等）。请妥善保管备份文件，不要分享给不可信的人。"),
+                primaryButton: .default(Text(isLocal ? "导出" : "上传")) { performExport() },
+                secondaryButton: .cancel(Text("取消"))
+            )
+        case .importConfirm:
+            let preview = pendingPreview
+            let isLegacy = preview?.isLegacy ?? true
+            let accountsText = isLegacy
+                ? "仅恢复设置，不修改当前账号"
+                : "恢复 \(preview?.accountCount ?? 0) 个账号并切换为备份中的激活账号"
+            let wallpaperText: String
+            if let preview, !preview.isLegacy {
+                wallpaperText = preview.hasWallpaper
+                    ? "，并写入自定义壁纸（\(preview.wallpaperBytes) 字节）"
+                    : "（备份未含自定义壁纸图片）"
+            } else {
+                wallpaperText = ""
+            }
+            return Alert(
+                title: Text("确认覆盖并恢复备份？"),
+                message: Text("将覆盖当前设置（可应用 \(preview?.settingsCount ?? 0) 项）\(wallpaperText)与账号数据：\(accountsText)。此操作不可撤销。"),
+                primaryButton: .destructive(Text("覆盖并恢复")) { applyPendingImport() },
+                secondaryButton: .cancel(Text("取消")) {
+                    pendingImportData = nil
+                    pendingPreview = nil
+                }
+            )
+        case .clearWebDAV:
+            return Alert(
+                title: Text("清除 WebDAV 配置？"),
+                message: Text("只删除本机钥匙串中的地址、用户名与密码。"),
+                primaryButton: .destructive(Text("清除")) { clearWebDAVConfig() },
+                secondaryButton: .cancel(Text("取消"))
+            )
+        }
+    }
+
+    // MARK: - 表单
 
     @ViewBuilder
     private func fieldRow<Field: View>(title: String, prompt: String, @ViewBuilder field: () -> Field) -> some View {
@@ -248,7 +420,7 @@ struct WebDAVSettingsView: View {
         .frame(minHeight: 46)
     }
 
-    // MARK: - 操作
+    // MARK: - WebDAV 配置
 
     private var currentConfig: WebDAVConfig {
         var cfg = WebDAVConfig(
@@ -257,7 +429,6 @@ struct WebDAVSettingsView: View {
             password: password,
             directory: directory
         )
-        // 用户未重新输入密码时沿用钥匙串里已保存的密码
         if password.isEmpty {
             cfg.password = WebDAVConfigStore.current.password
         }
@@ -267,7 +438,7 @@ struct WebDAVSettingsView: View {
     private func setStatus(_ text: String, error: Bool) {
         statusText = text
         statusIsError = error
-        NSLog("%@", "[WebDAV] ui status error=\(error) text=\(text)")
+        NSLog("%@", "[Backup] ui status error=\(error) text=\(text)")
     }
 
     @MainActor
@@ -308,13 +479,50 @@ struct WebDAVSettingsView: View {
         }
     }
 
-    private func backupToWebDAV() {
+    private func clearWebDAVConfig() {
+        WebDAVConfigStore.clear()
+        serverURL = ""
+        username = ""
+        password = ""
+        directory = "BiliPlus"
+        hasStoredPassword = false
+        setStatus("已清除本机保存的 WebDAV 配置（服务器上的备份文件不受影响）", error: false)
+    }
+
+    // MARK: - 导出（本地 / WebDAV）
+
+    @MainActor
+    private func performExport() {
         guard !busy else { return }
+        if method == .local {
+            guard let data = BiliBackupService.exportFullBackup() else {
+                setStatus("导出失败：无法生成完整备份", error: true)
+                return
+            }
+            let formatter = DateFormatter()
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyyMMdd-HHmmss"
+            let url = FileManager.default.temporaryDirectory
+                .appendingPathComponent("BiliPlus-Backup-\(formatter.string(from: Date())).json")
+            do {
+                try data.write(to: url, options: .atomic)
+                cleanupSharedFile()
+                shareURL = url
+                showShareSheet = true
+                let wallpaperNote = wallpaperSummary(data)
+                setStatus("已生成完整备份（\(data.count) 字节，含 \(SettingsStore.backupKeys.count) 项设置\(wallpaperNote)与 \(CredentialStore.accounts.count) 个账号凭据）。请在系统分享面板中选择保存到文件或发送方式。", error: false)
+            } catch {
+                setStatus("写入备份文件失败：\(error.localizedDescription)", error: true)
+            }
+            return
+        }
         let cfg = currentConfig
         guard cfg.isConfigured else { setStatus(WebDAVError.invalidConfig.localizedDescription, error: true); return }
         _ = WebDAVConfigStore.save(cfg)
-        guard let payload = SettingsStore.shared.exportSettingsBackup() else {
-            setStatus("导出设置失败", error: true)
+        hasStoredPassword = !cfg.password.isEmpty
+        password = ""
+        guard let payload = BiliBackupService.exportFullBackup() else {
+            setStatus("导出失败：无法生成完整备份", error: true)
             return
         }
         busy = true
@@ -324,15 +532,33 @@ struct WebDAVSettingsView: View {
             do {
                 let client = WebDAVClient(config: cfg)
                 try await client.uploadSettingsBackup(payload)
-                let keys = Self.backupKeysDescription(payload)
-                setStatus("备份成功：已上传 \(WebDAVClient.backupFileName)（\(payload.count) 字节，\(keys)）", error: false)
+                let wallpaperNote = wallpaperSummary(payload)
+                setStatus("备份成功：已上传 \(WebDAVClient.backupFileName)（\(payload.count) 字节，含 \(SettingsStore.backupKeys.count) 项设置\(wallpaperNote)与 \(CredentialStore.accounts.count) 个账号凭据）", error: false)
             } catch {
                 setStatus("备份失败：\(error.localizedDescription)", error: true)
             }
         }
     }
 
-    private func restoreFromWebDAV() {
+    // MARK: - 导入（本地 / WebDAV）
+
+    private func handleImportedFile(_ result: Result<URL, Error>) {
+        switch result {
+        case .failure(let error):
+            setStatus("读取备份文件失败：\(error.localizedDescription)", error: true)
+        case .success(let url):
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url)
+                prepareImport(data)
+            } catch {
+                setStatus("读取备份文件失败：\(error.localizedDescription)", error: true)
+            }
+        }
+    }
+
+    private func requestRestoreFromWebDAV() {
         guard !busy else { return }
         let cfg = currentConfig
         guard cfg.isConfigured else { setStatus(WebDAVError.invalidConfig.localizedDescription, error: true); return }
@@ -343,42 +569,78 @@ struct WebDAVSettingsView: View {
             do {
                 let client = WebDAVClient(config: cfg)
                 let data = try await client.downloadSettingsBackup()
-                let count = try SettingsStore.shared.importSettingsBackup(data)
-                setStatus("恢复成功：已应用 \(count) 项设置并立即生效", error: false)
+                prepareImport(data)
             } catch {
                 setStatus("恢复失败：\(error.localizedDescription)", error: true)
             }
         }
     }
 
-    /// 不依赖网络的格式自检：导出 → 确认包含 format 与白名单键 → 重新导入应得到同样键数
+    @MainActor
+    private func prepareImport(_ data: Data) {
+        do {
+            let preview = try BiliBackupService.preview(data)
+            pendingImportData = data
+            pendingPreview = preview
+            activeAlert = .importConfirm
+            NSLog("%@", "[Backup] prepared import format=\(preview.format) settings=\(preview.settingsCount) accounts=\(preview.accountCount) legacy=\(preview.isLegacy) bytes=\(data.count)")
+        } catch {
+            pendingImportData = nil
+            pendingPreview = nil
+            setStatus("导入失败：\(error.localizedDescription)", error: true)
+        }
+    }
+
+    @MainActor
+    private func applyPendingImport() {
+        guard let data = pendingImportData else { return }
+        pendingImportData = nil
+        pendingPreview = nil
+        do {
+            let result = try BiliBackupService.restore(data)
+            if result.isLegacy {
+                setStatus("恢复成功：已应用 \(result.settingsApplied) 项设置（旧版仅设置备份，账号未改动）", error: false)
+            } else {
+                let wallpaperNote = result.wallpaperRestored ? "，已写回自定义壁纸" : ""
+                setStatus("恢复成功：已应用 \(result.settingsApplied) 项设置\(wallpaperNote)，恢复 \(result.accountsRestored) 个账号（当前激活账号 \(result.activeMid ?? 0)）", error: false)
+                Task { await AccountStore.shared.reloadAfterRestore() }
+            }
+        } catch {
+            setStatus("恢复失败：\(error.localizedDescription)", error: true)
+        }
+    }
+
+    /// 不依赖网络的格式自检：导出完整备份 → 校验可解析 → 报告设置/账号数量；不覆盖当前数据。
     private func runSelfCheck() {
         guard !busy else { return }
         busy = true
         Task { @MainActor in
             defer { busy = false }
-            guard let data = SettingsStore.shared.exportSettingsBackup(),
-                  let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-                  let settings = root["settings"] as? [String: Any] else {
-                setStatus("自检失败：无法导出设置", error: true)
+            guard let data = BiliBackupService.exportFullBackup() else {
+                setStatus("自检失败：无法导出完整备份", error: true)
                 return
             }
             do {
-                let count = try SettingsStore.shared.importSettingsBackup(data)
-                let allAllowed = settings.keys.allSatisfy { key in Self.backupKeys.contains(key) }
-                setStatus("自检通过：format=\(WebDAVClient.backupFormat)，导出 \(settings.count) 项，恢复应用 \(count) 项，全部在白名单内=\(allAllowed)", error: false)
+                let preview = try BiliBackupService.preview(data)
+                let wallpaperNote = preview.hasWallpaper ? "有（\(preview.wallpaperBytes) 字节）" : "无"
+                setStatus("自检通过：format=\(preview.format)，设置 \(preview.settingsCount) 项，账号 \(preview.accountCount) 个，当前激活账号 mid \(preview.activeMid ?? 0)，自定义壁纸=\(wallpaperNote)，\(data.count) 字节", error: false)
             } catch {
                 setStatus("自检失败：\(error.localizedDescription)", error: true)
             }
         }
     }
 
-    private static var backupKeys: [String] { SettingsStore.backupKeys }
+    private func cleanupSharedFile() {
+        if let shareURL {
+            try? FileManager.default.removeItem(at: shareURL)
+        }
+        shareURL = nil
+    }
 
-    /// 仅读取备份文件的本地预览（不打印任何敏感内容；设置项本身非敏感）
-    private static func backupKeysDescription(_ data: Data) -> String {
-        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let settings = root["settings"] as? [String: Any] else { return "format=unknown" }
-        return "format=\(root["format"] as? String ?? "unknown")，\(settings.count) 项设置"
+    private func wallpaperSummary(_ data: Data) -> String {
+        guard let preview = try? BiliBackupService.preview(data), preview.hasWallpaper else {
+            return "、未含自定义壁纸"
+        }
+        return "、自定义壁纸 \(preview.wallpaperBytes) 字节"
     }
 }
