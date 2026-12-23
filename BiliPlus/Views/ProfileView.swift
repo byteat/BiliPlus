@@ -116,6 +116,8 @@ struct ProfileView: View {
             .accessibilityLabel("设置")
             .accessibilityIdentifier("profile-settings-button")
         }
+        // 微调 1pt：与动态页/稍后再看/首页顶栏中心 89pt 对齐
+        .padding(.top, 1)
     }
 
     // MARK: - 资料卡（头像、昵称 + 等级徽标、硬币/经验与进度条、数据行）

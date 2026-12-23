@@ -259,7 +259,7 @@ struct HomeView: View {
             .accessibilityLabel("搜索")
             .accessibilityIdentifier("top-search-button")
         }
-        .padding(.vertical, 2)
+        // 不再额外加垂直 padding，避免整行中心被推低到 92pt；与动态页搜索/发布、稍后再看工具按钮中心 89pt 对齐
     }
 
     @ViewBuilder
@@ -290,7 +290,8 @@ struct HomeView: View {
                 }
             }
             .scrollClipDisabled()
-            .frame(height: 48, alignment: .leading)
+            // 与动态页/稍后再看/我的顶部控件同一垂直中心：安全区顶部 62 + 4 间距 + 46/2 = 89pt
+            .frame(height: 46, alignment: .leading)
         }
     }
 

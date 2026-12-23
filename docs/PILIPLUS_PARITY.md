@@ -608,3 +608,9 @@
 | 从 Dock 进入动态页 / 综合·视频·追番切换自动刷新最新 | `DynamicFeedStore.refresh()` 加 `guard !isLoading` 防重入，开始时立即 `hasNewDynamics=false` 再 `load(reset:true, markSeen:true)`；`FollowView.onAppear`（`store.loaded` 时）标已看并触发 `store.refresh()`；首次加载 `.task` 完成后若页面可见同样清除提示并 `markDynamicsSeen(topID)`；`switchKind`（点击胶囊与左右滑动共用）清提示并触发 `store.refresh()`；卡片仍保留旧列表直到新数据返回，不闪空白 | XCUITest `testAutoRefreshDynamics`（先把已读基线设为过期值）：启动日志 `hasNew=true`；点 Dock 动态后 `AR1-BANNER-false`，首屏直接为最新「粗犷毛线君 · 刚刚」；点「视频」`AR2-BANNER-false`、点「追番」`AR3-BANNER-false`、右滑回「视频」`AR4-BANNER-false`；日志每次切换均出现 `[DynamicFeed] refresh triggered` 并 `markSeen` 最新 topID |
 | 停留在当前页面时新内容仍显示提示 | 提示条条件仍为 `hasNewDynamics && store.loaded`，仅后台轮询（`AccountStore.refreshDynamicBadge` 首条 ID 相对已读基线变化）才置 `hasNewDynamics=true`；`onChange(unseenDynamicVideoCount)` 只清 Dock 角标已看，不清提示 | 代码路径核对；本次未在服务端制造实时新动态（未逐帧录屏提示出现），入页与切换场景均无提示残留 |
 
+
+### 补充：首页顶栏中心高度对齐其他页面
+
+| 项目 | 改动 | 实测 |
+|---|---|---|
+| 首页顶部 tabs + 搜索按钮一行比其他页面低 3–4pt | `HomeView.swift`：顶部 tabs 容器高度 48→46、去掉 header 多余 `.padding(.vertical, 2)`（保留 overlay `.padding(.top, 4)`）；`ProfileView.swift` 顶部按钮行补 `.padding(.top, 1)` | XCUITest 实测按钮/标签中心 Y：首页搜索 `89.0`、首页 tabs `89.17`；动态搜索 `89.0`、发布 `89.0`；稍后再看排序/布局 `89.0`；我的消息/设置由 `88.0` 调到 `89.0`。首页搜索按钮 frame `{345.75, 66.75} 44.5×44.5` 与动态页搜索 `{289.75, 66.75} 44.5×44.5` 同高同中心 |
