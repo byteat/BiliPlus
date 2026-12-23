@@ -600,3 +600,11 @@
 | 推荐过滤：点赞率、显示上次看到位置提示 | 未实现 | 见对应表 B 行；接口不返回可用点赞率字段；详情页相关推荐过滤已实现（`a101884`，`RecommendFilter.apply` 共用） |
 | 订阅管理/详情、入站必刷、UP 空间更多 tab（专栏/音频/合集/点赞/小店/收藏/搜索）、视频笔记、番剧点评（`pgc_review`）、图片保存面板、站内好友分享、登录设备/登录记录、话题/投票发布等 | 未实现 | 见对应表 A 行，本 App 无对应页面/服务 |
 | 验证说明：已关注 UP 刷新批次豁免、弹幕屏蔽同时间点前后对照（含正则）、WebDAV 公网真实服务 | 部分已验证 | 已关注 UP 豁免：`1b4634d` 模拟器（登录态） 冷启动通过（followings 86 个、exempted=1），同日复现下拉刷新 `CancellationError → followedMids=0` 缺陷；`c03d15d` 改为 Task.detached + 缓存复用 + 空结果不覆盖已有集合，匿名 iPhone 18 Pro 回归通过（未登录不请求关注列表、不崩溃），登录态下拉刷新实测 `followings cached mid=4160761 count=86` → `filter … followedMids=86 exempted=0`（该批无关注 UP 命中；冷启动 `exempted=2`），不再取消或清零。弹幕屏蔽：关键词「哈」经设置 UI 写入并经 plist 确认，`BV1WGUpzVEkW` 播放正常、屏蔽运行帧未见含「哈」弹幕且其他弹幕仍在，但缺同时间点开关前后严格对照、正则 `^哈+` 未实测，仅部分验证。WebDAV：模拟器（登录态）实测 93 项备份/恢复/清除与单斜杠路径通过；公网真实 WebDAV 服务未实测（仅 Basic 认证）。其余匿名已验：分区关键词过滤 `in=20 kept=18 droppedPartition=2`、保留刷新 `fresh=12 total=30 boundary=12`（AX 含「上次看到这里」，交界画面未在截图中目检到）；登录态亦通过分区过滤、保留刷新、设置新控件与文案修正 |
+
+### 补充：动态页自动刷新时机（仅停留在页面时的新内容才提示刷新）
+
+| 项目 | 实现 | 实测 |
+|---|---|---|
+| 从 Dock 进入动态页 / 综合·视频·追番切换自动刷新最新 | `DynamicFeedStore.refresh()` 加 `guard !isLoading` 防重入，开始时立即 `hasNewDynamics=false` 再 `load(reset:true, markSeen:true)`；`FollowView.onAppear`（`store.loaded` 时）标已看并触发 `store.refresh()`；首次加载 `.task` 完成后若页面可见同样清除提示并 `markDynamicsSeen(topID)`；`switchKind`（点击胶囊与左右滑动共用）清提示并触发 `store.refresh()`；卡片仍保留旧列表直到新数据返回，不闪空白 | XCUITest `testAutoRefreshDynamics`（先把已读基线设为过期值）：启动日志 `hasNew=true`；点 Dock 动态后 `AR1-BANNER-false`，首屏直接为最新「粗犷毛线君 · 刚刚」；点「视频」`AR2-BANNER-false`、点「追番」`AR3-BANNER-false`、右滑回「视频」`AR4-BANNER-false`；日志每次切换均出现 `[DynamicFeed] refresh triggered` 并 `markSeen` 最新 topID |
+| 停留在当前页面时新内容仍显示提示 | 提示条条件仍为 `hasNewDynamics && store.loaded`，仅后台轮询（`AccountStore.refreshDynamicBadge` 首条 ID 相对已读基线变化）才置 `hasNewDynamics=true`；`onChange(unseenDynamicVideoCount)` 只清 Dock 角标已看，不清提示 | 代码路径核对；本次未在服务端制造实时新动态（未逐帧录屏提示出现），入页与切换场景均无提示残留 |
+

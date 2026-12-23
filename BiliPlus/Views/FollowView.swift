@@ -277,7 +277,8 @@ struct FollowView: View {
                     .frame(height: isPullRefreshing ? 30 : min(pullDistance * 0.5, 30))
                     .clipped()
                 } else if AccountStore.shared.hasNewDynamics && store.loaded {
-                    // 后台轮询发现新动态：提示用户主动刷新，不自动重载当前列表
+                    // 仅当用户停留在当前动态页期间后台轮询发现新动态才提示；
+                    // 从 Dock 进入或切换综合/视频/追番会自动刷新并清除此提示（见 onAppear / switchKind / refresh）
                     Button {
                         Task { await store.refresh() }
                     } label: {
@@ -305,8 +306,12 @@ struct FollowView: View {
         }
         .onAppear {
             isOnScreen = true
+            guard store.loaded else { return }
+            // 从 Dock 进入动态页：自动刷新为最新内容并清除「有新动态」提示（不再要求用户手动点刷新）
+            AccountStore.shared.hasNewDynamics = false
             // 进入动态页即视为看过当前动态里的视频，Dock 动态角标清零；之后有新视频才会重新出现
-            if store.loaded { AccountStore.shared.markDynamicVideosSeen() }
+            AccountStore.shared.markDynamicVideosSeen()
+            Task { await store.refresh() }
         }
         .onDisappear { isOnScreen = false }
         .onChange(of: AccountStore.shared.unseenDynamicVideoCount) { _, count in
@@ -318,6 +323,13 @@ struct FollowView: View {
             store.resetIfAccountChanged(mid: AccountStore.shared.profile.mid)
             await loadWatchLaterSeed()
             await store.loadIfNeeded()
+            // 首次从 Dock 进入动态页：loadIfNeeded 已拉到最新内容，同样清掉「有新动态」提示并更新已读基线
+            if isOnScreen, store.loaded {
+                AccountStore.shared.hasNewDynamics = false
+                if let topID = store.items.first?.id {
+                    AccountStore.shared.markDynamicsSeen(topID: topID)
+                }
+            }
         }
         // 列表更新后后台预取徽标与图片，切换分段时可直接整块显示
         .task(id: store.items.count) {
@@ -617,6 +629,10 @@ struct FollowView: View {
         switchTask?.cancel()
         guard target != selectedKind || target != kind else { return }
         swipeForward = forward
+        // 三个分段之间点击或左右滑动切换时：自动拉取最新内容并立即收起「有新动态」提示
+        // （若当前仍在初次加载中，refresh() 会跳过，初次加载本身就是最新内容）
+        AccountStore.shared.hasNewDynamics = false
+        Task { await store.refresh() }
         if selectedKind != target {
             withAnimation(reduceMotion ? nil : MotionToken.lens) {
                 selectedKind = target

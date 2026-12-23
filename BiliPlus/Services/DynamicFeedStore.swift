@@ -60,8 +60,14 @@ final class DynamicFeedStore {
         await load(reset: true, markSeen: false)
     }
 
-    /// 主动下拉刷新：重新拉取首页并把最新动态 ID 记为已读基线
+    /// 刷新最新动态：下拉刷新、点击提示、进入动态页、切换综合/视频/追番都走这里，
+    /// 重新拉取首页并把最新动态 ID 记为已读基线，同时立即撤掉「有新动态」提示。
     func refresh() async {
+        guard !isLoading else {
+            NSLog("%@", "[DynamicFeed] refresh skipped: already loading")
+            return
+        }
+        AccountStore.shared.hasNewDynamics = false
         NSLog("%@", "[DynamicFeed] refresh triggered")
         await load(reset: true, markSeen: true)
     }
