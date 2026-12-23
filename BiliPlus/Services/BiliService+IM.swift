@@ -53,8 +53,22 @@ private struct MsgFeedUnreadPayload: Decodable {
 
 private struct UserCardPayload: Decodable {
     struct Card: Decodable {
+        struct LevelInfo: Decodable {
+            let currentLevel: Int?
+            private enum CodingKeys: String, CodingKey { case currentLevel = "current_level" }
+        }
+        struct VIP: Decodable {
+            let type: Int?
+            let status: Int?
+        }
         let name: String?
         let face: String?
+        let levelInfo: LevelInfo?
+        let vip: VIP?
+        private enum CodingKeys: String, CodingKey {
+            case name, face, vip
+            case levelInfo = "level_info"
+        }
     }
     let card: Card?
 }
@@ -206,6 +220,24 @@ extension BiliService {
             )
             guard envelope.code == 0, let card = envelope.data?.card else { return nil }
             return (card.name ?? "用户 \(mid)", card.face ?? "")
+        } catch {
+            return nil
+        }
+    }
+
+    /// 动态 UP 主等级与大会员信息（`/x/web-interface/card` 的 card.level_info / card.vip）
+    func userBadge(mid: Int) async -> AuthorBadge? {
+        guard mid > 0 else { return nil }
+        do {
+            let envelope = try await APIClient.shared.envelope(
+                "/x/web-interface/card",
+                query: ["mid": "\(mid)"],
+                as: UserCardPayload.self
+            )
+            guard envelope.code == 0, let card = envelope.data?.card else { return nil }
+            let level = card.levelInfo?.currentLevel ?? 0
+            let isVip = (card.vip?.status ?? 0) == 1 || (card.vip?.type ?? 0) > 0
+            return AuthorBadge(level: level, isVip: isVip)
         } catch {
             return nil
         }

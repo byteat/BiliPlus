@@ -7,12 +7,21 @@ struct FollowView: View {
         let willFollow: Bool
     }
 
-    /// 固定顶栏高度：topBar 48 + 间距 12 + 标题 41 + 间距 12 + 头像栏 90 + 上下内边距 4/8
-    private let headerHeight: CGFloat = 215
+    /// UP 头像栏展开高度（44pt 头像 + 4pt 间距 + 13pt 名称 + 上下 6pt 内边距）
+    private let avatarBarHeight: CGFloat = 74
+    /// 固定顶栏高度：上内边距 4 + 顶栏 48 + 间距 10 + 标题 41 + 间距 10 + 头像栏（收起为 0）+ 下内边距 10
+    private var headerHeight: CGFloat {
+        4 + 48 + 10 + 41 + 10 + (avatarCollapsed ? 0 : avatarBarHeight) + 10
+    }
 
-    @State private var kind: DynamicItem.Kind = .comprehensive
+    /// 默认分段读取设置「动态页默认显示」（综合 / 视频 / 追番）
+    private static var initialKind: DynamicItem.Kind {
+        DynamicItem.Kind(rawValue: SettingsStore.shared.dynDefaultKind) ?? .comprehensive
+    }
+
+    @State private var kind: DynamicItem.Kind = FollowView.initialKind
     /// 顶部胶囊选中态：立即响应切换，内容在 80ms 后替换，避免新旧内容叠放残留
-    @State private var selectedKind: DynamicItem.Kind = .comprehensive
+    @State private var selectedKind: DynamicItem.Kind = FollowView.initialKind
     /// 左右滑动切换动态分段期间禁用按钮点击，且选中胶囊不跟手移动
     @State private var isSwipingFeed = false
     /// 滑动方向：决定分段内容的左右飞入方向
@@ -24,6 +33,11 @@ struct FollowView: View {
     @State private var isPullRefreshing = false
     /// 只有列表滚动到顶部时，向下拖动才触发下拉刷新（避免中途上滑回顶误触发）
     @State private var isScrolledAtTop = true
+    /// 本次下拉手势是否从顶部开始（中途滑到顶部的手势不算）
+    @State private var pullEligible = false
+    @State private var pullRejected = false
+    /// 向下浏览时收起 UP 头像栏，向上回滑时展开
+    @State private var avatarCollapsed = false
     @State private var followOverrides: [Int: Bool] = [:]
     @State private var likedIDs: Set<String> = []
     @State private var followConfirmation: PendingFollow?
@@ -165,14 +179,18 @@ struct FollowView: View {
                 .offset(x: contentOffset)
             .padding(.horizontal, 12)
             // 顶栏固定悬浮：内容从顶栏下方开始，滚动时卡片从顶栏背后穿过
-            .padding(.top, headerHeight + (isPullRefreshing ? 30 : pullDistance * 0.5))
+            .padding(.top, headerHeight + 6 + (isPullRefreshing ? 30 : pullDistance * 0.5))
             .padding(.bottom, 104)
+            .animation(reduceMotion ? nil : MotionToken.ui, value: avatarCollapsed)
         }
         .ignoresSafeArea(.container, edges: .bottom)
         .onScrollGeometryChange(for: CGFloat.self) { geo in
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, offset in
             isScrolledAtTop = offset <= 2
+            if offset <= 2, avatarCollapsed {
+                withAnimation(reduceMotion ? nil : MotionToken.ui) { avatarCollapsed = false }
+            }
         }
         .toolbar(.hidden, for: .navigationBar)
         // 左右滑切换顶部综合/视频/追番，不切换底部 Dock；按钮在滑动期间不响应
@@ -203,17 +221,30 @@ struct FollowView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
                 .onChanged { value in
-                    guard isScrolledAtTop,
-                          value.translation.height > 0,
+                    // 纵向拖动时按方向收起/展开 UP 头像栏：向下浏览（手指上滑）收起，向上回滑展开
+                    if abs(value.translation.height) > abs(value.translation.width) * 1.2 {
+                        if value.translation.height < -24, !avatarCollapsed {
+                            withAnimation(reduceMotion ? nil : MotionToken.ui) { avatarCollapsed = true }
+                        } else if value.translation.height > 24, avatarCollapsed {
+                            withAnimation(reduceMotion ? nil : MotionToken.ui) { avatarCollapsed = false }
+                        }
+                    }
+                    guard value.translation.height > 0,
                           value.translation.height > abs(value.translation.width) * 1.5 else { return }
+                    if !pullEligible, !pullRejected {
+                        if isScrolledAtTop { pullEligible = true } else { pullRejected = true }
+                    }
+                    guard pullEligible else { return }
                     pullDistance = min(value.translation.height * 0.5, 72)
                 }
                 .onEnded { value in
-                    let shouldRefresh = isScrolledAtTop
+                    let shouldRefresh = pullEligible
                         && value.translation.height > 0
                         && value.translation.height > abs(value.translation.width) * 1.5
                         && (pullDistance >= 44 || value.translation.height >= 100)
                     pullDistance = 0
+                    pullEligible = false
+                    pullRejected = false
                     guard shouldRefresh, !isPullRefreshing else { return }
                     isPullRefreshing = true
                     Task {
@@ -339,7 +370,7 @@ struct FollowView: View {
     // MARK: - 固定顶栏（滚动时不动，下方列表从顶栏背后穿过）
 
     private var fixedHeader: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             topBar
                 .frame(height: 48)
             Text("动态")
@@ -348,12 +379,16 @@ struct FollowView: View {
                 .padding(.leading, 4)
                 .frame(height: 41, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            avatarBar
-                .frame(height: 90)
+            if !avatarCollapsed {
+                avatarBar
+                    .frame(height: avatarBarHeight)
+                    .transition(.opacity)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.top, 4)
-        .padding(.bottom, 8)
+        .padding(.bottom, 10)
+        .animation(reduceMotion ? nil : MotionToken.ui, value: avatarCollapsed)
         .background(
             LinearGradient(
                 stops: [
@@ -473,26 +508,26 @@ struct FollowView: View {
 
     private var avatarBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 16) {
+            HStack(alignment: .top, spacing: 12) {
                 Button {
                     withAnimation(reduceMotion ? nil : MotionToken.ui) { selectedAuthorMid = nil }
                 } label: {
-                    VStack(spacing: 6) {
+                    VStack(spacing: 4) {
                         ZStack {
                             Circle()
                                 .fill(Color(uiColor: .secondarySystemGroupedBackground))
-                                .frame(width: 54, height: 54)
+                                .frame(width: 44, height: 44)
                             Image(systemName: "play.tv.fill")
-                                .font(.system(size: 22, weight: .semibold))
+                                .font(.system(size: 18, weight: .semibold))
                                 .foregroundStyle(SettingsStore.shared.accent.color)
                         }
                         .overlay(alignment: .bottomTrailing) {
                             if selectedAuthorMid == nil {
                                 Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 18, weight: .bold))
+                                    .font(.system(size: 15, weight: .bold))
                                     .foregroundStyle(SettingsStore.shared.accent.color)
                                     .background(Circle().fill(.white))
-                                    .offset(x: 2, y: 2)
+                                    .offset(x: 1, y: 1)
                             }
                         }
                         Text("全部")
@@ -500,7 +535,7 @@ struct FollowView: View {
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                     }
-                    .frame(width: 62)
+                    .frame(width: 52)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("全部动态")
@@ -512,14 +547,14 @@ struct FollowView: View {
                             selectedAuthorMid = selectedAuthorMid == author.mid ? nil : author.mid
                         }
                     } label: {
-                        VStack(spacing: 6) {
-                            AsyncAvatar(url: author.face, size: 54)
+                        VStack(spacing: 4) {
+                            AsyncAvatar(url: author.face, size: 44)
                                 .overlay(
                                     Circle().stroke(
                                         selectedAuthorMid == author.mid
                                             ? SettingsStore.shared.accent.color
                                             : Color.clear,
-                                        lineWidth: 2.5
+                                        lineWidth: 2
                                     )
                                 )
                                 .overlay(alignment: .topTrailing) {
@@ -528,8 +563,8 @@ struct FollowView: View {
                                        selectedAuthorMid != author.mid {
                                         Circle()
                                             .fill(Color(uiColor: .systemRed))
-                                            .frame(width: 9, height: 9)
-                                            .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.5))
+                                            .frame(width: 8, height: 8)
+                                            .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.2))
                                             .offset(x: 1, y: -1)
                                     }
                                 }
@@ -537,7 +572,7 @@ struct FollowView: View {
                                 .font(.caption2.weight(selectedAuthorMid == author.mid ? .semibold : .regular))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                                .frame(width: 62)
+                                .frame(width: 52)
                         }
                     }
                     .buttonStyle(.plain)
@@ -545,9 +580,11 @@ struct FollowView: View {
                     .accessibilityAddTraits(selectedAuthorMid == author.mid ? .isSelected : [])
                 }
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
         }
+        // 滚动内容裁切在胶囊内，右侧不再溢出胶囊边缘
+        .clipShape(Capsule())
         .appGlass(.capsule, chrome: true)
     }
 
@@ -563,11 +600,19 @@ struct FollowView: View {
             HStack(spacing: 10) {
                 AsyncAvatar(url: item.avatar, size: 44)
                     .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 0.8))
+                    .task(id: item.authorMid) {
+                        await AuthorBadgeStore.shared.load(mid: item.authorMid)
+                    }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(item.author)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(SettingsStore.shared.accent.color)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(item.author)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(SettingsStore.shared.accent.color)
+                            .lineLimit(1)
+                        if let badge = AuthorBadgeStore.shared.badge(for: item.authorMid) {
+                            LevelBadge(level: badge.level, isVip: badge.isVip)
+                        }
+                    }
                     Text(item.timeText)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -608,8 +653,8 @@ struct FollowView: View {
             }
 
             if SettingsStore.shared.showDynActionBar {
-                // 布局按用户要求：左下角点赞；中间评论 + 添加到稍后再看；右边分享
-                HStack(spacing: 6) {
+                // 四个操作等宽均分、间距一致；后两个（稍后再看、分享）只显示图标
+                HStack(spacing: 8) {
                     Button {
                         guard AccountStore.shared.isSignedIn else {
                             notice = "请先登录后点赞"
@@ -634,18 +679,15 @@ struct FollowView: View {
                         capsuleLabel(
                             symbol: liked ? "heart.fill" : "heart",
                             text: compactNumber(item.likes + (liked ? 1 : 0)),
-                            active: liked,
-                            expand: false
+                            active: liked
                         )
                     }
                     .buttonStyle(PressableButtonStyle())
                     .accessibilityLabel("点赞 \(item.likes)")
                     .accessibilityIdentifier("dyn-like-\(item.id)")
 
-                    Spacer(minLength: 0)
-
                     NavigationLink(value: Route.dynamic(item)) {
-                        capsuleLabel(symbol: "bubble.left", text: compactNumber(item.comments), active: false, expand: false)
+                        capsuleLabel(symbol: "bubble.left", text: compactNumber(item.comments), active: false)
                     }
                     .buttonStyle(PressableButtonStyle())
                     .accessibilityLabel("评论 \(item.comments)")
@@ -656,21 +698,17 @@ struct FollowView: View {
                     } label: {
                         capsuleLabel(
                             symbol: watchLaterAdded.contains(item.id) ? "clock.fill" : "clock",
-                            text: watchLaterAdded.contains(item.id) ? "已添加" : "稍后再看",
-                            active: watchLaterAdded.contains(item.id),
-                            expand: false
+                            text: nil,
+                            active: watchLaterAdded.contains(item.id)
                         )
                     }
                     .buttonStyle(PressableButtonStyle())
-                    .layoutPriority(1)
                     .accessibilityLabel(watchLaterAdded.contains(item.id) ? "已加入稍后再看" : "添加到稍后再看")
                     .accessibilityIdentifier("dyn-watchlater-\(item.id)")
 
-                    Spacer(minLength: 0)
-
                     if let shareURL {
                         ShareLink(item: shareURL) {
-                            capsuleLabel(symbol: "arrowshape.turn.up.right", text: "分享", active: false, expand: false)
+                            capsuleLabel(symbol: "arrowshape.turn.up.right", text: nil, active: false)
                         }
                         .buttonStyle(PressableButtonStyle())
                         .accessibilityLabel("分享动态")
@@ -688,8 +726,7 @@ struct FollowView: View {
     private func capsuleLabel(
         symbol: String,
         text: String?,
-        active: Bool,
-        expand: Bool = true
+        active: Bool
     ) -> some View {
         let accent = SettingsStore.shared.accent.color
         return HStack(spacing: 4) {
@@ -704,8 +741,8 @@ struct FollowView: View {
             }
         }
         .foregroundStyle(active ? Color.white : accent)
-        .padding(.horizontal, 9)
-        .frame(maxWidth: expand ? .infinity : nil)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity)
         .frame(minHeight: 40)
         .background(
             active ? AnyShapeStyle(accent) : AnyShapeStyle(Color(uiColor: .tertiarySystemFill)),

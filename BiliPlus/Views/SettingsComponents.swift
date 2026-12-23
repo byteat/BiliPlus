@@ -115,6 +115,9 @@ struct SettingsGroup<Content: View>: View {
                     // 深色下玻璃对壁纸的提亮明显，压暗到系统深色分组卡片观感
                     if colorScheme == .dark {
                         shape.fill(Color.black.opacity(0.36))
+                    } else {
+                        // 浅色下玻璃材质偏灰，叠一层白提亮，设置分组保持干净通透
+                        shape.fill(Color.white.opacity(0.72))
                     }
                 }
             }

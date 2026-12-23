@@ -465,12 +465,13 @@ struct RootTabView: View {
                                         .scaleEffect(selection == tab ? 1.06 : 1.0)
                                         .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.78), value: selection)
                                     if let badge = dockBadge(for: tab) {
-                                        // 角标贴图标右上角，不超出槽位、不贴胶囊边缘；细描边保证深浅色下都干净
+                                        // 角标挂在图标右上角外侧，只轻触图标边角、不遮挡图标主体；细描边保证深浅色下都干净
                                         Group {
                                             if badge == "•" {
                                                 Circle()
                                                     .fill(Color(uiColor: .systemRed))
                                                     .frame(width: 8, height: 8)
+                                                    .offset(x: 4, y: -4)
                                             } else {
                                                 Text(badge)
                                                     .font(.system(size: 10, weight: .bold, design: .rounded))
@@ -478,6 +479,7 @@ struct RootTabView: View {
                                                     .padding(.horizontal, 4)
                                                     .frame(minWidth: 16, minHeight: 16)
                                                     .background(Color(uiColor: .systemRed), in: Capsule())
+                                                    .offset(x: 8, y: -8)
                                             }
                                         }
                                         .overlay(
@@ -489,7 +491,6 @@ struct RootTabView: View {
                                                 }
                                             }
                                         )
-                                        .offset(x: -1, y: 1)
                                         .accessibilityHidden(true)
                                     }
                                 }

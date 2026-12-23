@@ -647,6 +647,16 @@ struct DynamicSettingsView: View {
                 )
             }
 
+            SectionHeader(title: L10n.t("默认显示", "Default Tab"))
+            SettingsGroup {
+                PlainPickerRow(
+                    title: L10n.t("动态页默认显示", "Default Dynamic Tab"),
+                    subtitle: L10n.t("打开动态页时默认选中的分段", "Tab selected when opening Activity"),
+                    options: [("综合", "综合"), ("视频", "视频"), ("追番", "追番")],
+                    selection: settingsBinding(\.dynDefaultKind)
+                )
+            }
+
             SectionHeader(title: L10n.t("内容过滤", "Content Filter"))
             SettingsGroup {
                 PlainToggleRow(title: L10n.t("显示关注按钮", "Show Follow Button"), subtitle: "在动态卡片右上角显示关注/已关注按钮", isOn: settingsBinding(\.showFollowStatus))

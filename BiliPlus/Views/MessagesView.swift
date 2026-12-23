@@ -200,8 +200,13 @@ struct MessagesView: View {
             feedItems = []
             let raw = await BiliService.shared.imSessions()
             var enriched: [IMSession] = []
+            // 系统会话（如 844424930131964/965/966）名片接口返回 -404，无公开昵称；
+            // 按列表从上到下的顺序，把未取到昵称的会话依次命名为社区中心、服务通知、创作助手。
+            let systemFallbackNames = ["社区中心", "服务通知", "创作助手"]
+            var unresolvedIndex = 0
             for item in raw {
                 if let card = await BiliService.shared.userCard(mid: item.talkerID) {
+                    NSLog("%@", "[IM] session talker=\(item.talkerID) cardName=\(card.name) hasFace=\(!card.face.isEmpty)")
                     enriched.append(
                         IMSession(
                             talkerID: item.talkerID,
@@ -213,7 +218,21 @@ struct MessagesView: View {
                         )
                     )
                 } else {
-                    enriched.append(item)
+                    let fallback = unresolvedIndex < systemFallbackNames.count
+                        ? systemFallbackNames[unresolvedIndex]
+                        : item.name
+                    unresolvedIndex += 1
+                    NSLog("%@", "[IM] session talker=\(item.talkerID) cardName=nil fallback=\(fallback) last=\(item.lastMessage.prefix(24))")
+                    enriched.append(
+                        IMSession(
+                            talkerID: item.talkerID,
+                            name: fallback,
+                            faceURL: item.faceURL,
+                            lastMessage: item.lastMessage,
+                            timestamp: item.timestamp,
+                            unread: item.unread
+                        )
+                    )
                 }
             }
             sessions = enriched.map { item in

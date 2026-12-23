@@ -391,7 +391,7 @@
 | 影视 / 番剧评论与贴边 | `BangumiDetailView` 追加当前剧集 `CommentsView(aid:)`；播放器负边距贴边、按流宽高比 | XCUITest `testBangumiComments` passed；截图 `71-bangumi-detail.png`（播放画面全宽、评论 11,991 条） |
 | 直播列表布局 / 直播卡帧 | 直播改为双列沉浸式卡片；`livePlayInfo` 遍历全部 HLS 候选（优先 ts/avc）+ 直播 Referer；看门狗 2 周期不前进重取流 | XCUITest `testLiveListAndRoom` passed；日志首轮 stall 后自动 reload 不再触发；截图 `60-home-live-grid.png`、`61-live-room.png`（直播画面与弹幕正常） |
 | CDN 设置 | 新增 `CDNService`、`CDNSettingsView`；自动测速 HEAD 首包耗时；手动选腾讯云 COS / 阿里云 / 华为云 / 备用 08C / 阿里云备用 / 自定义；`PlayStream` 按选择替换域名 | XCUITest `testCDNSettings` passed；日志 `[CDN] speedtest ... 腾讯云 COS 312ms、阿里云备用 1234ms、其余不可达 best=upos-sz-mirrorcos.bilivideo.com`；播放日志 `host=upos-sz-mirrorcos.bilivideo.com`；截图 `31-cdn-after-speedtest.png` |
-| 图标 | 满版玫瑰粉渐变底、白色电视轮廓（带天线）+ 粉色播放三角，简化造型与系统圆角一致 | `BiliPlus/Assets.xcassets/AppIcon.appiconset/appicon-1024.png` |
+| 图标 | 浅色中性渐变底（白→#ECEFF6，无粉色底）、粉色电视轮廓（带天线）+ 居中圆角等边播放三角（按重心光学居中） | `BiliPlus/Assets.xcassets/AppIcon.appiconset/appicon-1024.png`（1024×1024 RGB，2026-12-23 重绘） |
 | 启动 / 切换 / 点击动画 | 取消启动整体缩放（消除 Dock 首帧跳变），保留底栏弹簧位移与图标缩放、`PressableButtonStyle`（stiffness 300 / damping 24）；详情 / 评论切换跟随胶囊左右滑入；菜单弹出 scale 0.90 + opacity 弹簧 | 首页 / 底栏切换 XCUITest 与截图 |
 | 文章规范收敛 | 浅色底 #EFEFF4、纯白玻璃卡片；移除彩色渐变壁纸与卡片光晕；无图占位改中性系统填充；评论卡改真玻璃 + 0.5pt 描边；进度条拖动时轨道放大 1.75x 弹回；搜索清除按钮捏出 | 截图 `p7-screens/100-glass-home.png`、`101-glass-settings.png`；源码 `WallpaperBackground.swift`、`DesignSystem.swift`、`PlaybackProgressBar.swift`、`SettingsView.swift` |
 | 自定义壁纸 / 模糊 | `ThemeSettingsView` PhotosPicker 选图，存 App 文稿 `custom-wallpaper.jpg`；`wallpaperBlur` 0...1 映射 0...32pt 高斯模糊 + 中性蒙层；可移除 | 编译通过；设置页入口源码已接入（PhotosPicker 选图流程未做点击级实测） |
@@ -414,6 +414,20 @@
 | 首页顶部胶囊切换内容飞入 | `HomeView.switchFeed` 单层内容先退出再替换飞入；`selectedFeed` 立即响应选中态 | XCUITest `VerifyTests/testHomeTabsSwitchAndSwipe` passed：推荐→热门显示「每周必看」且选中态正确，切回推荐，左滑切到热门 |
 | 热门接口对齐 PiliPlus | 热门主列表 `BiliService.popularOutcome(page:)` 走 `/x/web-interface/popular`；每周必看 `weeklyIssues/weeklyVideos` 保留在分区子页，带 `web_location=333.934` 与 weekly Referer，先签名再普通请求 | ego-browser 实测 `/popular/series/list` code=0、403 期、最新 #404「年度套娃2026」；XCUITest `PopularTests` 日志主列表 page=1..14 每页 20 条；`PopularEntranceTests` 通过 |
 | 顶 / 底胶囊选中态统一 | `DesignSystem.SelectionToken`：`accent.fillColor.opacity(0.16)` 浅色底纹 + `accent.color` 文字/图标；Dock 选中改上下 6pt、左右 4pt 内收胶囊 | 实测截图 `bp-selection-light3.png`、`bp-follow-demo.png` |
+
+## 2026-12-23 第二批：图标 / 动态页布局 / 设置项 / 私信昵称
+
+| 项目 | 实现与文件 | 复核结果（iPhone 17 · Xcode 27.3 · 模拟器 + XCUITest） |
+|---|---|---|
+| App 图标重绘 | `appicon-1024.png`：浅色中性渐变底，无粉色底；粉色电视轮廓（圆角描边 64pt + 双天线）；居中圆角等边播放三角（先按几何尺寸扣除圆角扩张，再按重心光学居中） | 生成 1024×1024 RGB；像素检查四角为 (255,255,255)/(236,239,246)，无粉色背景；构建通过并安装到模拟器 |
+| Dock 角标不遮图标 | `RootTabView` 角标挂在图标右上角外侧：数字胶囊 offset (8,-8)，红点 offset (4,-4) | 截图红色像素定位：我的槽角标 bbox 由 (880..921, 2324..2365) 移到 (905..951, 2294..2340)，仍在 Dock 胶囊 (77..325, 760..816) 内；与 26pt 图标重叠由约 71% 降到约 10% 边角 |
+| 浅色卡片提亮 | `GlassCard`、`SettingsGroup`、评论卡片在浅色玻璃上叠 `Color.white.opacity(0.72)`；深色保持原压暗 | 截图采样：我的页卡片 (195,195,199)→(237,237,238)，设置页卡片 (193..196)→(236,236,237)；深色逻辑未改动 |
+| 动态 UP 头像栏紧凑 + 收起/展开 | `FollowView.avatarBar`：头像 54→44pt、间距 16→12、内边距 8→6、文本宽 62→52，`clipShape(Capsule())` 裁切右侧溢出；`avatarCollapsed` 随纵向拖动方向切换，头部高度 74pt 收起为 0 | XCUITest `DynamicLayoutTests` passed：向下浏览后「全部动态」按钮消失（收起），向上回滑后重新出现（展开）；首屏卡片 y 正常 |
+| 动态操作栏等宽等间距 + 后两个纯图标 | `FollowView.dynamicCard` 四个按钮同一 `capsuleLabel`：`frame(maxWidth: .infinity)`，`HStack(spacing: 8)` 去掉 Spacer；稍后再看/分享传 `text: nil` | XCUITest passed：四按钮宽度 81.67/81.67/81.67/81.33pt，间距 8.0/7.67/8.0pt；页面无「稍后再看」「分享」文字节点 |
+| 动态 UP 主等级与大会员 | 新增 `AuthorBadgeStore`（按 mid 缓存）+ `BiliService.userBadge(mid:)` 调 `/x/web-interface/card` 解析 `level_info.current_level` 与 `vip.type/status`；卡片作者名后显示 `LevelBadge` | XCUITest passed：首条动态 UP 主显示徽标，可访问标签「等级 LV6，大会员」 |
+| 设置：动态页默认显示 | `SettingsStore.dynDefaultKind`（默认「综合」，写入备份键并随备份恢复）；`DynamicSettingsView` 新增「默认显示 › 动态页默认显示」选择器（综合 / 视频 / 追番）；`FollowView` 初始分段读取该设置 | XCUITest `SettingsDefaultTabTests` passed：设置页选「视频」→ 重启 App → 动态页默认选中「视频」；测试后恢复「综合」 |
+| 私信未显示昵称排查 | 登录态日志：20 个会话中 17 个 `/x/web-interface/card` 正常返回昵称；3 个系统会话 talker=844424930131964/844424930131965/844424930131966 名片接口返回 code=-404「啥都木有」；ego-browser 匿名复测同样 -404 | `MessagesView.load` 按列表从上到下把未取到昵称的会话依次命名：社区中心（最后消息「登录操作通知」）、服务通知（「大会员服务开通成功通知」）、创作助手（「关于自然人UP主/主播计税时点变更通知」）；XCUITest `MessagesNamesTests` passed：三名称按顺序显示，不再出现「用户 + 数字ID」 |
+| 下拉刷新手势 | `HomeView`/`FollowView` 记录手势开始时是否在顶部（`pullEligible`/`pullRejected`），中途滑到顶部的手势不触发刷新 | XCUITest `RefreshGuardTests` passed：顶部下拉日志一次 `refresh triggered` → `load reset=true`；上滑离开顶部再下拉回顶无新增 refresh |
 
 ## 使用约定
 

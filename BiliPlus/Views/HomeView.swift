@@ -41,6 +41,9 @@ struct HomeView: View {
     @State private var isPullRefreshing = false
     /// 只有列表滚动到顶部时，向下拖动才触发下拉刷新（避免中途上滑回顶误触发）
     @State private var isScrolledAtTop = true
+    /// 本次下拉手势是否从顶部开始（中途滑到顶部的手势不算）
+    @State private var pullEligible = false
+    @State private var pullRejected = false
     /// 推荐与热门各自独立的数据与分页，切换标签不会复用同一批视频
     @State private var recommendVideos: [Video] = []
     @State private var popularVideos: [Video] = []
@@ -166,17 +169,22 @@ struct HomeView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
                 .onChanged { value in
-                    guard isScrolledAtTop,
-                          value.translation.height > 0,
+                    guard value.translation.height > 0,
                           value.translation.height > abs(value.translation.width) * 1.5 else { return }
+                    if !pullEligible, !pullRejected {
+                        if isScrolledAtTop { pullEligible = true } else { pullRejected = true }
+                    }
+                    guard pullEligible else { return }
                     pullDistance = min(value.translation.height * 0.5, 72)
                 }
                 .onEnded { value in
-                    let shouldRefresh = isScrolledAtTop
+                    let shouldRefresh = pullEligible
                         && value.translation.height > 0
                         && value.translation.height > abs(value.translation.width) * 1.5
                         && (pullDistance >= 44 || value.translation.height >= 100)
                     pullDistance = 0
+                    pullEligible = false
+                    pullRejected = false
                     guard shouldRefresh, !isPullRefreshing else { return }
                     isPullRefreshing = true
                     Task {

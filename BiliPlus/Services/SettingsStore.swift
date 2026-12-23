@@ -356,6 +356,8 @@ final class SettingsStore {
     var showDynActionBar: Bool { didSet { save() } }
     var showDynInteraction: Bool { didSet { save() } }
     var dynFilterTag: String { didSet { save() } }
+    /// 动态页默认显示的分段（综合 / 视频 / 追番）
+    var dynDefaultKind: String { didSet { save() } }
 
     // 隐私与搜索
     var incognito: Bool { didSet { save() } }
@@ -505,6 +507,8 @@ final class SettingsStore {
         showDynActionBar = bool("showDynActionBar", true)
         showDynInteraction = bool("showDynInteraction", true)
         dynFilterTag = string("dynFilterTag").isEmpty ? "all" : string("dynFilterTag")
+        let storedDynKind = string("dynDefaultKind")
+        dynDefaultKind = ["综合", "视频", "追番"].contains(storedDynKind) ? storedDynKind : "综合"
 
         incognito = bool("incognito", false)
         rememberSearchHistory = bool("rememberSearchHistory", true)
@@ -647,6 +651,7 @@ final class SettingsStore {
         defaults.set(showDynActionBar, forKey: "showDynActionBar")
         defaults.set(showDynInteraction, forKey: "showDynInteraction")
         defaults.set(dynFilterTag, forKey: "dynFilterTag")
+        defaults.set(dynDefaultKind, forKey: "dynDefaultKind")
 
         defaults.set(incognito, forKey: "incognito")
         defaults.set(rememberSearchHistory, forKey: "rememberSearchHistory")
@@ -699,7 +704,7 @@ final class SettingsStore {
         "danmakuArea", "danmakuColorHex", "danmakuMerge", "danmakuBold", "danmakuBlockKeywords", "danmakuBlockRegex",
         "replyDefaultSort", "replyShowLocation", "replyShowIP", "replyFoldLines", "replyKeywordFilter", "replyAtHideThreshold",
         "replyShowImages", "replyShowEmote",
-        "dynamicCheckInterval", "dynKeywordFilter", "antiGoodsDyn", "showDynActionBar", "showDynInteraction", "dynFilterTag",
+        "dynamicCheckInterval", "dynKeywordFilter", "antiGoodsDyn", "showDynActionBar", "showDynInteraction", "dynFilterTag", "dynDefaultKind",
         "incognito", "rememberSearchHistory", "searchHistory", "searchSuggestion", "enableHotKey", "enableSearchRcmd",
         "enableSearchWord", "openInBrowser", "vibrationFeedback", "hideLikeMessage",
         "downloadQuality", "downloadAudioQuality", "downloadPathLabel",
@@ -898,6 +903,8 @@ final class SettingsStore {
         showDynActionBar = bool("showDynActionBar", true)
         showDynInteraction = bool("showDynInteraction", true)
         dynFilterTag = string("dynFilterTag").isEmpty ? "all" : string("dynFilterTag")
+        let storedDynKind = string("dynDefaultKind")
+        dynDefaultKind = ["综合", "视频", "追番"].contains(storedDynKind) ? storedDynKind : "综合"
 
         incognito = bool("incognito", false)
         rememberSearchHistory = bool("rememberSearchHistory", true)
