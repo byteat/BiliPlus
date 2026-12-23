@@ -39,6 +39,8 @@ struct HomeView: View {
     /// 自定义下拉刷新：图标显示在顶栏下方的下拉空白处，不与悬浮顶栏重叠
     @State private var pullDistance: CGFloat = 0
     @State private var isPullRefreshing = false
+    /// 只有列表滚动到顶部时，向下拖动才触发下拉刷新（避免中途上滑回顶误触发）
+    @State private var isScrolledAtTop = true
     /// 推荐与热门各自独立的数据与分页，切换标签不会复用同一批视频
     @State private var recommendVideos: [Video] = []
     @State private var popularVideos: [Video] = []
@@ -127,6 +129,11 @@ struct HomeView: View {
             .padding(.bottom, 104)
         }
         .ignoresSafeArea(.container, edges: .bottom)
+        .onScrollGeometryChange(for: CGFloat.self) { geo in
+            geo.contentOffset.y + geo.contentInsets.top
+        } action: { _, offset in
+            isScrolledAtTop = offset <= 2
+        }
         // 左右滑切换顶部 feed（替代底部 Dock 的滑动分页）：
         // 仅当水平位移明显大于垂直位移时触发，避免与纵向滚动冲突。
         .highPriorityGesture(
@@ -159,12 +166,14 @@ struct HomeView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
                 .onChanged { value in
-                    guard value.translation.height > 0,
+                    guard isScrolledAtTop,
+                          value.translation.height > 0,
                           value.translation.height > abs(value.translation.width) * 1.5 else { return }
                     pullDistance = min(value.translation.height * 0.5, 72)
                 }
                 .onEnded { value in
-                    let shouldRefresh = value.translation.height > 0
+                    let shouldRefresh = isScrolledAtTop
+                        && value.translation.height > 0
                         && value.translation.height > abs(value.translation.width) * 1.5
                         && (pullDistance >= 44 || value.translation.height >= 100)
                     pullDistance = 0

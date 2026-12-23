@@ -400,16 +400,16 @@
 
 | 项目 | 实现与文件 | 复核结果（iPhone 17 · Xcode 27.3 · DeviceHub 可视化模拟器 + XCUITest） |
 |---|---|---|
-| 动态接近底部自动加载 | `DynamicFeedStore.loadMore()` + `FollowView.feedList` 距末尾 3 条预取 | 源码存在，未运行验证（需登录态多页动态） |
+| 动态接近底部自动加载 | `DynamicFeedStore.loadMore()` + `FollowView.feedList` 距末尾 3 条预取 | 2026-12-23 登录态 XCUITest `LoggedInDynamicTests` passed；日志 `[DynamicFeed] load reset=true fetched=20 total=20 hasMore=true` → 触底 `load reset=false fetched=20 total=40 hasMore=true` |
 | Dock 启动跳变 | `RootTabView` 移除启动整体 opacity/scaleEffect，安全区同步应用 | XCUITest `VerifyTests/testDockStableAndDynamicSessionCache` passed：启动后间隔 2 秒 Dock 首页按钮 frame 不变；截图 `bp-selection-light3.png` |
 | 动态列表滚动流畅度 | `FollowView.dynamicCard` / `capsuleLabel` 去掉逐卡 `.ultraThinMaterial` 与阴影，改系统分组底色 + 0.5pt 描边 | 源码存在，模拟器渲染正常；帧率未仪器测量 |
 | 动态左右滑切换 + 左右飞入 | `FollowView.switchKind` 单层内容先退出再替换飞入（`contentOpacity`/`contentOffset`） | XCUITest `VerifyTests/testFollowFixedHeaderAndSwipe` passed：左滑选中「视频」、综合独有文案不再存在、再左滑「追番」、右滑回「视频」 |
-| 动态会话缓存 + 主动刷新提示 | `Services/DynamicFeedStore.swift` 保存本次启动周期列表；下拉刷新与「有新动态，点击刷新」按钮触发 `refresh()` | XCUITest `testDockStableAndDynamicSessionCache` passed：切到首页再点 Dock 动态直接显示缓存内容、无「正在加载动态…」；真实网络刷新与新动态提示需登录态，未运行验证 |
-| Dock 角标 | `RootTabView.dockBadge` / 图标右上角 8pt 圆点或数字胶囊 + 背景色描边 | 源码存在，未运行验证（需未读数据） |
+| 动态会话缓存 + 主动刷新提示 | `Services/DynamicFeedStore.swift` 保存本次启动周期列表；下拉刷新与「有新动态，点击刷新」按钮触发 `refresh()`；`FollowView` 用 `onScrollGeometryChange` 仅在顶部允许下拉刷新 | 登录态实测：切到首页再回动态日志 `[DynamicFeed] skip loadIfNeeded loaded=true items=40`（未重新请求）；顶部下拉 `refresh triggered` + `load reset=true`；中段上滑回顶不再触发刷新（`RefreshTests` passed）；伪造过期基线后日志 `hasNew=true`，XCUITest `NewDynamicsHintTests` 显示「有新动态，点击刷新」→ 点击后 `markSeen` 且提示消失 |
+| Dock 角标 | `RootTabView.dockBadge` / 图标右上角 8pt 圆点或数字胶囊 + 背景色描边 | 登录态实测：日志 `[Badge] messageUnread=1 ... im=1`；截图红色像素定位「我的」槽角标圆胶囊 (880..921, 2324..2365)，过期基线时「动态」槽红点 (532..549, 2322..2339) |
 | 动态固定顶栏 | `FollowView.fixedHeader` 移出 `ScrollView` 到 `.overlay(alignment: .top)`，内容 `padding(.top, 215)` | XCUITest `testFollowFixedHeaderAndSwipe` passed：上滑后「动态」标题 y 不变，卡片上移超过 20pt |
-| 二级页深色与壁纸压暗 | `WallpaperBackground` 深色改黑蒙层 0.62 + 饱和度 0.7；`GlassCard` / `SettingsGroup` 深色加 0.36 黑压暗；`RootTabView.tabContent` 补壁纸背景 | 实测截图 `bp-profile-dark-wall3.png`、`bp-settings-dark-wall2.png`（自定义亮壁纸下深色卡片与背景清晰可辨） |
-| 个人信息进入 UP 空间 | `ProfileView.profileSection` 与 `SettingsView.accountCard` 接 `Route.user(Uploader(...))` | 源码存在，未运行验证（需登录态） |
-| 消息入口移到「我的」 | `ProfileView.topBar` 消息按钮置于设置齿轮左侧并显示未读角标；`SettingsView` / `SettingsSearch` 移除消息中心 | XCUITest `VerifyTests/testProfileAndSettingsEntries` passed：我的页存在「消息」「设置」按钮；设置页无「消息中心」 |
+| 二级页深色与壁纸压暗 | `WallpaperBackground` 深色改黑蒙层 0.62 + 饱和度 0.7；`GlassCard` / `SettingsGroup` 深色加 0.36 黑压暗；`RootTabView.tabContent` 补壁纸背景 | 2026-12-23 登录态 + 自定义亮壁纸 + 深色实测：我的页、设置页截图（`/tmp/bp-dark-profile.png`、`/tmp/bp-dark-settings.png`，仅本地临时）；OCR 可读到关注/粉丝/硬币 2,181/经验 58643/58643/离线缓存/观看记录等，设置页分组标题与说明均清晰 |
+| 个人信息进入 UP 空间 | `ProfileView.profileSection` 与 `SettingsView.accountCard` 接 `Route.user(Uploader(...))` | 登录态 XCUITest `LoggedInProfileTests/testProfileHeaderAndSettingsCardOpenSpace` passed：点资料卡进入 UP 空间（出现「投稿」），返回后点设置页账户卡片同样进入 |
+| 消息入口移到「我的」 | `ProfileView.topBar` 消息按钮紧邻设置齿轮左侧并显示未读角标；`SettingsView` / `SettingsSearch` 移除消息中心 | XCUITest `VerifyTests/testProfileAndSettingsEntries` passed；`LoggedInProfileTests` 断言消息在设置左侧且紧邻（间距 <24pt、位于屏幕右侧）；截图我的页消息角标红色像素 (543..584, 216..257) |
 | 深色「我的」卡片压暗 | `GlassCard` + `accountSection` 统一玻璃卡片，深色 0.10 底纹 + 0.36 黑压暗 | 实测截图 `bp-profile-dark-wall3.png` |
 | 首页顶部胶囊切换内容飞入 | `HomeView.switchFeed` 单层内容先退出再替换飞入；`selectedFeed` 立即响应选中态 | XCUITest `VerifyTests/testHomeTabsSwitchAndSwipe` passed：推荐→热门显示「每周必看」且选中态正确，切回推荐，左滑切到热门 |
 | 热门接口对齐 PiliPlus | 热门主列表 `BiliService.popularOutcome(page:)` 走 `/x/web-interface/popular`；每周必看 `weeklyIssues/weeklyVideos` 保留在分区子页，带 `web_location=333.934` 与 weekly Referer，先签名再普通请求 | ego-browser 实测 `/popular/series/list` code=0、403 期、最新 #404「年度套娃2026」；XCUITest `PopularTests` 日志主列表 page=1..14 每页 20 条；`PopularEntranceTests` 通过 |

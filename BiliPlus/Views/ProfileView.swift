@@ -74,7 +74,7 @@ struct ProfileView: View {
     // MARK: - 顶部快捷图标行（参考图：纯图标快捷入口，右侧保留搜索）
 
     private var topBar: some View {
-        HStack {
+        HStack(spacing: 10) {
             Spacer(minLength: 0)
             NavigationLink(value: Route.messages) {
                 ZStack(alignment: .topTrailing) {
@@ -103,7 +103,6 @@ struct ProfileView: View {
             .accessibilityLabel(AccountStore.shared.messageUnread > 0 ? "消息，\(AccountStore.shared.messageUnread) 条未读" : "消息")
             .accessibilityIdentifier("profile-messages-button")
 
-            Spacer(minLength: 0)
             NavigationLink(value: Route.settings) {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 15, weight: .semibold))

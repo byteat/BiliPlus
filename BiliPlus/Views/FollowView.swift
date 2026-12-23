@@ -22,6 +22,8 @@ struct FollowView: View {
     @State private var switchTask: Task<Void, Never>?
     @State private var pullDistance: CGFloat = 0
     @State private var isPullRefreshing = false
+    /// 只有列表滚动到顶部时，向下拖动才触发下拉刷新（避免中途上滑回顶误触发）
+    @State private var isScrolledAtTop = true
     @State private var followOverrides: [Int: Bool] = [:]
     @State private var likedIDs: Set<String> = []
     @State private var followConfirmation: PendingFollow?
@@ -167,6 +169,11 @@ struct FollowView: View {
             .padding(.bottom, 104)
         }
         .ignoresSafeArea(.container, edges: .bottom)
+        .onScrollGeometryChange(for: CGFloat.self) { geo in
+            geo.contentOffset.y + geo.contentInsets.top
+        } action: { _, offset in
+            isScrolledAtTop = offset <= 2
+        }
         .toolbar(.hidden, for: .navigationBar)
         // 左右滑切换顶部综合/视频/追番，不切换底部 Dock；按钮在滑动期间不响应
         .highPriorityGesture(
@@ -196,12 +203,14 @@ struct FollowView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
                 .onChanged { value in
-                    guard value.translation.height > 0,
+                    guard isScrolledAtTop,
+                          value.translation.height > 0,
                           value.translation.height > abs(value.translation.width) * 1.5 else { return }
                     pullDistance = min(value.translation.height * 0.5, 72)
                 }
                 .onEnded { value in
-                    let shouldRefresh = value.translation.height > 0
+                    let shouldRefresh = isScrolledAtTop
+                        && value.translation.height > 0
                         && value.translation.height > abs(value.translation.width) * 1.5
                         && (pullDistance >= 44 || value.translation.height >= 100)
                     pullDistance = 0

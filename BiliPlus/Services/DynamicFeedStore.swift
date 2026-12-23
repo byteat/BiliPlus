@@ -35,12 +35,16 @@ final class DynamicFeedStore {
 
     /// 仅在尚未加载时请求首页；切 tab 重复调用直接返回
     func loadIfNeeded() async {
-        guard !loaded, items.isEmpty, !isLoading else { return }
+        guard !loaded, items.isEmpty, !isLoading else {
+            NSLog("%@", "[DynamicFeed] skip loadIfNeeded loaded=\(loaded) items=\(items.count)")
+            return
+        }
         await load(reset: true, markSeen: false)
     }
 
     /// 主动下拉刷新：重新拉取首页并把最新动态 ID 记为已读基线
     func refresh() async {
+        NSLog("%@", "[DynamicFeed] refresh triggered")
         await load(reset: true, markSeen: true)
     }
 
@@ -82,6 +86,7 @@ final class DynamicFeedStore {
         nextOffset = page.offset
         hasMore = page.hasMore && !page.offset.isEmpty
         if !page.failed { loaded = true }
+        NSLog("%@", "[DynamicFeed] load reset=\(reset) fetched=\(page.items.count) total=\(items.count) hasMore=\(hasMore) failed=\(page.failed)")
     }
 
     /// 快滑到底时由列表预取触发；重复调用由 isLoadingMore 拦截

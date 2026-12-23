@@ -278,9 +278,11 @@ struct SettingsView: View {
                     accountCardContent
                 }
                 .buttonStyle(PressableButtonStyle())
+                .accessibilityIdentifier("settings-account-card")
             } else {
                 Button { showLogin = true } label: { accountCardContent }
                     .buttonStyle(PressableButtonStyle())
+                    .accessibilityIdentifier("settings-account-card")
             }
         }
     }

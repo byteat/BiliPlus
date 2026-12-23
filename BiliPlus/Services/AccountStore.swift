@@ -154,6 +154,7 @@ final class AccountStore {
         let imUnread = sessions.reduce(0) { $0 + effectiveIMUnread(talkerID: $1.talkerID, timestamp: $1.timestamp, unread: $1.unread) }
         let likeCount = SettingsStore.shared.hideLikeMessage ? 0 : feed.like
         messageUnread = max(0, feed.reply + feed.at + likeCount + feed.sysMsg) + imUnread
+        NSLog("%@", "[Badge] messageUnread=\(messageUnread) reply=\(feed.reply) at=\(feed.at) like=\(likeCount) sys=\(feed.sysMsg) im=\(imUnread)")
     }
 
     /// 记录某会话已读（ack 成功时调用）。
@@ -180,8 +181,10 @@ final class AccountStore {
         if seen.isEmpty {
             UserDefaults.standard.set(top, forKey: lastSeenDynamicKey)
             hasNewDynamics = false
+            NSLog("%@", "[Badge] dynamic baseline top=\(top)")
         } else {
             hasNewDynamics = top != seen
+            NSLog("%@", "[Badge] dynamic top=\(top) seen=\(seen) hasNew=\(hasNewDynamics)")
         }
     }
 
@@ -190,6 +193,7 @@ final class AccountStore {
         guard !topID.isEmpty else { return }
         UserDefaults.standard.set(topID, forKey: lastSeenDynamicKey)
         hasNewDynamics = false
+        NSLog("%@", "[Badge] dynamic markSeen top=\(topID)")
     }
 
     /// 加载下一页历史记录（游标来自上一页 cursor.max / cursor.view_at）。
