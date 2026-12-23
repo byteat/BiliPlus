@@ -84,15 +84,14 @@ struct WatchLaterView: View {
 
     var body: some View {
         GeometryReader { proxy in
-        ScrollView {
+        VStack(alignment: .leading, spacing: 0) {
+            // 标题与右上角工具胶囊同一行对齐，固定在顶部不随列表滚动
+            topBar
+                .padding(.horizontal, 14)
+                .padding(.top, 4)
+                .padding(.bottom, 8)
+            ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                topBar
-                Text("稍后再看")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .padding(.leading, 4)
-                    .accessibilityAddTraits(.isHeader)
-
                 if showSearch && AccountStore.shared.isSignedIn {
                     searchField
                 }
@@ -157,7 +156,9 @@ struct WatchLaterView: View {
             .padding(.horizontal, 14)
             .padding(.top, 4)
             .padding(.bottom, 104)
-            .frame(minHeight: proxy.size.height, alignment: .top)
+            .frame(minHeight: max(proxy.size.height - 62, 0), alignment: .top)
+            }
+            .refreshable { await load(reset: true) }
         }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
@@ -185,15 +186,14 @@ struct WatchLaterView: View {
             guard !Task.isCancelled else { return }
             await load(reset: true)
         }
-        .refreshable { await load(reset: true) }
         }
         .ignoresSafeArea(.container, edges: .bottom)
     }
 
-    // MARK: - 顶部工具（参考图：左上圆形玻璃返回，右上玻璃胶囊工具条）
+    // MARK: - 顶部工具（标题与右上角玻璃胶囊工具条同一行居中对齐）
 
     private var topBar: some View {
-        HStack {
+        HStack(spacing: 10) {
             if !embeddedInTab {
                 Button {
                     dismiss()
@@ -205,11 +205,18 @@ struct WatchLaterView: View {
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressableButtonStyle())
-                .appGlass(.circle)
+                .appGlass(.circle, chrome: true)
                 .accessibilityLabel("返回")
             }
 
-            Spacer()
+            Text("稍后再看")
+                .font(.system(size: 34, weight: .bold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .accessibilityAddTraits(.isHeader)
+
+            Spacer(minLength: 4)
 
             HStack(spacing: 0) {
                 Menu {
@@ -252,8 +259,9 @@ struct WatchLaterView: View {
             }
             .padding(.horizontal, 6)
             .frame(height: 46)
-            .appGlass(.capsule)
+            .appGlass(.capsule, chrome: true)
         }
+        .frame(height: 46)
     }
 
     private func toolIcon(_ symbol: String, label: String) -> some View {

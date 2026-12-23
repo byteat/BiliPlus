@@ -440,6 +440,15 @@
 | 切换内容同步出现 | `AuthorBadgeStore.prefetch(mids:)` 与 `RemoteImageLoader.prefetch(_:)`（合并同 URL 请求、每批 6 并发）；`CoverImage`/`AsyncAvatar` 初始化直接读缓存首帧显示；`FollowView.switchKind` 先等目标分段徽标+图片预取完成且旧内容退出后再整块替换；列表更新后后台预取 | XCUITest `FinalRoundTests` passed：切换视频/综合后徽标已就绪（标签「等级 LV6，大会员」）；预取路径经 `[AuthorBadge]` 日志确认 |
 | 删除点赞/评论/转发摘要行 | `FollowView.dynamicCard` 移除 `showDynInteraction` 摘要 HStack；底部四按钮操作栏保留 | XCUITest `FinalRoundTests` passed：动态页不存在含「人点赞 / 条评论 / 次转发」的文本节点；操作栏四按钮仍正常 |
 
+## 2026-12-23 第四批：移除 UP 头像栏 / 标题对齐 / 稍后再看固定顶栏
+
+| 项目 | 实现与文件 | 复核结果（iPhone 17 · Xcode 27.3 · 模拟器 + XCUITest） |
+|---|---|---|
+| 删除 UP 头像栏 | `FollowView` 移除 `avatarBar`、`followedAuthors`、`selectedAuthorMid` 及按作者筛选空态文案；顶栏改为两行：第一行「动态」标题 + 搜索/发布图标，第二行综合/视频/追番分段胶囊 | XCUITest `Round4Tests/testDynamicHeaderNoAvatarBarSlowScrollAndAlignment` passed：页面不存在「全部动态」按钮 |
+| 动态标题与右侧图标对齐 | `FollowView.fixedHeader` 第一行 HStack：`Text("动态")`（34pt bold）+ Spacer + 搜索圆钮 + 发布圆钮，居中垂直对齐 | XCUITest 实测：标题 frame midY 90.0pt，搜索按钮 midY 90.0pt（误差 0） |
+| 缓慢滑动时标题收起/展开 | `onScrollGeometryChange` 改为累计同方向滚动增量 `scrollAccumulator`（累计 >8pt 且偏移 >20 收起；累计 <-8pt 展开；回顶展开），不再要求单次事件跳变 >8pt | XCUITest passed：用 `press(forDuration:thenDragTo:withVelocity:.slow)` 缓慢拖动，向下浏览后「动态」标题消失、搜索按钮常驻；缓慢回滑后标题恢复原位置 (16, 69.67) |
+| 稍后再看固定顶栏与标题对齐 | `LibraryViews.WatchLaterView`：`topBar` 移出 `ScrollView` 到固定 `VStack` 顶部；标题「稍后再看」与返回/排序筛选/列表网格/清空按钮同一行居中对齐 | XCUITest `testWatchLaterHeaderFixedAndAligned` passed：标题 midY 89.0pt 与排序按钮 midY 89.0pt 对齐；上滑（slow）与再上滑（fast）后标题 y 68.67pt、排序按钮 y 67.0pt 均保持不变 |
+
 ## 使用约定
 
 | 约定 | 内容 |

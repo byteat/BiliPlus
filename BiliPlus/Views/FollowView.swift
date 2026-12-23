@@ -7,14 +7,8 @@ struct FollowView: View {
         let willFollow: Bool
     }
 
-    /// UP 头像栏展开高度（40pt 头像 + 4pt 间距 + 13pt 名称 + 上下 6pt 内边距）
-    private let avatarBarHeight: CGFloat = 70
-    /// 固定顶栏高度：展开时 = 上内边距 4 + 顶栏 48 + 间距 10 + 标题 41 + 间距 10 + 头像栏 + 下内边距 10；
-    /// 收起时「动态」大标题与 UP 头像栏一起隐藏，只保留顶栏。
-    private var headerHeight: CGFloat {
-        if avatarCollapsed { return 4 + 48 + 10 }
-        return 4 + 48 + 10 + 41 + 10 + avatarBarHeight + 10
-    }
+    /// 固定顶栏高度：上内边距 4 + 标题/图标行 48 + 间距 10 + 分段胶囊行 48 + 下内边距 10
+    private let headerHeight: CGFloat = 4 + 48 + 10 + 48 + 10
 
     /// 默认分段读取设置「动态页默认显示」（综合 / 视频 / 追番）
     private static var initialKind: DynamicItem.Kind {
@@ -38,12 +32,12 @@ struct FollowView: View {
     /// 本次下拉手势是否从顶部开始（中途滑到顶部的手势不算）
     @State private var pullEligible = false
     @State private var pullRejected = false
-    /// 向下浏览时收起 UP 头像栏，向上回滑时展开
-    @State private var avatarCollapsed = false
+    /// 向下浏览时收起「动态」大标题，向上回滑时展开
+    @State private var titleCollapsed = false
     /// 上一次滚动偏移，用于判断滚动方向（向下浏览 / 向上回滑）
     @State private var lastScrollOffset: CGFloat = 0
-    /// 头像栏刚切换后的短时间内忽略内容高度变化带来的偏移抖动
-    @State private var lastAvatarToggle = Date.distantPast
+    /// 同方向微小滚动量的累计，缓慢滑动也能触发标题收起/展开
+    @State private var scrollAccumulator: CGFloat = 0
     @Namespace private var tabNamespace
     @State private var followOverrides: [Int: Bool] = [:]
     @State private var likedIDs: Set<String> = []
@@ -52,7 +46,6 @@ struct FollowView: View {
     @State private var notice = ""
     @State private var showNotice = false
     @State private var showPublish = false
-    @State private var selectedAuthorMid: Int?
     @State private var watchLaterAdded: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
@@ -126,18 +119,6 @@ struct FollowView: View {
         _ = await (badges, images)
     }
 
-    /// 当前列表里出现过的 UP 主（去重、保持出现顺序），用于头像栏。
-    private var followedAuthors: [(mid: Int, name: String, face: String)] {
-        var seen = Set<Int>()
-        var result: [(mid: Int, name: String, face: String)] = []
-        for item in store.items where item.authorMid > 0 && !seen.contains(item.authorMid) {
-            seen.insert(item.authorMid)
-            result.append((item.authorMid, item.author, item.avatar))
-            if result.count >= 12 { break }
-        }
-        return result
-    }
-
     var body: some View {
         Group {
             if !AccountStore.shared.isSignedIn && !ProcessInfo.processInfo.arguments.contains("--demo-dynamics") {
@@ -175,7 +156,12 @@ struct FollowView: View {
     /// 未登录态：与「稍后再看」一致的玻璃顶栏 + 大标题 + 垂直居中的登录提示，不再使用系统导航栏
     private var signedOutView: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
+            HStack(spacing: 10) {
+                Text("动态")
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .padding(.leading, 4)
+                    .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 NavigationLink(value: Route.search) {
                     Image(systemName: "magnifyingglass")
@@ -186,15 +172,10 @@ struct FollowView: View {
                 }
                 .buttonStyle(.plain)
                 .hitArea44()
-                .appGlass(.circle)
+                .appGlass(.circle, chrome: true)
                 .accessibilityLabel("搜索")
                 .accessibilityIdentifier("top-search-button")
             }
-            Text("动态")
-                .font(.system(size: 34, weight: .bold))
-                .foregroundStyle(.primary)
-                .padding(.leading, 4)
-                .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
             SignInRequiredView(message: "登录后查看关注 UP 主的动态")
             Spacer(minLength: 0)
@@ -215,34 +196,33 @@ struct FollowView: View {
             // 顶栏固定悬浮：内容从顶栏下方开始，滚动时卡片从顶栏背后穿过
             .padding(.top, headerHeight + 6 + (isPullRefreshing ? 30 : pullDistance * 0.5))
             .padding(.bottom, 104)
-            .animation(reduceMotion ? nil : MotionToken.ui, value: avatarCollapsed)
         }
         .ignoresSafeArea(.container, edges: .bottom)
         .onScrollGeometryChange(for: CGFloat.self) { geo in
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, offset in
             isScrolledAtTop = offset <= 2
-            let now = Date()
-            let settled = now.timeIntervalSince(lastAvatarToggle) > 0.25
-            if offset <= 2 {
-                if avatarCollapsed, settled {
-                    lastAvatarToggle = now
-                    withAnimation(reduceMotion ? nil : MotionToken.ui) { avatarCollapsed = false }
+            let delta = offset - lastScrollOffset
+            lastScrollOffset = offset
+            // 累积同方向滚动量，缓慢滑动时每帧增量很小也能在累计超过 8pt 后触发
+            if offset <= 4 {
+                scrollAccumulator = 0
+                if titleCollapsed {
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { titleCollapsed = false }
                 }
-            } else if offset > lastScrollOffset + 8, offset > 24 {
-                // 向下浏览（内容上移）：收起 UP 头像栏
-                if !avatarCollapsed, settled {
-                    lastAvatarToggle = now
-                    withAnimation(reduceMotion ? nil : MotionToken.ui) { avatarCollapsed = true }
+            } else if delta > 0 {
+                scrollAccumulator = max(0, scrollAccumulator) + delta
+                if scrollAccumulator > 8, offset > 20, !titleCollapsed {
+                    scrollAccumulator = 0
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { titleCollapsed = true }
                 }
-            } else if offset < lastScrollOffset - 8 {
-                // 向上回滑（内容下移）：重新展开 UP 头像栏
-                if avatarCollapsed, settled {
-                    lastAvatarToggle = now
-                    withAnimation(reduceMotion ? nil : MotionToken.ui) { avatarCollapsed = false }
+            } else if delta < 0 {
+                scrollAccumulator = min(0, scrollAccumulator) + delta
+                if scrollAccumulator < -8, titleCollapsed {
+                    scrollAccumulator = 0
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { titleCollapsed = false }
                 }
             }
-            lastScrollOffset = offset
         }
         .toolbar(.hidden, for: .navigationBar)
         // 左右滑切换顶部综合/视频/追番，不切换底部 Dock；按钮在滑动期间不响应
@@ -387,8 +367,8 @@ struct FollowView: View {
         } else if list.isEmpty {
             EmptyStateView(
                 symbol: "flower",
-                title: selectedAuthorMid == nil ? "这里还没有动态" : "这位 UP 主暂时没有符合条件的动态",
-                message: selectedAuthorMid == nil ? "关注喜欢的 UP 主后，最新动态会出现在这里" : "点上方「全部」查看其他 UP 主的动态"
+                title: "这里还没有动态",
+                message: "关注喜欢的 UP 主后，最新动态会出现在这里"
             )
             .frame(maxWidth: .infinity)
         } else {
@@ -420,25 +400,54 @@ struct FollowView: View {
 
     private var fixedHeader: some View {
         VStack(alignment: .leading, spacing: 10) {
-            topBar
-                .frame(height: 48)
-            if !avatarCollapsed {
-                Text("动态")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .padding(.leading, 4)
-                    .frame(height: 41, alignment: .leading)
-                    .accessibilityAddTraits(.isHeader)
-                    .transition(.opacity)
-                avatarBar
-                    .frame(height: avatarBarHeight)
-                    .transition(.opacity)
+            // 第一行：左侧「动态」大标题与右侧搜索/发布图标同一行居中对齐；向下浏览时标题收起
+            HStack(spacing: 10) {
+                if !titleCollapsed {
+                    Text("动态")
+                        .font(.system(size: 34, weight: .bold))
+                        .foregroundStyle(.primary)
+                        .padding(.leading, 4)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                        .transition(.opacity)
+                }
+                Spacer(minLength: 0)
+                NavigationLink(value: Route.search) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .hitArea44()
+                .appGlass(.circle, chrome: true)
+                .accessibilityLabel("搜索")
+                .accessibilityIdentifier("top-search-button")
+
+                Button {
+                    showPublish = true
+                } label: {
+                    Image(systemName: "square.and.pencil")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(SettingsStore.shared.accent.color)
+                        .frame(width: 46, height: 46)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .appGlass(.circle, chrome: true)
+                .accessibilityLabel("发布动态")
             }
+            .frame(height: 48)
+
+            // 第二行：综合 / 视频 / 追番分段胶囊，常驻固定
+            pillsRow
+                .frame(height: 48)
         }
         .padding(.horizontal, 12)
         .padding(.top, 4)
         .padding(.bottom, 10)
-        .animation(reduceMotion ? nil : MotionToken.ui, value: avatarCollapsed)
+        .animation(reduceMotion ? nil : MotionToken.ui, value: titleCollapsed)
         .background(
             LinearGradient(
                 stops: [
@@ -460,9 +469,9 @@ struct FollowView: View {
             : Color(red: 239.0 / 255.0, green: 239.0 / 255.0, blue: 244.0 / 255.0)
     }
 
-    // MARK: - 顶部：玻璃胶囊分段 + 发布圆钮
+    // MARK: - 顶部：玻璃胶囊分段
 
-    private var topBar: some View {
+    private var pillsRow: some View {
         HStack(spacing: 10) {
             HStack(spacing: 2) {
                 ForEach(DynamicItem.Kind.allCases) { item in
@@ -500,32 +509,6 @@ struct FollowView: View {
             .appGlass(.capsule, chrome: true)
 
             Spacer(minLength: 0)
-
-            NavigationLink(value: Route.search) {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.primary)
-                    .frame(width: 40, height: 40)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .hitArea44()
-            .appGlass(.circle, chrome: true)
-            .accessibilityLabel("搜索")
-            .accessibilityIdentifier("top-search-button")
-
-            Button {
-                showPublish = true
-            } label: {
-                Image(systemName: "square.and.pencil")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(SettingsStore.shared.accent.color)
-                    .frame(width: 46, height: 46)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(PressableButtonStyle())
-            .appGlass(.circle, chrome: true)
-            .accessibilityLabel("发布动态")
         }
     }
 
@@ -563,94 +546,6 @@ struct FollowView: View {
                 contentOpacity = 1
                 contentOffset = 0
             }
-        }
-    }
-
-    // MARK: - 横向头像栏（全部 + 已关注 UP 头像；最新一位有未读时显示红点）
-
-    private var avatarBar: some View {
-        GeometryReader { geo in
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(alignment: .top, spacing: 6) {
-                Button {
-                    withAnimation(reduceMotion ? nil : MotionToken.ui) { selectedAuthorMid = nil }
-                } label: {
-                    VStack(spacing: 4) {
-                        ZStack {
-                            Circle()
-                                .fill(Color(uiColor: .secondarySystemGroupedBackground))
-                                .frame(width: 40, height: 40)
-                            Image(systemName: "play.tv.fill")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(SettingsStore.shared.accent.color)
-                        }
-                        .overlay(alignment: .bottomTrailing) {
-                            if selectedAuthorMid == nil {
-                                Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(SettingsStore.shared.accent.color)
-                                    .background(Circle().fill(.white))
-                                    .offset(x: 1, y: 1)
-                            }
-                        }
-                        Text("全部")
-                            .font(.caption2.weight(selectedAuthorMid == nil ? .semibold : .regular))
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                    }
-                    .frame(width: 46)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("全部动态")
-                .accessibilityAddTraits(selectedAuthorMid == nil ? .isSelected : [])
-
-                ForEach(followedAuthors, id: \.mid) { author in
-                    Button {
-                        withAnimation(reduceMotion ? nil : MotionToken.ui) {
-                            selectedAuthorMid = selectedAuthorMid == author.mid ? nil : author.mid
-                        }
-                    } label: {
-                        VStack(spacing: 4) {
-                            AsyncAvatar(url: author.face, size: 40)
-                                .overlay(
-                                    Circle().stroke(
-                                        selectedAuthorMid == author.mid
-                                            ? SettingsStore.shared.accent.color
-                                            : Color.clear,
-                                        lineWidth: 2
-                                    )
-                                )
-                                .overlay(alignment: .topTrailing) {
-                                    if AccountStore.shared.hasNewDynamics,
-                                       followedAuthors.first?.mid == author.mid,
-                                       selectedAuthorMid != author.mid {
-                                        Circle()
-                                            .fill(Color(uiColor: .systemRed))
-                                            .frame(width: 7, height: 7)
-                                            .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.2))
-                                            .offset(x: 1, y: -1)
-                                    }
-                                }
-                            Text(author.name)
-                                .font(.caption2.weight(selectedAuthorMid == author.mid ? .semibold : .regular))
-                                .foregroundStyle(.primary)
-                                .lineLimit(1)
-                                .frame(width: 46)
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("\(author.name) 的动态")
-                    .accessibilityAddTraits(selectedAuthorMid == author.mid ? .isSelected : [])
-                }
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                // 内容不足一屏时在胶囊内水平居中；超过一屏时可横向滚动
-                .frame(minWidth: geo.size.width, alignment: .center)
-            }
-            // 滚动内容裁切在胶囊内，右侧不再溢出胶囊边缘
-            .clipShape(Capsule())
-            .appGlass(.capsule, chrome: true)
         }
     }
 
