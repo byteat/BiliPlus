@@ -4,6 +4,7 @@ import UIKit
 /// 动态详情：按类型渲染完整内容（转发/视频/图文/投票/直播/专栏）+ 真实动态评论（type=17）
 struct DynamicDetailView: View {
     let item: DynamicItem
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var liked = false
     @State private var likeBusy = false
@@ -156,7 +157,7 @@ struct DynamicDetailView: View {
                 Image(systemName: system).font(.system(size: 15, weight: .medium))
                 Text(title).font(.caption)
             }
-            .foregroundStyle(active ? SettingsStore.shared.accent.color : Color.primary)
+            .foregroundStyle(active ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 44)
             .liquidGlassButton(.capsule, selected: active, accent: SettingsStore.shared.accent.color, insetY: 4)

@@ -41,6 +41,7 @@ private enum SearchDuration: String, CaseIterable, Identifiable {
 }
 
 struct SearchView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @FocusState private var searchFocused: Bool
     @State private var keyword = ""
     @State private var kind: SearchKind = .all
@@ -253,7 +254,7 @@ struct SearchView: View {
     private func filterPill(_ title: String, selected: Bool) -> some View {
         Text(title)
             .font(.subheadline.weight(.medium))
-            .foregroundStyle(selected ? SettingsStore.shared.accent.color : .primary)
+            .foregroundStyle(selected ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : .primary)
             .lineLimit(1)
             .frame(maxWidth: .infinity)
             .frame(minHeight: 40)

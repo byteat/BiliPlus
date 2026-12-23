@@ -15,7 +15,10 @@ final class AccountStore {
     /// Dock「动态」角标：当前动态流里尚未看过的视频数量（按 bvid 去重，排除历史已看）
     var unseenDynamicVideoCount = 0
     private var dynamicVideoIDs: [String] = []
+    /// 已进入动态页看过的视频 bvid（用于 Dock 角标清除；只对当前动态流里的候选项生效）
+    private var seenDynamicVideoIDs: Set<String> = []
     private let lastSeenDynamicKey = "biliplus.lastSeenDynamicTopID"
+    private let seenDynamicVideosKey = "biliplus.seenDynamicVideoIDs"
     /// 本次运行内已确认标记已读的私信会话：talkerID -> 已读时该会话最后一条消息的时间戳。
     /// ack 成功后服务端 unread_count 可能短暂滞后，本地据此立即把该会话未读清零；之后若有新消息（at_time 更大）仍照常显示未读。
     private var locallyReadIM: [Int: Int] = [:]
@@ -32,6 +35,9 @@ final class AccountStore {
     var isSignedIn: Bool { CredentialStore.current != nil }
 
     private init() {
+        if let saved = UserDefaults.standard.stringArray(forKey: seenDynamicVideosKey) {
+            seenDynamicVideoIDs = Set(saved)
+        }
         if let credential = CredentialStore.current {
             if let data = UserDefaults.standard.data(forKey: profileKey),
                let cached = try? JSONDecoder().decode(AccountProfile.self, from: data),
@@ -105,6 +111,8 @@ final class AccountStore {
         historyMax = 0
         historyViewAt = 0
         dynamicVideoIDs = []
+        seenDynamicVideoIDs = []
+        UserDefaults.standard.removeObject(forKey: seenDynamicVideosKey)
         unseenDynamicVideoCount = 0
         hasNewDynamics = false
         SearchCache.clear()
@@ -196,6 +204,27 @@ final class AccountStore {
     /// 用动态流当前已加载的视频刷新「未看视频」候选集合，并重算数量。
     func updateDynamicVideos(_ items: [DynamicItem]) {
         dynamicVideoIDs = videoIDs(in: items)
+        // 已看集合只保留仍在当前动态流里的 bvid，避免历史 ID 无限增长
+        let current = Set(dynamicVideoIDs)
+        let pruned = seenDynamicVideoIDs.intersection(current)
+        if pruned != seenDynamicVideoIDs {
+            seenDynamicVideoIDs = pruned
+            UserDefaults.standard.set(Array(pruned), forKey: seenDynamicVideosKey)
+        }
+        recomputeUnseenDynamicVideoCount()
+    }
+
+    /// 用户进入动态页 / 刷新动态后调用：当前动态流里的视频记为已看，Dock 动态角标清零。
+    func markDynamicVideosSeen() {
+        guard !dynamicVideoIDs.isEmpty else {
+            if unseenDynamicVideoCount != 0 { unseenDynamicVideoCount = 0 }
+            return
+        }
+        let before = seenDynamicVideoIDs
+        seenDynamicVideoIDs.formUnion(dynamicVideoIDs)
+        if before != seenDynamicVideoIDs {
+            UserDefaults.standard.set(Array(seenDynamicVideoIDs), forKey: seenDynamicVideosKey)
+        }
         recomputeUnseenDynamicVideoCount()
     }
 
@@ -206,10 +235,12 @@ final class AccountStore {
             return
         }
         let watched = Set(history.map(\.id))
-        let count = dynamicVideoIDs.filter { !watched.contains($0) && !PlaybackProgressStore.hasRecord(forID: $0) }.count
+        let count = dynamicVideoIDs.filter {
+            !watched.contains($0) && !PlaybackProgressStore.hasRecord(forID: $0) && !seenDynamicVideoIDs.contains($0)
+        }.count
         if unseenDynamicVideoCount != count {
             unseenDynamicVideoCount = count
-            NSLog("%@", "[Badge] dynamic unseen videos=\(count) candidates=\(dynamicVideoIDs.count) watchedHistory=\(watched.count)")
+            NSLog("%@", "[Badge] dynamic unseen videos=\(count) candidates=\(dynamicVideoIDs.count) watchedHistory=\(watched.count) seen=\(seenDynamicVideoIDs.count)")
         }
     }
 
@@ -284,6 +315,8 @@ final class AccountStore {
         hasNewDynamics = false
         unseenDynamicVideoCount = 0
         dynamicVideoIDs = []
+        seenDynamicVideoIDs = []
+        UserDefaults.standard.removeObject(forKey: seenDynamicVideosKey)
         historyHasMore = false
         historyMax = 0
         historyViewAt = 0

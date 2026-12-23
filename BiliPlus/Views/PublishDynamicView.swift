@@ -193,13 +193,15 @@ struct PublishDynamicView: View {
                             }
                             .foregroundStyle(.secondary)
                             .frame(width: 84, height: 84)
+                            // 图片占位框：轻透底色 + 细虚线，不再用浓重玻璃底和强调色描边
                             .background {
-                                GlassCardSurface(shape: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(Color(uiColor: .systemBackground).opacity(0.32))
                             }
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                                     .strokeBorder(
-                                        SettingsStore.shared.accent.color.opacity(0.6),
+                                        Color(uiColor: .separator).opacity(0.7),
                                         style: StrokeStyle(lineWidth: 1, dash: [4])
                                     )
                             )

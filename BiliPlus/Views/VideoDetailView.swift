@@ -1196,7 +1196,7 @@ struct VideoDetailView: View {
                     } label: {
                         Text(followed ? "✓ 已关注" : "+ 关注")
                             .font(.footnote.weight(.semibold))
-                            .foregroundStyle(accent)
+                            .foregroundStyle(followed && colorScheme == .dark ? Color.white : accent)
                             .padding(.horizontal, 16)
                             .frame(minHeight: 40)
                             .liquidGlassButton(.capsule, selected: followed, accent: accent, insetY: 4)

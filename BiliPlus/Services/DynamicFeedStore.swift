@@ -105,8 +105,10 @@ final class DynamicFeedStore {
         nextOffset = page.offset
         hasMore = page.hasMore && !page.offset.isEmpty
         if !page.failed { loaded = true }
-        // 动态流变化时同步 Dock「动态」角标（当前未看视频数量）
+        // 动态流变化时同步 Dock「动态」角标（当前未看视频数量）；
+        // 此方法只在用户位于动态页（加载/刷新/翻页）时调用，当前加载到的视频即视为已看，角标随即消退。
         AccountStore.shared.updateDynamicVideos(items)
+        AccountStore.shared.markDynamicVideosSeen()
         NSLog("%@", "[DynamicFeed] load reset=\(reset) fetched=\(page.items.count) total=\(items.count) hasMore=\(hasMore) failed=\(page.failed)")
     }
 

@@ -20,6 +20,8 @@ struct FollowView: View {
     @State private var selectedKind: DynamicItem.Kind = FollowView.initialKind
     /// 左右滑动切换动态分段期间禁用按钮点击，且选中胶囊不跟手移动
     @State private var isSwipingFeed = false
+    /// 当前动态页是否在屏幕上（用于角标已看标记）
+    @State private var isOnScreen = false
     /// 滑动方向：决定分段内容的左右飞入方向
     @State private var swipeForward = true
     @State private var contentOpacity: Double = 1
@@ -215,7 +217,9 @@ struct FollowView: View {
                     guard abs(value.translation.width) > abs(value.translation.height) * 1.5,
                           abs(value.translation.width) > 40 else { return }
                     let kinds = DynamicItem.Kind.allCases
-                    guard let current = kinds.firstIndex(of: kind) else { return }
+                    // 以「当前选中分段」为基准计算相邻目标：手动切到综合后，kind 可能尚在过渡，
+                    // 用旧 kind 计算会从「视频」的左滑直接跳到「追番」。
+                    guard let current = kinds.firstIndex(of: selectedKind) else { return }
                     let target: Int
                     if value.translation.width < 0 {
                         target = min(current + 1, kinds.count - 1)
@@ -298,6 +302,16 @@ struct FollowView: View {
         }
         .sensoryFeedback(.selection, trigger: selectedKind) { _, _ in
             SettingsStore.shared.vibrationFeedback
+        }
+        .onAppear {
+            isOnScreen = true
+            // 进入动态页即视为看过当前动态里的视频，Dock 动态角标清零；之后有新视频才会重新出现
+            if store.loaded { AccountStore.shared.markDynamicVideosSeen() }
+        }
+        .onDisappear { isOnScreen = false }
+        .onChange(of: AccountStore.shared.unseenDynamicVideoCount) { _, count in
+            // 正在浏览动态页时后台轮询发现新视频：已在眼前，直接标记已看，不让角标滞留
+            if isOnScreen && count > 0 { AccountStore.shared.markDynamicVideosSeen() }
         }
         // 本次启动周期内只加载一次；重复点击 Dock 不重新请求
         .task(id: AccountStore.shared.profile.mid) {
@@ -595,11 +609,13 @@ struct FollowView: View {
         }
     }
 
-    /// 旧内容先快速退出；同时预取目标分段的徽标与图片，就绪后整块替换并从对侧飞入，
-    /// 保证头像、昵称、等级、会员、文字、图片在同一帧一起出现，不会先后弹出。
+    /// 旧内容快速退出（约 70ms）后立即单层替换为目标分段并飞入。
+    /// 不再等待整批图片/徽标预取完成（之前综合分段要等所有网络预取，经常等半天甚至空白，
+    /// 期间 kind 仍是旧分段，手动切综合后马上左滑还会误跳到追番）。预取已在 store.items 更新时后台进行，
+    /// 单个封面/徽标未命中缓存时各自异步补齐。
     private func switchKind(to target: DynamicItem.Kind, forward: Bool) {
         switchTask?.cancel()
-        guard target != kind || target != selectedKind else { return }
+        guard target != selectedKind || target != kind else { return }
         swipeForward = forward
         if selectedKind != target {
             withAnimation(reduceMotion ? nil : MotionToken.lens) {
@@ -612,15 +628,12 @@ struct FollowView: View {
             contentOffset = 0
             return
         }
-        let targetItems = items(for: target)
-        withAnimation(.easeOut(duration: 0.08)) {
+        withAnimation(.easeOut(duration: 0.07)) {
             contentOpacity = 0
             contentOffset = forward ? -24 : 24
         }
         switchTask = Task { @MainActor in
-            // 退出动画（80ms）与预取并行；预取完成后确保退出动画已结束再替换内容
-            await prefetch(targetItems)
-            try? await Task.sleep(for: .milliseconds(80))
+            try? await Task.sleep(for: .milliseconds(70))
             guard !Task.isCancelled else { return }
             kind = target
             contentOpacity = 0
@@ -673,7 +686,7 @@ struct FollowView: View {
                     } label: {
                         Text(following ? "已关注" : "+ 关注")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(following ? SettingsStore.shared.accent.color : Color.primary)
+                            .foregroundStyle(following ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
                             .padding(.horizontal, 14)
                             .frame(minHeight: 44)
                             .liquidGlassButton(.capsule, selected: following, accent: SettingsStore.shared.accent.color, insetY: 6)
@@ -778,7 +791,7 @@ struct FollowView: View {
                     .fixedSize(horizontal: true, vertical: false)
             }
         }
-        .foregroundStyle(active ? accent : Color.primary)
+        .foregroundStyle(active ? (colorScheme == .dark ? Color.white : accent) : Color.primary)
         .padding(.horizontal, 8)
         .frame(maxWidth: .infinity)
         .frame(minHeight: 40)

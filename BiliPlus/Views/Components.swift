@@ -143,11 +143,29 @@ struct RestingGlassPill: View {
     var body: some View {
         Group {
             if reduceTransparency {
-                shape.fill(accent?.opacity(0.26) ?? Color(uiColor: .secondarySystemGroupedBackground))
+                if colorScheme == .dark, let accent {
+                    // 深色：强调色实底（略压暗），配白色标签保证高对比度
+                    ZStack {
+                        shape.fill(accent)
+                        shape.fill(Color.black.opacity(0.22))
+                    }
+                } else {
+                    shape.fill(accent?.opacity(0.26) ?? Color(uiColor: .secondarySystemGroupedBackground))
+                }
             } else if let accent {
-                // 原生玻璃 + 轻染：色调交给系统玻璃材质处理，不再叠白雾和手绘色散边
-                shape.fill(accent.opacity(colorScheme == .dark ? 0.18 : 0.10))
-                    .glassEffect(Glass.regular.tint(accent.opacity(colorScheme == .dark ? 0.30 : 0.22)), in: shape)
+                if colorScheme == .dark {
+                    // 深色选中态：之前 accent 0.18 + tint 0.30 在深色卡片上变成暗粉底 + 粉字，对比度不足。
+                    // 改为强调色饱和玻璃底（压暗约 22% 保证白字对比度 ≥ 4.5），配套白色标签。
+                    ZStack {
+                        shape.fill(accent)
+                        shape.fill(Color.black.opacity(0.22))
+                        shape.glassEffect(Glass.regular.tint(accent.opacity(0.35)), in: shape)
+                    }
+                } else {
+                    // 浅色：原生玻璃 + 轻染，保持强调色文字可读
+                    shape.fill(accent.opacity(0.10))
+                        .glassEffect(Glass.regular.tint(accent.opacity(0.22)), in: shape)
+                }
             } else {
                 shape.fill(Color.clear)
                     .glassEffect(Glass.regular, in: shape)
@@ -213,18 +231,13 @@ struct GlassTabButton<Label: View>: View {
     @ViewBuilder let label: () -> Label
 
     var body: some View {
-        if selected {
-            // 选中=原生玻璃 + 强调色标签（贴近原生 tab 选中态：强调色图标文字，玻璃本身保持中性）
-            Button(action: action) { label() }
-                .buttonStyle(.glass)
-                .tint(accent ?? SettingsStore.shared.accent.color)
-                .controlSize(controlSize)
-        } else {
-            Button(action: action) { label() }
-                .buttonStyle(.glass)
-                .tint(.primary)
-                .controlSize(controlSize)
-        }
+        // 始终是同一个 Button 身份（不要按 selected 走 if/else 换分支）：选中时只变 tint 颜色。
+        // 之前分支切换会重建系统玻璃按钮，滑动/点击切换时系统玻璃把标签文字做出现/消失的缩放模糊，
+        // 表现为文字大小跳变；单一身份后文字位置、字重、字号全程不变，仅颜色变化。
+        Button(action: action) { label() }
+            .buttonStyle(.glass)
+            .tint(selected ? (accent ?? SettingsStore.shared.accent.color) : Color.primary)
+            .controlSize(controlSize)
     }
 }
 

@@ -3,6 +3,7 @@ import UIKit
 
 /// 消息中心：私信会话 + 回复 / @我的 / 收到的赞
 struct MessagesView: View {
+    @Environment(\.colorScheme) private var colorScheme
     @State private var tab: MessageTab = .im
     @State private var sessions: [IMSession] = []
     @State private var feedItems: [MessageFeedItem] = []
@@ -256,6 +257,7 @@ struct MessagesView: View {
 
 /// 私信聊天页
 struct ChatView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let session: IMSession
 
     @State private var messages: [IMMessage] = []
@@ -375,7 +377,7 @@ struct ChatView: View {
                 } label: {
                     Image(systemName: showEmoji ? "keyboard" : "face.smiling")
                         .font(.system(size: 19, weight: .medium))
-                        .foregroundStyle(showEmoji ? SettingsStore.shared.accent.color : Color.primary)
+                        .foregroundStyle(showEmoji ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
                         .frame(width: 42, height: 42)
                         .contentShape(Circle())
                         .liquidGlassButton(.circle, selected: showEmoji, accent: SettingsStore.shared.accent.color, insetY: 0)
@@ -396,7 +398,7 @@ struct ChatView: View {
                     } else {
                         Image(systemName: "arrow.up")
                             .font(.system(size: 16, weight: .bold))
-                            .foregroundStyle(canSendDraft ? SettingsStore.shared.accent.color : Color.secondary)
+                            .foregroundStyle(canSendDraft ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.secondary)
                             .frame(width: 40, height: 40)
                             .contentShape(Circle())
                             .liquidGlassButton(.circle, selected: canSendDraft, accent: SettingsStore.shared.accent.color, insetY: 0)

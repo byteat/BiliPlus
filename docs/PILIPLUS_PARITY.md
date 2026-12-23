@@ -565,6 +565,17 @@
 - 评论区 UP 昵称粉色未在真实 UP 评论上截图（首屏无 UP 评论）。
 - 所有验证基于 iPhone 17 模拟器 iOS 27.3 + 已登录账号；临时构建/测试文件已清理。
 
+## 2026-12-23 第十一批：深色选中按钮可读性 / 切换文字缩放 / 动态切换与角标修复
+
+| 项目 | 改动文件与实现 | 实测 |
+|---|---|---|
+| 深色模式关注/追番/激活按钮看不清 | `Components.swift` `RestingGlassPill`：深色选中态由 accent 0.18 + tint 0.30（暗粉底 + 粉字）改为强调色饱和玻璃底 + 黑色 22% 压暗（白字对比度约 ≥4.5），Reduce Transparency 深色同样用实底；浅色保持原有浅色轻染 + 强调色文字。`FollowView.swift`（已关注/已追番、动态操作栏激活点赞/稍后再看）、`VideoDetailView.swift`（UP 关注、投币选中）、`CommentsView.swift`、`SearchView.swift`、`DynamicDetailView.swift`、`DynamicContentView.swift`（投票勾选）、`LiveRoomView.swift`、`MessagesView.swift`（ChatView 表情/发送）、`RootTabView.swift`（UserProfileView 关注）选中态文字在深色下改白色；`BangumiView.swift` 已追番按钮 tint 由固定浅色 fillColor 改为跟随深浅色的 accent.color | 深色动态页实机截图：已关注与点赞/稍后再看激活按钮为亮粉玻璃底 + 白色文字/图标，清晰可读；浅色保持粉字浅底 |
+| 横向滑动/点击切换时文字缩放模糊跳变 | `Components.swift` `GlassTabButton`：去掉按 selected 的 if/else 两个 Button 分支，改为同一个 Button 身份，仅 `.tint(selected ? accent : Color.primary)` 变化；避免系统玻璃按钮重建时对标签做出现/消失缩放模糊 | 实机录屏 15fps 抽帧对比（旧版切换帧标签明显放大模糊）：新版切换帧「综合/视频/追番」位置、字重、字号全程一致，只有颜色渐变；适用于首页顶部 tabs、动态分段、详情/评论、SegmentedPills、弹幕位置 |
+| 动态默认视频→手动切综合→左滑误跳追番；综合等半天不显示 | `FollowView.swift`：左滑/右滑手势以 `selectedKind` 为当前基准计算下一项（原用可能滞后的 `kind`，视频索引 1 +1 直接到追番）；`switchKind` 不再 `await prefetch(targetItems)` 阻塞，旧内容 70ms 退出后立即切换到目标分段并飞入，封面/徽标各自异步补齐 | XCUITest 设默认「视频」→ 点「综合」：160ms 截图已显示综合完整动态；再左滑：选中态 `视频=true`，追番=false（修复前会跳追番） |
+| Dock 动态角标数字消不掉 | `AccountStore.swift`：新增 `seenDynamicVideoIDs`（UserDefaults `biliplus.seenDynamicVideoIDs` 持久化）；`recomputeUnseenDynamicVideoCount` 排除历史已看、本地播放进度、已看集合；`updateDynamicVideos` 裁剪已看集合到当前候选；新增 `markDynamicVideosSeen()`；`DynamicFeedStore.load` 加载/刷新/翻页后标记当前动态已看；`FollowView` `onAppear` 与 `onChange(unseenDynamicVideoCount)` 在动态页可见时标记已看；切换账号/退出清空 | 重置已看集合后启动日志 `dynamic unseen videos=4 candidates=7 watchedHistory=20 seen=0`，首页截图 Dock 动态红色角标 `4`；XCUITest 进入动态页后日志 `unseen videos=0 ... seen=7`，动态页截图角标消失；离开后仅新出现的未看视频会重新计数 |
+| 发布动态图片占位框底色太浓 | `PublishDynamicView.swift`：添加图片占位框由 `GlassCardSurface` 厚玻璃底 + 强调色虚线改为极轻 `systemBackground.opacity(0.32)` 底 + `separator.opacity(0.7)` 细虚线 | 实机发布动态 Sheet 截图：占位框淡雅融入背景，不再突兀 |
+| 首页右上角搜索按钮比动态页大 | `HomeView.swift` 搜索圆钮由 48×48 + 16pt 图标改为与动态页一致：15pt 图标 + 40×40 内容 + `hitArea44()` + `.appGlass(.circle, chrome: true)` | XCUITest 实测按钮 frame：首页 `{44.5, 44.5}`，动态页 `{44.5, 44.5}`，大小一致 |
+
 ## 使用约定
 
 | 约定 | 内容 |

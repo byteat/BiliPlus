@@ -308,7 +308,8 @@ struct BangumiDetailView: View {
                             .font(.caption.weight(.semibold))
                     }
                     .buttonStyle(.glassProminent)
-                    .tint(SettingsStore.shared.accent.fillColor)
+                    // 跟随深浅色取更亮的强调色，深色下不再使用偏暗的浅色填充色
+                    .tint(SettingsStore.shared.accent.color)
                     .disabled(followBusy)
                 } else {
                     Button {

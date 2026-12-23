@@ -5,6 +5,7 @@ import AVFoundation
 /// 直播间：真实 HLS 直播流 + 弹幕 + 聊天列表 + 独立输入栏 + 更多菜单
 struct LiveRoomView: View {
     let room: LiveRoomItem
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var player = AVPlayer()
     @State private var playerLayer: AVPlayerLayer = {
@@ -417,7 +418,7 @@ struct LiveRoomView: View {
                 } label: {
                     Text(following ? "已关注" : "关注")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(following ? SettingsStore.shared.accent.color : Color.primary)
+                        .foregroundStyle(following ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
                         .padding(.horizontal, 10)
                         .frame(minHeight: 44)
                         .liquidGlassButton(.capsule, selected: following, accent: SettingsStore.shared.accent.color, insetY: 4)
@@ -433,7 +434,7 @@ struct LiveRoomView: View {
 
                 Button("发送") { sendMessage() }
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(SettingsStore.shared.accent.color)
+                    .foregroundStyle(!draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color)
                     .padding(.horizontal, 10)
                     .frame(minWidth: 44, minHeight: 44)
                     .liquidGlassButton(.capsule, selected: !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, accent: SettingsStore.shared.accent.color, insetY: 4)

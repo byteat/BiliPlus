@@ -447,7 +447,7 @@ struct CommentsView: View {
                     .lineLimit(1)
             }
         }
-        .foregroundStyle(active ? SettingsStore.shared.accent.color : Color.primary.opacity(0.82))
+        .foregroundStyle(active ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary.opacity(0.82))
         .padding(.horizontal, text.isEmpty ? 10 : 12)
         .frame(minHeight: 40)
         .liquidGlassButton(.capsule, selected: active, accent: SettingsStore.shared.accent.color, insetY: 4)

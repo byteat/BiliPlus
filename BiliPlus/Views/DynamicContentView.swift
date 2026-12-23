@@ -4,6 +4,7 @@ import SwiftUI
 struct DynamicContentView: View {
     let item: DynamicItem
     var textLineLimit: Int? = nil
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -256,6 +257,7 @@ struct DynamicImageGrid: View {
 
 /// 投票面板：真实 `/x/vote/vote_info` 加载选项，登录后通过 `/x/vote/do_vote` 提交。
 struct DynamicVoteView: View {
+    @Environment(\.colorScheme) private var colorScheme
     let vote: DynamicVoteInfo
 
     @State private var detail: DynamicVoteDetail?
@@ -369,7 +371,7 @@ struct DynamicVoteView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
                     Image(systemName: chosen ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(chosen ? SettingsStore.shared.accent.color : .secondary)
+                        .foregroundStyle(chosen ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : .secondary)
                     Text(option.optDesc ?? "选项 \(idx)")
                         .font(.subheadline)
                         .foregroundStyle(.primary)

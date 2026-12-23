@@ -455,6 +455,7 @@ private enum UserProfileTab: String, CaseIterable, Identifiable {
 
 struct UserProfileView: View {
     let uploader: Uploader
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var tab: UserProfileTab = {
         let args = ProcessInfo.processInfo.arguments
@@ -903,7 +904,7 @@ struct UserProfileView: View {
                         } label: {
                             Text(followed ? "已关注" : "+ 关注")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(followed ? SettingsStore.shared.accent.color : Color.primary)
+                                .foregroundStyle(followed ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 7)
                                 .liquidGlassButton(.capsule, selected: followed, accent: SettingsStore.shared.accent.color, insetY: 4)
