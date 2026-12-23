@@ -471,7 +471,6 @@ struct RootTabView: View {
                                                 Circle()
                                                     .fill(Color(uiColor: .systemRed))
                                                     .frame(width: 8, height: 8)
-                                                    .offset(x: 4, y: -4)
                                             } else {
                                                 Text(badge)
                                                     .font(.system(size: 10, weight: .bold, design: .rounded))
@@ -479,7 +478,6 @@ struct RootTabView: View {
                                                     .padding(.horizontal, 4)
                                                     .frame(minWidth: 16, minHeight: 16)
                                                     .background(Color(uiColor: .systemRed), in: Capsule())
-                                                    .offset(x: 8, y: -8)
                                             }
                                         }
                                         .overlay(
@@ -491,6 +489,8 @@ struct RootTabView: View {
                                                 }
                                             }
                                         )
+                                        // 位移放在描边之后，保证白色描边与红色角标一起移动
+                                        .offset(x: badge == "•" ? 4 : 8, y: badge == "•" ? -4 : -8)
                                         .accessibilityHidden(true)
                                     }
                                 }

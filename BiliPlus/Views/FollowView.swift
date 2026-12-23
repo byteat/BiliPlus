@@ -7,8 +7,8 @@ struct FollowView: View {
         let willFollow: Bool
     }
 
-    /// UP 头像栏展开高度（44pt 头像 + 4pt 间距 + 13pt 名称 + 上下 6pt 内边距）
-    private let avatarBarHeight: CGFloat = 74
+    /// UP 头像栏展开高度（40pt 头像 + 4pt 间距 + 13pt 名称 + 上下 6pt 内边距）
+    private let avatarBarHeight: CGFloat = 70
     /// 固定顶栏高度：上内边距 4 + 顶栏 48 + 间距 10 + 标题 41 + 间距 10 + 头像栏（收起为 0）+ 下内边距 10
     private var headerHeight: CGFloat {
         4 + 48 + 10 + 41 + 10 + (avatarCollapsed ? 0 : avatarBarHeight) + 10
@@ -38,6 +38,11 @@ struct FollowView: View {
     @State private var pullRejected = false
     /// 向下浏览时收起 UP 头像栏，向上回滑时展开
     @State private var avatarCollapsed = false
+    /// 上一次滚动偏移，用于判断滚动方向（向下浏览 / 向上回滑）
+    @State private var lastScrollOffset: CGFloat = 0
+    /// 头像栏刚切换后的短时间内忽略内容高度变化带来的偏移抖动
+    @State private var lastAvatarToggle = Date.distantPast
+    @Namespace private var tabNamespace
     @State private var followOverrides: [Int: Bool] = [:]
     @State private var likedIDs: Set<String> = []
     @State private var followConfirmation: PendingFollow?
@@ -84,12 +89,39 @@ struct FollowView: View {
     }
 
     /// 「综合」显示全部动态，其余按类型筛选。
-    private var visibleItems: [DynamicItem] {
-        switch kind {
+    private func items(for target: DynamicItem.Kind) -> [DynamicItem] {
+        switch target {
         case .comprehensive: return filteredItems
         case .video: return filteredItems.filter { $0.video != nil }
         case .bangumi: return filteredItems.filter { $0.kind == .bangumi }
         }
+    }
+
+    private var visibleItems: [DynamicItem] { items(for: kind) }
+
+    /// 收集一组动态里会显示的全部图片地址（头像、正文配图、视频封面、转发原动态），用于切换前预取
+    private func mediaURLs(for list: [DynamicItem]) -> [String] {
+        var urls: [String] = []
+        for item in list {
+            if !item.avatar.isEmpty { urls.append(item.avatar) }
+            urls.append(contentsOf: item.imageURLs)
+            if let cover = item.video?.coverURL, !cover.isEmpty { urls.append(cover) }
+            if let liveCover = item.liveCoverURL, !liveCover.isEmpty { urls.append(liveCover) }
+            if let articleCover = item.articleCoverURL, !articleCover.isEmpty { urls.append(articleCover) }
+            if let origin = item.origin {
+                if !origin.avatar.isEmpty { urls.append(origin.avatar) }
+                urls.append(contentsOf: origin.imageURLs)
+                if let cover = origin.video?.coverURL, !cover.isEmpty { urls.append(cover) }
+            }
+        }
+        return urls
+    }
+
+    /// 预取徽标与图片：列表更新后在后台执行；切换分段时等待它完成再整块替换内容
+    private func prefetch(_ list: [DynamicItem]) async {
+        async let badges: Void = AuthorBadgeStore.shared.prefetch(mids: list.map(\.authorMid))
+        async let images: Void = RemoteImageLoader.shared.prefetch(mediaURLs(for: list))
+        _ = await (badges, images)
     }
 
     /// 当前列表里出现过的 UP 主（去重、保持出现顺序），用于头像栏。
@@ -188,9 +220,27 @@ struct FollowView: View {
             geo.contentOffset.y + geo.contentInsets.top
         } action: { _, offset in
             isScrolledAtTop = offset <= 2
-            if offset <= 2, avatarCollapsed {
-                withAnimation(reduceMotion ? nil : MotionToken.ui) { avatarCollapsed = false }
+            let now = Date()
+            let settled = now.timeIntervalSince(lastAvatarToggle) > 0.25
+            if offset <= 2 {
+                if avatarCollapsed, settled {
+                    lastAvatarToggle = now
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { avatarCollapsed = false }
+                }
+            } else if offset > lastScrollOffset + 8, offset > 24 {
+                // 向下浏览（内容上移）：收起 UP 头像栏
+                if !avatarCollapsed, settled {
+                    lastAvatarToggle = now
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { avatarCollapsed = true }
+                }
+            } else if offset < lastScrollOffset - 8 {
+                // 向上回滑（内容下移）：重新展开 UP 头像栏
+                if avatarCollapsed, settled {
+                    lastAvatarToggle = now
+                    withAnimation(reduceMotion ? nil : MotionToken.ui) { avatarCollapsed = false }
+                }
             }
+            lastScrollOffset = offset
         }
         .toolbar(.hidden, for: .navigationBar)
         // 左右滑切换顶部综合/视频/追番，不切换底部 Dock；按钮在滑动期间不响应
@@ -221,14 +271,6 @@ struct FollowView: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 24)
                 .onChanged { value in
-                    // 纵向拖动时按方向收起/展开 UP 头像栏：向下浏览（手指上滑）收起，向上回滑展开
-                    if abs(value.translation.height) > abs(value.translation.width) * 1.2 {
-                        if value.translation.height < -24, !avatarCollapsed {
-                            withAnimation(reduceMotion ? nil : MotionToken.ui) { avatarCollapsed = true }
-                        } else if value.translation.height > 24, avatarCollapsed {
-                            withAnimation(reduceMotion ? nil : MotionToken.ui) { avatarCollapsed = false }
-                        }
-                    }
                     guard value.translation.height > 0,
                           value.translation.height > abs(value.translation.width) * 1.5 else { return }
                     if !pullEligible, !pullRejected {
@@ -305,6 +347,11 @@ struct FollowView: View {
         .task(id: AccountStore.shared.profile.mid) {
             store.resetIfAccountChanged(mid: AccountStore.shared.profile.mid)
             await store.loadIfNeeded()
+        }
+        // 列表更新后后台预取徽标与图片，切换分段时可直接整块显示
+        .task(id: store.items.count) {
+            guard !store.items.isEmpty else { return }
+            await prefetch(store.items)
         }
     }
 
@@ -429,7 +476,15 @@ struct FollowView: View {
                             .frame(minHeight: 44)
                             .background {
                                 if selectedKind == item {
-                                    Capsule().fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
+                                    Group {
+                                        if reduceMotion {
+                                            Capsule().fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
+                                        } else {
+                                            Capsule()
+                                                .fill(SelectionToken.fill(SettingsStore.shared.accent.fillColor))
+                                                .matchedGeometryEffect(id: "followTab", in: tabNamespace)
+                                        }
+                                    }
                                 }
                             }
                             .contentShape(Capsule())
@@ -471,7 +526,8 @@ struct FollowView: View {
         }
     }
 
-    /// 旧内容先快速退出，再替换内容并从对侧飞入；全程只有一层内容，不会残留
+    /// 旧内容先快速退出；同时预取目标分段的徽标与图片，就绪后整块替换并从对侧飞入，
+    /// 保证头像、昵称、等级、会员、文字、图片在同一帧一起出现，不会先后弹出。
     private func switchKind(to target: DynamicItem.Kind, forward: Bool) {
         switchTask?.cancel()
         guard target != kind || target != selectedKind else { return }
@@ -487,11 +543,14 @@ struct FollowView: View {
             contentOffset = 0
             return
         }
+        let targetItems = items(for: target)
         withAnimation(.easeOut(duration: 0.08)) {
             contentOpacity = 0
             contentOffset = forward ? -24 : 24
         }
         switchTask = Task { @MainActor in
+            // 退出动画（80ms）与预取并行；预取完成后确保退出动画已结束再替换内容
+            await prefetch(targetItems)
             try? await Task.sleep(for: .milliseconds(80))
             guard !Task.isCancelled else { return }
             kind = target
@@ -507,8 +566,9 @@ struct FollowView: View {
     // MARK: - 横向头像栏（全部 + 已关注 UP 头像；最新一位有未读时显示红点）
 
     private var avatarBar: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(alignment: .top, spacing: 12) {
+        GeometryReader { geo in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(alignment: .top, spacing: 6) {
                 Button {
                     withAnimation(reduceMotion ? nil : MotionToken.ui) { selectedAuthorMid = nil }
                 } label: {
@@ -516,15 +576,15 @@ struct FollowView: View {
                         ZStack {
                             Circle()
                                 .fill(Color(uiColor: .secondarySystemGroupedBackground))
-                                .frame(width: 44, height: 44)
+                                .frame(width: 40, height: 40)
                             Image(systemName: "play.tv.fill")
-                                .font(.system(size: 18, weight: .semibold))
+                                .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(SettingsStore.shared.accent.color)
                         }
                         .overlay(alignment: .bottomTrailing) {
                             if selectedAuthorMid == nil {
                                 Image(systemName: "checkmark.circle.fill")
-                                    .font(.system(size: 15, weight: .bold))
+                                    .font(.system(size: 13, weight: .bold))
                                     .foregroundStyle(SettingsStore.shared.accent.color)
                                     .background(Circle().fill(.white))
                                     .offset(x: 1, y: 1)
@@ -535,7 +595,7 @@ struct FollowView: View {
                             .foregroundStyle(.primary)
                             .lineLimit(1)
                     }
-                    .frame(width: 52)
+                    .frame(width: 46)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("全部动态")
@@ -548,7 +608,7 @@ struct FollowView: View {
                         }
                     } label: {
                         VStack(spacing: 4) {
-                            AsyncAvatar(url: author.face, size: 44)
+                            AsyncAvatar(url: author.face, size: 40)
                                 .overlay(
                                     Circle().stroke(
                                         selectedAuthorMid == author.mid
@@ -563,7 +623,7 @@ struct FollowView: View {
                                        selectedAuthorMid != author.mid {
                                         Circle()
                                             .fill(Color(uiColor: .systemRed))
-                                            .frame(width: 8, height: 8)
+                                            .frame(width: 7, height: 7)
                                             .overlay(Circle().stroke(Color(uiColor: .systemBackground), lineWidth: 1.2))
                                             .offset(x: 1, y: -1)
                                     }
@@ -572,20 +632,23 @@ struct FollowView: View {
                                 .font(.caption2.weight(selectedAuthorMid == author.mid ? .semibold : .regular))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
-                                .frame(width: 52)
+                                .frame(width: 46)
                         }
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(author.name) 的动态")
                     .accessibilityAddTraits(selectedAuthorMid == author.mid ? .isSelected : [])
                 }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                // 内容不足一屏时在胶囊内水平居中；超过一屏时可横向滚动
+                .frame(minWidth: geo.size.width, alignment: .center)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
+            // 滚动内容裁切在胶囊内，右侧不再溢出胶囊边缘
+            .clipShape(Capsule())
+            .appGlass(.capsule, chrome: true)
         }
-        // 滚动内容裁切在胶囊内，右侧不再溢出胶囊边缘
-        .clipShape(Capsule())
-        .appGlass(.capsule, chrome: true)
     }
 
     // MARK: - 动态卡片（内容卡片用系统分组底色，不放逐卡片实时模糊，保证滚动帧率）
@@ -640,17 +703,6 @@ struct FollowView: View {
             }
 
             DynamicContentView(item: item, textLineLimit: 6)
-
-            if SettingsStore.shared.showDynInteraction {
-                HStack(spacing: 10) {
-                    Label("\(compactNumber(item.likes)) 人点赞", systemImage: "hand.thumbsup")
-                    Label("\(compactNumber(item.comments)) 条评论", systemImage: "bubble.left")
-                    Label("\(compactNumber(item.shares)) 次转发", systemImage: "arrow.2.squarepath")
-                }
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            }
 
             if SettingsStore.shared.showDynActionBar {
                 // 四个操作等宽均分、间距一致；后两个（稍后再看、分享）只显示图标

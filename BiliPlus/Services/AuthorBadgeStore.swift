@@ -30,4 +30,17 @@ final class AuthorBadgeStore {
             NSLog("%@", "[AuthorBadge] mid=\(mid) level=\(badge.level) isVip=\(badge.isVip)")
         }
     }
+
+    /// 预取一批 UP 主的徽标（列表加载后调用；切换分段前等待完成，保证徽标与卡片同步出现）
+    func prefetch(mids: [Int]) async {
+        let unique = Array(Set(mids.filter { $0 > 0 && badges[$0] == nil }))
+        guard !unique.isEmpty else { return }
+        await withTaskGroup(of: Void.self) { group in
+            for mid in unique {
+                group.addTask { @MainActor in
+                    await AuthorBadgeStore.shared.load(mid: mid)
+                }
+            }
+        }
+    }
 }

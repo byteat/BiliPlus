@@ -264,6 +264,15 @@ struct CoverImage: View {
     var tapToZoom: Bool = false
     @State private var image: UIImage?
 
+    init(url: String, cornerRadius: CGFloat = 12, expand: Bool = true, tapToZoom: Bool = false) {
+        self.url = url
+        self.cornerRadius = cornerRadius
+        self.expand = expand
+        self.tapToZoom = tapToZoom
+        // 已预取/缓存过的图片首帧直接显示，不闪占位图
+        _image = State(initialValue: RemoteImageLoader.shared.cachedImage(for: url))
+    }
+
     var body: some View {
         Group {
             if let image {
@@ -282,6 +291,10 @@ struct CoverImage: View {
             if tapToZoom, !url.isEmpty { ImageLightboxState.shared.present(url: url) }
         }
         .task(id: url) {
+            if let cached = RemoteImageLoader.shared.cachedImage(for: url) {
+                image = cached
+                return
+            }
             image = nil
             image = await RemoteImageLoader.shared.image(for: url)
         }
@@ -315,6 +328,13 @@ struct AsyncAvatar: View {
     var symbol: String = "person.crop.circle.fill"
     @State private var image: UIImage?
 
+    init(url: String, size: CGFloat, symbol: String = "person.crop.circle.fill") {
+        self.url = url
+        self.size = size
+        self.symbol = symbol
+        _image = State(initialValue: RemoteImageLoader.shared.cachedImage(for: url))
+    }
+
     var body: some View {
         Group {
             if let image {
@@ -329,6 +349,10 @@ struct AsyncAvatar: View {
         .clipShape(Circle())
         .clipped()
         .task(id: url) {
+            if let cached = RemoteImageLoader.shared.cachedImage(for: url) {
+                image = cached
+                return
+            }
             image = nil
             image = await RemoteImageLoader.shared.image(for: url)
         }
