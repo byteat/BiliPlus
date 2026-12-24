@@ -24,6 +24,45 @@ struct SignInRequiredView: View {
 
 // MARK: - 稍后再看
 
+/// 未登录态 Dock 页统一布局：动态与稍后再看共用，保证标题工具行与「需要登录」卡片/按钮中心 Y 完全一致
+struct SignedOutTabView: View {
+    let title: String
+    let message: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Text(title)
+                    .font(.system(size: 34, weight: .bold))
+                    .foregroundStyle(.primary)
+                    .padding(.leading, 4)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                NavigationLink(value: Route.search) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.primary)
+                        .frame(width: 40, height: 40)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .hitArea44()
+                .appGlass(.circle, chrome: true)
+                .accessibilityLabel("搜索")
+                .accessibilityIdentifier("top-search-button")
+            }
+            Spacer(minLength: 0)
+            SignInRequiredView(message: message)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
+        .padding(.bottom, 104)
+        .ignoresSafeArea(.container, edges: .bottom)
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
 struct WatchLaterView: View {
     /// 作为底部标签页嵌入时隐藏返回按钮，背景由 RootTabView 统一铺底
     var embeddedInTab: Bool = false
@@ -83,6 +122,17 @@ struct WatchLaterView: View {
     }
 
     var body: some View {
+        Group {
+            if embeddedInTab && !AccountStore.shared.isSignedIn {
+                SignedOutTabView(title: "稍后再看", message: "登录后即可查看稍后再看列表")
+            } else {
+                signedInOrPushedContent
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var signedInOrPushedContent: some View {
         GeometryReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {

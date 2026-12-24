@@ -679,3 +679,10 @@
 | 发弹幕取消按钮玻璃胶囊 | `DanmakuComposerView.swift`：「取消」改 `.buttonStyle(.glass)` + `.buttonBorderShape(.capsule)` + `.tint(.primary)`、minHeight 44、左右 14pt 内边距，与预览区间距 12pt | 编译通过；未展开面板截图 |
 | 空降助手进度条分色 | `PlaybackProgressBar.swift` 增 `sponsorSegments` 与分类固定配色（广告橙/片头蓝/片尾紫/三连绿/回顾青/闲聊黄/其它粉）；`PlayerStore.swift` 增共享 `sponsorSegments`；`PlayerView.swift` 与 `FullscreenPlayerView.swift` 两处进度条传入并在切 P / `close()` 清空 | 编译通过；未注入真实带片段视频实测着色 |
 | App 推荐登录态个性化 | `BiliService+Recommend.swift` 补 `x-bili-aurora-eid` / `x-bili-aurora-zone` 空请求头，`guidance` 已登录 `"0"` / 未登录 `"1"`，保留真实 `buvid` 与 `bootstrapDevice: true` 合并 Cookie，未加 `access_key`；`[Recommend]` 日志增 `signedIn` 与首条标题 | 实测未登录态 `source=app page=1 signedIn=false items=10 first=西北有孤忠… elapsed=0.67s`，page=2 10 条 0.52s；登录态 `signedIn=true` 未实测（模拟器未登录） |
+
+### 第十六批：未登录态胶囊与 Dock 页布局一致（v0.1 build 3）
+
+| 项目 | 改动文件与原因 | 实测 / 未验证 |
+|---|---|---|
+| 登录页「取消」胶囊文字裁切 | `LoginView.swift`：toolbar 下 `.buttonStyle(.glass)` 被压成窄圆并裁切「取消」；改 `Text("取消")` + `.lineLimit(1)` + `.fixedSize(horizontal: true)` + `.padding(.horizontal, 14)` + `.frame(width: 72, height: 44)` + `.glassBadge(.capsule)` + `.buttonStyle(.plain)` + `.tint(.primary)`；`DanmakuComposerView.swift`「取消」同步改同一写法 | 实测 `--screenshot-login-qr` / `--screenshot-login-sms` 截图：「取消」完整清晰、无重叠，命中区 72×44pt |
+| 未登录 Dock「动态」/「稍后再看」登录提示位置不一致 | `LibraryViews.swift` 新增共享 `SignedOutTabView(title:message:)`（34pt 大标题 + 右侧搜索玻璃圆钮 + `Spacer` + `SignInRequiredView` + `Spacer`，padding 14/4/104 + `.ignoresSafeArea(.container, edges: .bottom)` + `.toolbar(.hidden)`）；`FollowView.signedOutView` 与 `WatchLaterView`（`embeddedInTab && !isSignedIn`）共用 | XCUITest 临时用例 `SignedOutAlignTests` 断言两页「登录 / 注册」按钮中心 Y 差 < 2pt 通过；`--screenshot-follow` 截图正常；用例执行后已删除 |

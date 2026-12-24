@@ -59,9 +59,20 @@ struct LoginView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    // 工具条按钮：显式使用系统玻璃按钮样式，常态通透、按下/长按为原生交互式玻璃
-                    Button("取消") { dismiss() }
-                        .buttonStyle(.glass)
+                    // 显式胶囊宽度与内边距，避免 toolbar 下 .glass 按钮被压成窄胶囊裁切文字
+                    Button { dismiss() } label: {
+                        Text("取消")
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .padding(.horizontal, 14)
+                            .frame(width: 72, height: 44)
+                            .glassBadge(.capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .tint(.primary)
+                    .accessibilityLabel("取消登录")
                 }
             }
             .task(id: "\(tab.rawValue)-\(reloadToken)") {

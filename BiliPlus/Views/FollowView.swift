@@ -191,38 +191,9 @@ struct FollowView: View {
         }
     }
 
-    /// 未登录态：与「稍后再看」一致的玻璃顶栏 + 大标题 + 垂直居中的登录提示，不再使用系统导航栏
+    /// 未登录态：与「稍后再看」共用同构布局，保证登录提示与按钮中心 Y 一致
     private var signedOutView: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 10) {
-                Text("动态")
-                    .font(.system(size: 34, weight: .bold))
-                    .foregroundStyle(.primary)
-                    .padding(.leading, 4)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                NavigationLink(value: Route.search) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Color.primary)
-                        .frame(width: 40, height: 40)
-                        .contentShape(Circle())
-                }
-                .buttonStyle(PressableButtonStyle())
-                .hitArea44()
-                .appGlass(.circle, chrome: true)
-                .accessibilityLabel("搜索")
-                .accessibilityIdentifier("top-search-button")
-            }
-            Spacer(minLength: 0)
-            SignInRequiredView(message: "登录后查看关注 UP 主的动态")
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 14)
-        .padding(.top, 4)
-        .padding(.bottom, 104)
-        .ignoresSafeArea(.container, edges: .bottom)
-        .toolbar(.hidden, for: .navigationBar)
+        SignedOutTabView(title: "动态", message: "登录后查看关注 UP 主的动态")
     }
 
     private var feed: some View {
