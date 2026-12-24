@@ -914,8 +914,6 @@ struct SearchSettingsView: View {
 
             SectionHeader(title: L10n.t("体验", "Experience"))
             SettingsGroup {
-                PlainToggleRow(title: L10n.t("使用外部浏览器打开链接", "Open in Browser"), isOn: settingsBinding(\.openInBrowser))
-                RowDivider()
                 PlainToggleRow(title: L10n.t("震动反馈", "Haptics"), subtitle: "按钮与切换时提供轻震动", isOn: settingsBinding(\.vibrationFeedback))
             }
         }
@@ -1024,14 +1022,28 @@ struct VideoSourceSettingsView: View {
 // MARK: - 下载设置
 
 struct DownloadSettingsView: View {
+    /// 当前账号状态下可下载的全部清晰度（来自公开视频 playStream.support_formats）
+    @State private var availableQualities: [PlayQuality] = []
+    @State private var qualitiesLoaded = false
+
+    private var qualityOptions: [(label: String, value: String)] {
+        guard qualitiesLoaded, !availableQualities.isEmpty else {
+            return [("720P", "720P"), ("480P", "480P"), ("360P", "360P")]
+        }
+        return availableQualities.map { ($0.label, $0.label) }
+    }
+
     var body: some View {
         SettingsPageScaffold(title: L10n.t("下载设置", "Download Settings")) {
             SectionHeader(title: L10n.t("默认下载", "Default Download"))
             SettingsGroup {
                 PlainPickerRow(
                     title: L10n.t("默认下载画质", "Default Download Quality"),
-                    options: [("720P", "720P"), ("480P", "480P"), ("360P", "360P")],
-                    selection: settingsBinding(\.downloadQuality)
+                    options: qualityOptions,
+                    selection: settingsBinding(\.downloadQuality),
+                    badgeFor: { label in
+                        availableQualities.first { $0.label == label }?.requiresVip ?? false
+                    }
                 )
                 RowDivider()
                 PlainPickerRow(
@@ -1059,7 +1071,19 @@ struct DownloadSettingsView: View {
                 symbol: "tray.and.arrow.down.fill",
                 tint: .blue
             ) { DownloadsView() }
-            SettingsFooterText(text: "下载的视频保存在「App 文稿 / Downloads」，完成后可在下载管理中离线播放，也会优先于网络流使用本地文件。")
+            SettingsFooterText(text: qualitiesLoaded && !availableQualities.isEmpty
+                ? "画质选项来自当前账号可访问的清晰度；下载时仍可单独选择。下载的视频保存在「App 文稿 / Downloads」，完成后可离线播放。"
+                : "未取到当前账号可用清晰度，暂显示基础画质；请联网后重进本页。下载的视频保存在「App 文稿 / Downloads」，完成后可离线播放。")
+        }
+        .task {
+            guard let detail = await BiliService.shared.video(bvid: "BV1bY4y1v7Mb"),
+                  let stream = await BiliService.shared.playStream(for: detail, cid: nil),
+                  !stream.qualities.isEmpty else {
+                qualitiesLoaded = false
+                return
+            }
+            availableQualities = stream.qualities.sorted { $0.qn > $1.qn }
+            qualitiesLoaded = true
         }
     }
 }
@@ -1316,20 +1340,23 @@ private struct AboutAppIcon: View {
     }
 
     private static func load() -> UIImage? {
+        // Assets.car 里的 AppIcon 单张 PNG 无法用 UIImage(named:) 取到，优先读普通资源副本
+        if let icon = UIImage(named: "appicon-1024") { return icon }
+        if let url = Bundle.main.url(forResource: "appicon-1024", withExtension: "png"),
+           let icon = UIImage(contentsOfFile: url.path) {
+            return icon
+        }
         if let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconName") as? String,
            let icon = UIImage(named: name) {
             return icon
         }
         if let icon = UIImage(named: "AppIcon") { return icon }
-        if let path = Bundle.main.path(forResource: "appicon-1024", ofType: "png"),
-           let icon = UIImage(contentsOfFile: path) {
-            return icon
-        }
         return nil
     }
 }
 
 struct AboutView: View {
+    @State private var safariURL: SafariURL?
     var body: some View {
         SettingsPageScaffold(title: L10n.t("关于 BiliPlus", "About BiliPlus")) {
             VStack(spacing: 12) {
@@ -1349,7 +1376,7 @@ struct AboutView: View {
             SectionHeader(title: L10n.t("项目说明", "About"))
             SettingsGroup {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("BiliPlus 是学习用途的独立实现，功能与信息架构参考 PiliPlus（GPL-3.0），部分交互与视觉参考 MiniBili 公开资料与 Apple Human Interface Guidelines。")
+                    Text("BiliPlus 是学习用途的独立实现，功能与信息架构参考 PiliPlus（GPL-3.0），部分交互与视觉参考 MiniBili 公开资料；界面采用 Apple Liquid Glass 规范。")
                     Text("本项目借助 DeepSeek Harness 完成开发与测试。")
                     Text("• 所有请求直接发送到 B 站公开接口，没有自有服务器\n• 登录凭证只保存在系统钥匙串\n• 不包含广告、跟踪器或内购")
                 }
@@ -1375,7 +1402,11 @@ struct AboutView: View {
             }
 
             SettingsGroup {
-                Link(destination: URL(string: "https://github.com/byteat/BiliPlus")!) {
+                Button {
+                    if let url = URL(string: "https://github.com/byteat/BiliPlus") {
+                        safariURL = SafariURL(url: url)
+                    }
+                } label: {
                     HStack {
                         Text("GitHub 项目地址").font(.body).foregroundStyle(.primary)
                         Spacer()
@@ -1385,9 +1416,14 @@ struct AboutView: View {
                     }
                     .padding(.horizontal, 14)
                     .padding(.vertical, 11)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
             SettingsFooterText(text: "本应用与哔哩哔哩官方无关，仅供学习与个人使用。")
+        }
+        .sheet(item: $safariURL) { item in
+            SafariView(url: item.url)
         }
     }
 }

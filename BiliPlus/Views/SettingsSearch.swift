@@ -36,7 +36,6 @@ enum SettingsSearch {
         Entry(id: "reply", section: "内容", sectionEN: "Content", title: "评论设置", titleEN: "Comments", subtitle: "默认排序、折叠行数、显示内容", symbol: "bubble.left.and.bubble.right.fill", keywords: "comment reply 评论 回复"),
         Entry(id: "dynamic", section: "内容", sectionEN: "Content", title: "动态设置", titleEN: "Dynamics", subtitle: "刷新周期、过滤关键词、折叠展示", symbol: "flower.fill", keywords: "dynamic feed 动态 过滤"),
         Entry(id: "search", section: "内容", sectionEN: "Content", title: "搜索设置", titleEN: "Search", subtitle: "搜索建议、热搜、历史记录", symbol: "magnifyingglass", keywords: "search history trending 搜索 历史 热搜"),
-        Entry(id: "followingpgc", section: "内容", sectionEN: "Content", title: "我的追番", titleEN: "Following Anime", subtitle: "追番与追剧更新", symbol: "tv.fill", keywords: "follow bangumi pgc anime 追番 番剧 追剧"),
 
         Entry(id: "download", section: "存储与下载", sectionEN: "Storage & Downloads", title: "下载设置", titleEN: "Download Settings", subtitle: "默认画质、音质、保存位置", symbol: "arrow.down.circle.fill", keywords: "download quality 下载 画质 保存"),
         Entry(id: "downloads", section: "存储与下载", sectionEN: "Storage & Downloads", title: "下载管理", titleEN: "Downloads", subtitle: "任务进度、离线播放与清理", symbol: "tray.and.arrow.down.fill", keywords: "downloads queue offline 下载 队列 离线"),
@@ -75,7 +74,6 @@ struct SettingsEntryDestination: View {
         case "reply": ReplySettingsView()
         case "dynamic": DynamicSettingsView()
         case "search": SearchSettingsView()
-        case "followingpgc": FollowPGCView()
         case "download": DownloadSettingsView()
         case "downloads": DownloadsView()
         case "storage": StorageSettingsView()

@@ -701,3 +701,13 @@
 | 默认备份方式本地文件 | `WebDAVSettingsView.swift` `method` 默认由 `.webdav` 改 `.local`，WebDAV 仍可切换 | 编译通过；切换与持久化未实测 |
 | 下载管理空态居中 | `DownloadsView.swift`：`tasks.isEmpty` 时走 `GeometryReader` + `EmptyStateView.frame(width:height:)` 垂直居中，不进入 ScrollView | 实测 `--screenshot-downloads`：「暂无下载任务」居中、无滚动条 |
 | 包名与版本号 | `project.yml` `PRODUCT_BUNDLE_IDENTIFIER` 改 `com.byteat.biliplus`、`MARKETING_VERSION 0.1`、`CURRENT_PROJECT_VERSION 5`；`BiliPlus.simulator.entitlements` 与 `README.md` 同步 | `xcodegen generate` + Release 构建，IPA Info.plist 核对见发布记录 |
+
+### 第十九批：下载设置动态分辨率、删除我的追番、关于页真图标与网页链接统一 SafariView（v0.1 build 6）
+
+| 项目 | 改动文件与原因 | 实测 / 未验证 |
+|---|---|---|
+| 下载设置动态分辨率 | `SettingsPages.swift` `DownloadSettingsView` 增 `availableQualities`，`.task` 用公开视频 `BV1bY4y1v7Mb` 的 `video` + `playStream` 取 `stream.qualities`（反映当前账号 VIP 状态）按 qn 降序作「默认下载画质」选项，VIP 档右侧 `VipBigBadge`；失败回退 720P/480P/360P；`DownloadManager.qn(for:)` 覆盖 `PlayQuality.qualityLabel` 全标签；`SettingsComponents.swift` `PlainPickerRow` 增 `badgeFor` | 编译通过；账号 VIP 档与选高画质实际下载未实测（模拟器未登录） |
+| 删除「我的追番」入口 | `SettingsView.swift` 删除入口行，`SettingsSearch.swift` 删除 `followingpgc` 条目与 case；`Route.followingPGC` 与 `FollowPGCView.swift` 保留无入口 | 编译通过；设置页与设置搜索已无该入口 |
+| 关于页真实 AppIcon | 复制 `AppIcon.appiconset/appicon-1024.png` → `BiliPlus/Resources/appicon-1024.png`，`project.yml` sources 加 `- path: BiliPlus/Resources; buildPhase: resources`；`AboutAppIcon.load()` 优先 `appicon-1024` 资源；`Route.about` + `--screenshot-about` 探针 | 实测 `--screenshot-about`：真实粉色电视图标显示正常，84×84 圆角 18.8pt |
+| 非 B 站网页链接统一 SafariView | `SearchView.swift`、`MessagesView.swift` 始终 `safariURL = SafariURL(url:)`；`SettingsPages.swift` `AboutView` GitHub 链接改 Button + `.sheet` SafariView；删除失效 `openInBrowser` 开关与 `SettingsStore` 属性/持久化/备份键（备份键 105→104）；B 站内部路由不变 | 编译通过；全工程已无 `UIApplication.shared.open` / `Link(destination:)` 网页跳转；点击展开 SafariView 未实测 |
+| README 与关于页同步 | `README.md` 与 `AboutView` 清理过时内容（HIG 引用、不支持按发送者屏蔽、粉丝勋章未实现、上次看到位置提示未实现、我的追番入口、旧备份项数、CDN 双列表等），同步新功能 | 源码与 README 逐项核对 |

@@ -6,7 +6,7 @@ struct SafariURL: Identifiable {
     let url: URL
 }
 
-/// 应用内浏览器（openInBrowser 关闭时使用）
+/// 应用内浏览器：所有 http/https 网页链接统一走 SFSafariViewController，不跳出 App
 struct SafariView: UIViewControllerRepresentable {
     let url: URL
 

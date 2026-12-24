@@ -373,7 +373,6 @@ final class SettingsStore {
     var enableHotKey: Bool { didSet { save() } }
     var enableSearchRcmd: Bool { didSet { save() } }
     var enableSearchWord: Bool { didSet { save() } }
-    var openInBrowser: Bool { didSet { save() } }
     var vibrationFeedback: Bool { didSet { save() } }
     var hideLikeMessage: Bool { didSet { save() } }
 
@@ -526,7 +525,6 @@ final class SettingsStore {
         enableHotKey = bool("enableHotKey", true)
         enableSearchRcmd = bool("enableSearchRcmd", true)
         enableSearchWord = bool("enableSearchWord", true)
-        openInBrowser = bool("openInBrowser", false)
         vibrationFeedback = bool("vibrationFeedback", true)
         hideLikeMessage = bool("hideLikeMessage", false)
 
@@ -672,7 +670,6 @@ final class SettingsStore {
         defaults.set(enableHotKey, forKey: "enableHotKey")
         defaults.set(enableSearchRcmd, forKey: "enableSearchRcmd")
         defaults.set(enableSearchWord, forKey: "enableSearchWord")
-        defaults.set(openInBrowser, forKey: "openInBrowser")
         defaults.set(vibrationFeedback, forKey: "vibrationFeedback")
         defaults.set(hideLikeMessage, forKey: "hideLikeMessage")
 
@@ -718,7 +715,7 @@ final class SettingsStore {
         "replyShowImages", "replyShowEmote",
         "dynamicCheckInterval", "dynKeywordFilter", "antiGoodsDyn", "showDynActionBar", "showDynInteraction", "dynFilterTag", "dynDefaultKind",
         "incognito", "rememberSearchHistory", "searchHistory", "searchSuggestion", "enableHotKey", "enableSearchRcmd",
-        "enableSearchWord", "openInBrowser", "vibrationFeedback", "hideLikeMessage",
+        "enableSearchWord", "vibrationFeedback", "hideLikeMessage",
         "downloadQuality", "downloadAudioQuality", "downloadPathLabel",
         "skipSegments", "customCDN", "cdnMode", "selectedCDN", "cdnBestHost", "cdnLatencies", "skipServer", "enableSponsorBlock",
         "enabledTabs", "glassNavBar", "detailCardGlassOpacity", "commentSheet",
@@ -935,7 +932,6 @@ final class SettingsStore {
         enableHotKey = bool("enableHotKey", true)
         enableSearchRcmd = bool("enableSearchRcmd", true)
         enableSearchWord = bool("enableSearchWord", true)
-        openInBrowser = bool("openInBrowser", false)
         vibrationFeedback = bool("vibrationFeedback", true)
         hideLikeMessage = bool("hideLikeMessage", false)
 

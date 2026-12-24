@@ -5,6 +5,7 @@ enum Route: Hashable {
     case search
     case settings
     case settingsEntry(String)
+    case about
     case webDAV
     case downloads
     case live(LiveRoomItem)

@@ -143,13 +143,6 @@ struct SettingsView: View {
                         symbol: "magnifyingglass",
                         tint: .indigo
                     ) { SearchSettingsView() }
-                    RowDivider()
-                    SettingsLinkRow(
-                        title: L10n.t("我的追番", "Following Anime"),
-                        subtitle: "追番与追剧更新",
-                        symbol: "tv.fill",
-                        tint: .purple
-                    ) { FollowPGCView() }
                 }
 
                 SectionHeader(title: L10n.t("存储与下载", "Storage & Downloads"))

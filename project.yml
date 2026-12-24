@@ -11,6 +11,8 @@ targets:
     platform: iOS
     sources:
       - path: BiliPlus
+      - path: BiliPlus/Resources
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.byteat.biliplus
@@ -38,7 +40,7 @@ targets:
         "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": BiliPlus/BiliPlus.simulator.entitlements
         "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
         MARKETING_VERSION: 0.1
-        CURRENT_PROJECT_VERSION: 5
+        CURRENT_PROJECT_VERSION: 6
 
 schemes:
   BiliPlus:

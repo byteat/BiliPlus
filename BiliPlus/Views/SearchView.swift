@@ -801,11 +801,7 @@ struct SearchView: View {
     private func articleRow(_ article: SearchArticle) -> some View {
         if let url = article.url {
             Button {
-                if SettingsStore.shared.openInBrowser {
-                    UIApplication.shared.open(url)
-                } else {
-                    safariURL = SafariURL(url: url)
-                }
+                safariURL = SafariURL(url: url)
             } label: {
                 HStack(spacing: 12) {
                     if !article.cover.isEmpty {

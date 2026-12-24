@@ -97,11 +97,7 @@ struct MessagesView: View {
     private func feedRow(_ item: MessageFeedItem) -> some View {
         if let url = item.targetURL {
             Button {
-                if SettingsStore.shared.openInBrowser {
-                    UIApplication.shared.open(url)
-                } else {
-                    safariURL = SafariURL(url: url)
-                }
+                safariURL = SafariURL(url: url)
             } label: {
                 feedRowContent(item, showsChevron: true)
             }

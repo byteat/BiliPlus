@@ -119,6 +119,9 @@ struct RootTabView: View {
         if args.contains("--screenshot-webdav") {
             initialPath.append(Route.settings)
             initialPath.append(Route.webDAV)
+        } else if args.contains("--screenshot-about") {
+            initialPath.append(Route.settings)
+            initialPath.append(Route.about)
         } else if args.contains("--screenshot-settings") {
             initialPath.append(Route.settings)
         } else if args.contains("--screenshot-video") {
@@ -414,6 +417,8 @@ struct RootTabView: View {
             SettingsView()
         case .settingsEntry(let id):
             SettingsEntryDestination(id: id)
+        case .about:
+            AboutView()
         case .webDAV:
             WebDAVSettingsView()
         case .downloads:

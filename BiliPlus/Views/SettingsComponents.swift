@@ -179,6 +179,7 @@ struct PlainPickerRow<Value: Hashable>: View {
     var subtitle: String? = nil
     let options: [(label: String, value: Value)]
     let selection: Binding<Value>
+    var badgeFor: ((Value) -> Bool)? = nil
 
     var body: some View {
         HStack(spacing: 10) {
@@ -212,6 +213,9 @@ struct PlainPickerRow<Value: Hashable>: View {
                         .multilineTextAlignment(.center)
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let badgeFor, let selected = options.first(where: { $0.value == selection.wrappedValue }), badgeFor(selected.value) {
+                        VipBigBadge(size: 16)
+                    }
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundStyle(.secondary)

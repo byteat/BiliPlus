@@ -622,7 +622,7 @@ extension BiliService {
         return .failure(failure)
     }
 
-    private static func qualityLabel(_ qn: Int) -> String {
+    static func qualityLabel(_ qn: Int) -> String {
         switch qn {
         case 6: return "240P"
         case 16: return "360P"

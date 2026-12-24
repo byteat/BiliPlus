@@ -155,15 +155,17 @@ final class DownloadManager {
     // MARK: - 画质映射
 
     private func qn(for qualityLabel: String) -> Int {
-        switch qualityLabel.uppercased() {
-        case "1080P 高码率", "1080P+", "1080P 高帧率": return 112
-        case "4K 超清", "4K": return 120
-        case "1080P": return 80
-        case "720P": return 64
-        case "480P": return 32
-        case "360P": return 16
-        default: return SettingsStore.shared.defaultQuality
-        }
+        // 覆盖 PlayQuality.qualityLabel(qn) 的全部标签及 support_formats.new_description 常见后缀
+        let mapping: [(String, Int)] = [
+            ("8K", 127), ("杜比视界", 126), ("HDR", 125), ("4K", 120),
+            ("1080P60", 116), ("1080P 高码率", 112), ("1080P+", 112), ("1080P 高帧率", 116),
+            ("1080P", 80), ("720P60", 74), ("720P", 64),
+            ("480P", 32), ("360P", 16), ("240P", 6),
+        ]
+        let upper = qualityLabel.uppercased()
+        if let exact = mapping.first(where: { $0.0.uppercased() == upper }) { return exact.1 }
+        if let contains = mapping.first(where: { upper.contains($0.0.uppercased()) }) { return contains.1 }
+        return SettingsStore.shared.defaultQuality
     }
 
     // MARK: - 下载流程
