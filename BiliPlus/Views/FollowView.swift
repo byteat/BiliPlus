@@ -1,62 +1,70 @@
 import SwiftUI
 
-/// 仅被下拉刷新指示器读取的粗粒度状态（8pt 量化；不参与动态卡片树重算）
+/// 顶栏三个视觉容器的共享引用：不依赖 SwiftUI @State 传递，协调器直接读取
 @MainActor
-@Observable
-private final class DynamicPullMetrics {
-    var distance: CGFloat = 0
-    var refreshing = false
+private final class DynamicChromeRegistry {
+    weak var title: UIView?
+    weak var pills: UIView?
+    weak var pull: UIView?
 }
 
-/// 顶栏滚动动画状态：由 UIKit 协调器按 4pt 量化、仅在 0…58pt 区间写入，避免每帧写 @Observable
-@MainActor
-@Observable
-private final class DynamicScrollMetrics {
-    var offset: CGFloat = 0
+private enum ChromeSlot {
+    case title, pills, pull
 }
 
-/// 标题随滚动在 0…40pt 内淡出：只让这个小视图订阅 metrics，动态卡片列表不参与重算
-private struct TitleFadeChrome<Content: View>: View {
-    let metrics: DynamicScrollMetrics
-    @ViewBuilder let content: () -> Content
+/// 由 UIKit 协调器直接改 UIView.alpha / transform 的容器：连续逐帧、零 SwiftUI body 重算
+private struct UIKitChromeHost<Content: View>: UIViewRepresentable {
+    let registry: DynamicChromeRegistry
+    let slot: ChromeSlot
+    let content: Content
 
-    var body: some View {
-        content()
-            .opacity(max(0, 1 - Double(min(max(metrics.offset, 0), 40)) / 40))
+    func makeCoordinator() -> Coordinator { Coordinator(content: content, registry: registry, slot: slot) }
+
+    func makeUIView(context: Context) -> UIView {
+        // 外层容器由 SwiftUI 管理 frame，内层 UIHostingController 负责内容；
+        // 协调器只改外层容器的 alpha/transform，不会被 SwiftUI 视图更新重置
+        let container = UIView()
+        container.backgroundColor = .clear
+        let host = context.coordinator.host
+        host.view.backgroundColor = .clear
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.topAnchor.constraint(equalTo: container.topAnchor),
+            host.view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            host.view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
+        switch slot {
+        case .title: registry.title = container
+        case .pills: registry.pills = container
+        case .pull:
+            registry.pull = container
+            container.alpha = 0
+        }
+        return container
     }
-}
 
-/// 分段胶囊随滚动上移最多 58pt 吸顶：只让这个小视图订阅 metrics
-private struct PillsLiftChrome<Content: View>: View {
-    let metrics: DynamicScrollMetrics
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        content()
-            .offset(y: -min(max(metrics.offset, 0), 58))
+    func updateUIView(_ uiView: UIView, context: Context) {
+        context.coordinator.host.rootView = content
     }
-}
 
-/// 下拉刷新图标：位于固定顶栏下方的下拉空白处，不与顶栏或卡片重叠
-private struct PullRefreshIndicator: View {
-    let metrics: DynamicPullMetrics
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        switch coordinator.slot {
+        case .title: coordinator.registry.title = nil
+        case .pills: coordinator.registry.pills = nil
+        case .pull: coordinator.registry.pull = nil
+        }
+    }
 
-    var body: some View {
-        if metrics.refreshing || metrics.distance > 8 {
-            HStack(spacing: 6) {
-                if metrics.refreshing {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "arrow.down")
-                        .font(.caption.weight(.semibold))
-                        .rotationEffect(.degrees(metrics.distance >= 44 ? 180 : 0))
-                }
-                Text(metrics.refreshing ? "正在刷新…" : (metrics.distance >= 44 ? "松开刷新" : "下拉刷新"))
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(height: metrics.refreshing ? 30 : min(metrics.distance * 0.5, 30))
-            .clipped()
+    final class Coordinator {
+        let host: UIHostingController<Content>
+        let registry: DynamicChromeRegistry
+        let slot: ChromeSlot
+        init(content: Content, registry: DynamicChromeRegistry, slot: ChromeSlot) {
+            host = UIHostingController(rootView: content)
+            self.registry = registry
+            self.slot = slot
         }
     }
 }
@@ -106,9 +114,7 @@ struct FollowView: View {
     @State private var showNotice = false
     @State private var showPublish = false
     @State private var watchLaterAdded: Set<String> = []
-    @State private var pullMetrics = DynamicPullMetrics()
-    @State private var scrollMetrics = DynamicScrollMetrics()
-    @State private var isPullRefreshing = false
+    @State private var chrome = DynamicChromeRegistry()
     /// 账号里已有的稍后再看 bvid 集合（进入动态页时拉取，用于让已加入的视频按钮直接高亮）
     @State private var watchLaterBVIDs: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -243,7 +249,7 @@ struct FollowView: View {
                 .offset(x: contentOffset)
             .padding(.horizontal, 12)
             // 顶栏固定悬浮：内容从顶栏下方开始，滚动时卡片从顶栏背后穿过
-            .padding(.top, headerHeight + 6 + (isPullRefreshing ? 30 : 0))
+            .padding(.top, headerHeight + 6)
             .padding(.bottom, 104)
         }
         .ignoresSafeArea(.container, edges: .bottom)
@@ -258,23 +264,29 @@ struct FollowView: View {
                     switchKind(to: kinds[target], forward: forward)
                 },
                 onPullRefresh: {
-                    isPullRefreshing = true
-                    pullMetrics.refreshing = true
-                    Task {
-                        await store.refresh()
-                        isPullRefreshing = false
-                        pullMetrics.refreshing = false
-                    }
+                    Task { await store.refresh() }
                 },
-                pullMetrics: pullMetrics,
-                scrollMetrics: scrollMetrics
+                chrome: chrome
             )
             .allowsHitTesting(false)
         )
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
                 fixedHeader
-                PullRefreshIndicator(metrics: pullMetrics)
+                UIKitChromeHost(registry: chrome, slot: .pull, content:
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.down")
+                            .font(.caption.weight(.semibold))
+                        Text("下拉刷新")
+                            .font(.caption2)
+                    }
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .frame(height: 36)
+                )
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+                .allowsHitTesting(false)
                 if AccountStore.shared.hasNewDynamics && store.loaded {
                     // 仅当用户停留在当前动态页期间后台轮询发现新动态才提示；
                     // 从 Dock 进入或切换综合/视频/追番会自动刷新并清除此提示（见 onAppear / switchKind / refresh）
@@ -530,7 +542,7 @@ struct FollowView: View {
         ZStack(alignment: .topLeading) {
             // 固定在顶部的第一行：左侧「动态」大标题与右侧搜索/发布图标居中对齐
             HStack(spacing: 10) {
-                TitleFadeChrome(metrics: scrollMetrics) {
+                UIKitChromeHost(registry: chrome, slot: .title, content:
                     Text("动态")
                         .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(.primary)
@@ -539,7 +551,9 @@ struct FollowView: View {
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
                         .accessibilityAddTraits(.isHeader)
-                }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                )
+                .frame(height: 48)
                 Spacer(minLength: 0)
                 NavigationLink(value: Route.search) {
                     Image(systemName: "magnifyingglass")
@@ -560,10 +574,11 @@ struct FollowView: View {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(SettingsStore.shared.accent.color)
-                        .frame(width: 46, height: 46)
+                        .frame(width: 40, height: 40)
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressableButtonStyle())
+                .hitArea44()
                 .appGlass(.circle, chrome: true)
                 .accessibilityLabel("发布动态")
             }
@@ -572,12 +587,14 @@ struct FollowView: View {
             .frame(height: 4 + 48, alignment: .top)
 
             // 第二行：综合 / 视频 / 追番分段胶囊随滚动上移最多 58pt 吸顶，回滑时回落
-            PillsLiftChrome(metrics: scrollMetrics) {
+            UIKitChromeHost(registry: chrome, slot: .pills, content:
                 pillsRow
                     .frame(height: 48)
                     .padding(.horizontal, 12)
                     .padding(.top, 4 + 48 + 10)
-            }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            )
+            .frame(height: 48 + 4 + 48 + 10)
         }
         .frame(maxWidth: .infinity, minHeight: headerHeight, maxHeight: headerHeight, alignment: .topLeading)
         // 顶栏吸边玻璃（原生 scroll edge effect 同款）：内容从标题/胶囊背后穿过时被模糊提亮，向内容侧渐隐
@@ -716,18 +733,26 @@ struct FollowView: View {
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .frame(minHeight: 44)
                     .tint(liked ? accentColor : Color.primary)
                     .accessibilityLabel("点赞 \(item.likes)")
                     .accessibilityIdentifier("dyn-like-\(item.id)")
+
+                    Spacer(minLength: 0)
 
                     NavigationLink(value: Route.dynamic(item)) {
                         capsuleLabel(symbol: "bubble.left", text: compactNumber(item.comments), active: false)
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .frame(minHeight: 44)
                     .tint(.primary)
                     .accessibilityLabel("评论 \(item.comments)")
                     .accessibilityIdentifier("dyn-comment-\(item.id)")
+
+                    Spacer(minLength: 0)
 
                     Button {
                         toggleWatchLater(item)
@@ -740,16 +765,21 @@ struct FollowView: View {
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)
+                    .controlSize(.small)
+                    .frame(minHeight: 44)
                     .tint(inWatchLater ? accentColor : Color.primary)
                     .accessibilityLabel(inWatchLater ? "已加入稍后再看，点击移出" : "添加到稍后再看")
                     .accessibilityIdentifier("dyn-watchlater-\(item.id)")
 
                     if let shareURL {
+                        Spacer(minLength: 0)
                         ShareLink(item: shareURL) {
                             capsuleLabel(symbol: "arrowshape.turn.up.right", text: nil, active: false)
                         }
                         .buttonStyle(.glass)
                         .buttonBorderShape(.capsule)
+                        .controlSize(.small)
+                        .frame(minHeight: 44)
                         .tint(.primary)
                         .accessibilityLabel("分享动态")
                         .accessibilityIdentifier("dyn-share-\(item.id)")
@@ -773,18 +803,19 @@ struct FollowView: View {
     ) -> some View {
         return HStack(spacing: 4) {
             Image(systemName: symbol)
-                .font(.system(size: 14, weight: .medium))
+                .font(.system(size: 13, weight: .medium))
             if let text {
                 Text(text)
-                    .font(.footnote.weight(.medium))
+                    .font(.caption.weight(.medium))
                     .multilineTextAlignment(.center)
                     .lineLimit(nil)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
         .foregroundStyle(active ? (colorScheme == .dark ? Color.white : accentColor) : Color.primary)
-        .frame(maxWidth: .infinity)
-        .frame(minHeight: 44)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .fixedSize(horizontal: true, vertical: false)
         .contentShape(Capsule())
     }
 
@@ -893,7 +924,7 @@ private struct DynamicAuthorHeader: View {
                 Button(action: onFollowTap) {
                     Text(following ? "已关注" : "+ 关注")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(following ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
+                        .foregroundStyle(following ? Color.secondary : (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color))
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
                         .background {
@@ -903,6 +934,8 @@ private struct DynamicAuthorHeader: View {
                                 accent: SettingsStore.shared.accent.color
                             )
                             .padding(.vertical, 6)
+                            // 已关注态仅保留纯文字，无底色与描边；未关注态保留玻璃胶囊
+                            .opacity(following ? 0 : 1)
                         }
                         .animation(reduceMotion ? nil : MotionToken.lens, value: following)
                         .contentShape(Rectangle())
@@ -923,10 +956,9 @@ private struct DynamicAuthorHeader: View {
 private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
     let onSwipe: (Bool) -> Void
     let onPullRefresh: () -> Void
-    let pullMetrics: DynamicPullMetrics
-    let scrollMetrics: DynamicScrollMetrics
+    let chrome: DynamicChromeRegistry
 
-    func makeCoordinator() -> Coordinator { Coordinator(onSwipe: onSwipe, onPullRefresh: onPullRefresh, pullMetrics: pullMetrics, scrollMetrics: scrollMetrics) }
+    func makeCoordinator() -> Coordinator { Coordinator(onSwipe: onSwipe, onPullRefresh: onPullRefresh, chrome: chrome) }
 
     func makeUIView(context: Context) -> AnchorView {
         let view = AnchorView()
@@ -940,8 +972,7 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
     func updateUIView(_ uiView: AnchorView, context: Context) {
         context.coordinator.onSwipe = onSwipe
         context.coordinator.onPullRefresh = onPullRefresh
-        context.coordinator.pullMetrics = pullMetrics
-        context.coordinator.scrollMetrics = scrollMetrics
+        context.coordinator.chrome = chrome
         context.coordinator.attach(from: uiView)
     }
 
@@ -952,20 +983,20 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onSwipe: (Bool) -> Void
         var onPullRefresh: () -> Void
-        var pullMetrics: DynamicPullMetrics
-        var scrollMetrics: DynamicScrollMetrics
+        var chrome: DynamicChromeRegistry
         private weak var installedView: UIView?
         private weak var scrollView: UIScrollView?
         private var recognizer: UIPanGestureRecognizer?
         private var displayLink: CADisplayLink?
-        private var savedPull = false
+        private var baseTopInset: CGFloat = 0
+        private var pullOffset: CGFloat = 0
         private var lastY: CGFloat = -.greatestFiniteMagnitude
+        private let headerHeight: CGFloat = 120
 
-        init(onSwipe: @escaping (Bool) -> Void, onPullRefresh: @escaping () -> Void, pullMetrics: DynamicPullMetrics, scrollMetrics: DynamicScrollMetrics) {
+        init(onSwipe: @escaping (Bool) -> Void, onPullRefresh: @escaping () -> Void, chrome: DynamicChromeRegistry) {
             self.onSwipe = onSwipe
             self.onPullRefresh = onPullRefresh
-            self.pullMetrics = pullMetrics
-            self.scrollMetrics = scrollMetrics
+            self.chrome = chrome
         }
 
         func attach(from view: UIView) {
@@ -980,8 +1011,15 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
                     if let vc = current as? UIViewController { host = vc; break }
                     responder = current.next
                 }
-                guard let root = host?.view ?? view.window,
-                      let scroll = Self.findScrollView(in: root) else { return }
+                guard let root = host?.view ?? view.window else { return }
+                guard let scroll = Self.findScrollView(in: root) else {
+                    // 初次布局时列表内容可能尚未撑开，延迟重试直到找到 UIScrollView
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                        guard let self, self.installedView == nil else { return }
+                        self.attach(from: view)
+                    }
+                    return
+                }
                 let pan = UIPanGestureRecognizer(target: self, action: #selector(self.handle(_:)))
                 pan.delegate = self
                 pan.cancelsTouchesInView = false
@@ -1007,8 +1045,10 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            // UIPanGestureRecognizer 进入 .began 时通常只有约 8–10pt 位移，
+            // 若要求 >24pt 会导致手势一开始就被系统拒绝，横滑切换整体失效
             let t = pan.translation(in: pan.view)
-            return abs(t.x) > 24 && abs(t.x) > abs(t.y) * 1.5
+            return abs(t.x) > 8 && abs(t.x) > abs(t.y) * 1.2
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -1019,7 +1059,7 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
             guard pan.state == .ended, let view = pan.view else { return }
             let t = pan.translation(in: view)
             let v = pan.velocity(in: view)
-            guard abs(t.x) > 40, abs(t.x) > abs(t.y) * 1.5, abs(v.x) > 120 else { return }
+            guard abs(t.x) > 40, abs(t.x) > abs(t.y) * 1.2, abs(v.x) > 30 else { return }
             onSwipe(t.x < 0)
         }
 
@@ -1027,31 +1067,47 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
             syncScroll()
         }
 
-        /// 每帧轻量轮询：偏移未变化时立即返回。
-        /// 顶栏动画状态按 4pt 量化且仅在 0…58pt 区间写入（超过后不再写），只触发标题/胶囊两个小视图重算；
-        /// 下拉刷新按 8pt 量化写入独立的 pullMetrics。
+        /// 每帧轻量轮询：标题/胶囊/下拉提示全部由 UIKit 直接改 UIView.alpha/transform/inset，
+        /// 连续逐帧、零 SwiftUI body 重算；下拉超过 15% 屏高松手即刷新并立即隐藏提示。
         @MainActor
         func syncScroll() {
-            guard let scroll = scrollView, scroll.window != nil else { return }
-            let y = scroll.contentOffset.y + scroll.adjustedContentInset.top
-            let panState = scroll.panGestureRecognizer.state
-            guard abs(y - lastY) > 0.1 || panState == .changed || panState == .ended || panState == .cancelled else { return }
+            guard let scroll = scrollView, let window = scroll.window else { return }
+            let pan = scroll.panGestureRecognizer
+            if baseTopInset == 0 { baseTopInset = scroll.adjustedContentInset.top }
+            let y = scroll.contentOffset.y + baseTopInset
+            guard abs(y - lastY) > 0.05 || pan.state == .changed || pan.state == .ended || pan.state == .cancelled else { return }
             lastY = y
 
-            let clamped = min(max(y, 0), 58)
-            let quantizedHeader = round(clamped / 4) * 4
-            if scrollMetrics.offset != quantizedHeader { scrollMetrics.offset = quantizedHeader }
+            chrome.title?.alpha = max(0, 1 - Double(min(max(y, 0), 40)) / 40)
+            chrome.pills?.transform = CGAffineTransform(translationX: 0, y: -min(max(y, 0), 58))
+            if pullOffset <= 0 { chrome.pull?.alpha = 0 }
 
-            let pan = scroll.panGestureRecognizer
-            if pan.state == .began || pan.state == .changed {
-                let raw = y < -4 ? min(max(-y * 0.5, 0), 72) : 0
-                let quantized = round(raw / 8) * 8
-                savedPull = quantized >= 44
-                if pullMetrics.distance != quantized { pullMetrics.distance = quantized }
-            } else if pan.state == .ended || pan.state == .cancelled, pullMetrics.distance != 0 {
-                let shouldRefresh = savedPull
-                pullMetrics.distance = 0
-                savedPull = false
+
+            let threshold = window.bounds.height * 0.15
+            let translation = pan.translation(in: scroll)
+            let verticalPull = pan.state == .began || pan.state == .changed
+                ? translation.y > 0 && translation.y > abs(translation.x) * 1.2
+                : false
+
+            if verticalPull && y < -2 {
+                // 连续跟手下拉：动态增加 contentInset.top 让出空白区域，内容平滑下移
+                let pull = min(-y, threshold + 54)
+                pullOffset = pull
+                scroll.contentInset.top = baseTopInset + pull
+                scroll.contentOffset.y = -baseTopInset - pull
+                chrome.pull?.alpha = min(pull / 30, 1)
+                // 自然位置在 headerHeight + 8，居中于 [headerHeight, headerHeight + pull] 空白区
+                chrome.pull?.transform = CGAffineTransform(translationX: 0, y: pull / 2 - 26)
+            } else if pan.state == .ended || pan.state == .cancelled, pullOffset > 0 {
+                let shouldRefresh = pullOffset > threshold
+                pullOffset = 0
+                // 提示立即消失，不残留「正在刷新…」覆盖界面
+                chrome.pull?.alpha = 0
+                chrome.pull?.transform = .identity
+                UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
+                    scroll.contentInset.top = self.baseTopInset
+                    scroll.contentOffset.y = -self.baseTopInset
+                }
                 if shouldRefresh { onPullRefresh() }
             }
         }
@@ -1060,7 +1116,7 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
             var best: UIScrollView?
             func walk(_ view: UIView) {
                 if let scroll = view as? UIScrollView, scroll.isScrollEnabled,
-                   scroll.contentSize.height > scroll.bounds.height * 1.5 {
+                   scroll.contentSize.height > scroll.bounds.height + 20 {
                     if let current = best {
                         if scroll.bounds.height > current.bounds.height { best = scroll }
                     } else { best = scroll }

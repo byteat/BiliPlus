@@ -258,10 +258,11 @@ struct WatchLaterView: View {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 17, weight: .bold))
                         .foregroundStyle(.primary)
-                        .frame(width: 46, height: 46)
+                        .frame(width: 40, height: 40)
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressableButtonStyle())
+                .hitArea44()
                 .appGlass(.circle, chrome: true)
                 .accessibilityLabel("返回")
             }

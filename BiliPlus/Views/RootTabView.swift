@@ -460,6 +460,57 @@ private enum UserProfileTab: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+/// 长昵称跑马灯：仅当文字宽度超出可用宽度时左右平滑滚动，短昵称静止左对齐；Reduce Motion 下静止单行裁切
+private struct MarqueeWidthKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct MarqueeText: View {
+    let text: String
+    let font: Font
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var textWidth: CGFloat = 0
+
+    private var label: some View {
+        Text(text)
+            .font(font)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(key: MarqueeWidthKey.self, value: geo.size.width)
+                }
+            )
+    }
+
+    var body: some View {
+        GeometryReader { outer in
+            let available = max(outer.size.width, 1)
+            Group {
+                if !reduceMotion && textWidth > available + 1 {
+                    TimelineView(.animation) { timeline in
+                        let distance = textWidth - available
+                        let speed: Double = 30
+                        let cycle = Double(distance * 2) / speed
+                        let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle)
+                        let ratio = phase <= cycle / 2
+                            ? phase * speed / Double(distance)
+                            : 2 - phase * speed / Double(distance)
+                        label.offset(x: -CGFloat(ratio) * distance)
+                    }
+                } else {
+                    label
+                }
+            }
+            .frame(width: available, alignment: .leading)
+            .clipped()
+        }
+        .frame(height: 30)
+        .onPreferenceChange(MarqueeWidthKey.self) { textWidth = $0 }
+    }
+}
+
 private struct SpaceSharePayload: Identifiable {
     let id = UUID()
     let items: [Any]
@@ -511,7 +562,6 @@ struct UserProfileView: View {
     @State private var favoritesLoaded = false
     @State private var showBlockConfirm = false
     @FocusState private var searchFocused: Bool
-    @State private var showMoreMenu = false
     @State private var sharePayload: SpaceSharePayload?
     @State private var chatSession: IMSession?
     @State private var showChargeSheet = false
@@ -560,15 +610,38 @@ struct UserProfileView: View {
         .focused($searchFocused)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    withAnimation { showMoreMenu.toggle() }
+                // 原生 Menu 自动锚定在按钮下方并与右边缘对齐，不硬编码顶部安全区/导航栏高度
+                Menu {
+                    Button { shareUploader() } label: {
+                        Label("分享UP主", systemImage: "square.and.arrow.up")
+                    }
+                    if !isSelf, uploader.id > 0 {
+                        Button { openChat() } label: {
+                            Label("发私信", systemImage: "bubble.left.and.bubble.right")
+                        }
+                    }
+                    Button {
+                        tab = .uploads
+                        searchFocused = true
+                    } label: {
+                        Label("搜索 TA 的内容", systemImage: "magnifyingglass")
+                    }
+                    if !isSelf, uploader.id > 0 {
+                        Divider()
+                        Button(role: .destructive) {
+                            showBlockConfirm = true
+                        } label: {
+                            Label("拉黑 UP 主", systemImage: "hand.raised.fill")
+                        }
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 18, weight: .semibold))
                         .frame(width: 44, height: 44)
                         .contentShape(Circle())
                 }
-                .buttonStyle(PressableButtonStyle())
+                .menuStyle(.borderlessButton)
+                .tint(.primary)
                 .accessibilityLabel("更多操作")
                 .accessibilityIdentifier("space-more-button")
             }
@@ -579,7 +652,6 @@ struct UserProfileView: View {
         } message: {
             Text("将调用 B 站接口把该 UP 主加入黑名单，其内容将不再展示。")
         }
-        .overlay(alignment: .topTrailing) { moreMenuLayer }
         .sheet(item: $sharePayload) { payload in
             NativeShareSheet(items: payload.items)
         }
@@ -872,16 +944,15 @@ struct UserProfileView: View {
                     AsyncAvatar(url: profile?.face ?? uploader.face, size: 64)
                     VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 5) {
-                            Text(displayName)
-                                .font(.title3.bold())
-                                .multilineTextAlignment(.leading)
-                                .lineLimit(nil)
-                                .fixedSize(horizontal: false, vertical: true)
+                            MarqueeText(text: displayName, font: .title3.bold())
+                                .layoutPriority(1)
                             if let official = profile?.officialVerify, official.isVerified {
                                 OfficialVerifyBadge(type: official.type, size: 16)
+                                    .fixedSize()
                             }
                             if profile?.isVip == true {
                                 VipBigBadge(size: 16)
+                                    .fixedSize()
                             }
                         }
                         HStack(spacing: 6) {
@@ -891,6 +962,8 @@ struct UserProfileView: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()
+                                    .lineLimit(1)
+                                    .fixedSize(horizontal: true, vertical: false)
                             }
                         }
                         if let official = profile?.officialVerify, official.isVerified {
@@ -902,29 +975,26 @@ struct UserProfileView: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
-                    Spacer(minLength: 0)
-                }
-
-                if uploader.id > 0, !isSelf {
-                    HStack(spacing: 8) {
-                        Spacer(minLength: 0)
-                        Button {
-                            openChat()
-                        } label: {
-                            Image(systemName: "envelope")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(Color.primary)
-                                .frame(width: 44, height: 44)
-                                .contentShape(Circle())
+                    .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    if uploader.id > 0, !isSelf {
+                        HStack(spacing: 8) {
+                            Button {
+                                openChat()
+                            } label: {
+                                Image(systemName: "envelope")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(Color.primary)
+                                    .frame(width: 40, height: 40)
+                                    .contentShape(Circle())
+                            }
+                            .buttonStyle(PressableButtonStyle())
+                            .liquidGlassButton(.circle, insetY: 4)
+                            .accessibilityLabel("发私信")
+                            followButton
                         }
-                        .buttonStyle(PressableButtonStyle())
-                        .liquidGlassButton(.circle, insetY: 4)
-                        .accessibilityLabel("发私信")
-                        followButton
-                    }
-                } else if uploader.id > 0, isSelf {
-                    HStack {
-                        Spacer(minLength: 0)
+                        .fixedSize()
+                    } else if uploader.id > 0, isSelf {
                         Button {
                             shareUploader()
                         } label: {
@@ -937,6 +1007,7 @@ struct UserProfileView: View {
                         .buttonStyle(PressableButtonStyle())
                         .liquidGlassButton(.circle, insetY: 4)
                         .accessibilityLabel("分享空间")
+                        .fixedSize()
                     }
                 }
 
@@ -964,7 +1035,7 @@ struct UserProfileView: View {
                 .padding(.horizontal, 18)
                 .padding(.vertical, 9)
                 .liquidGlassButton(.capsule, selected: followed, accent: SettingsStore.shared.accent.color, insetY: 4)
-                .frame(minWidth: 84, minHeight: 46)
+                .frame(minWidth: 76, minHeight: 46)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())
@@ -977,6 +1048,15 @@ struct UserProfileView: View {
                 stat("投稿", "\(total)")
                 stat("粉丝", compactNumber(p.follower))
                 stat("关注", compactNumber(p.following))
+                if p.chargeCount > 0 {
+                    Button {
+                        showChargeSheet = true
+                    } label: {
+                        stat("充电", compactNumber(p.chargeCount), tint: biliPink)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("充电 \(compactNumber(p.chargeCount)) 人，点击查看充电详情")
+                }
             }
             Divider().opacity(0.35)
             if !p.ipLocation.isEmpty {
@@ -992,17 +1072,6 @@ struct UserProfileView: View {
                     symbol: "rosette",
                     tint: biliPink
                 )
-            }
-            if p.chargeCount > 0 {
-                infoRow(
-                    "充电",
-                    "\(compactNumber(p.chargeCount)) 人充电",
-                    symbol: "bolt.heart.fill",
-                    tint: biliPink,
-                    chevron: true
-                ) {
-                    showChargeSheet = true
-                }
             }
             if p.officialVerify?.isVerified == true, let desc = p.officialVerify?.desc {
                 HStack(alignment: .top, spacing: 6) {
@@ -1061,66 +1130,7 @@ struct UserProfileView: View {
         .accessibilityAddTraits(action == nil ? [] : .isButton)
     }
 
-    // MARK: - 右上角窄菜单、充电详情、私信与分享
-
-    private var moreMenuLayer: some View {
-        Group {
-            if showMoreMenu {
-                ZStack(alignment: .topTrailing) {
-                    Color.black.opacity(0.001)
-                        .ignoresSafeArea()
-                        .onTapGesture { withAnimation { showMoreMenu = false } }
-                    GlassCard(cornerRadius: 16) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            moreMenuItem("分享UP主", "square.and.arrow.up") { shareUploader() }
-                            if !isSelf, uploader.id > 0 {
-                                moreMenuItem("发私信", "bubble.left.and.bubble.right") { openChat() }
-                            }
-                            moreMenuItem("搜索 TA 的内容", "magnifyingglass") {
-                                withAnimation { showMoreMenu = false }
-                                tab = .uploads
-                                searchFocused = true
-                            }
-                            if !isSelf, uploader.id > 0 {
-                                Divider().padding(.vertical, 4)
-                                moreMenuItem("拉黑 UP 主", "hand.raised.fill", destructive: true) {
-                                    withAnimation { showMoreMenu = false }
-                                    showBlockConfirm = true
-                                }
-                            }
-                        }
-                        .padding(.vertical, 6)
-                    }
-                    .frame(width: 168, alignment: .leading)
-                    .padding(.top, 62)
-                    .padding(.trailing, 8)
-                    .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.92, anchor: .topTrailing)))
-                }
-            }
-        }
-    }
-
-    private func moreMenuItem(_ title: String, _ symbol: String, destructive: Bool = false, action: @escaping () -> Void) -> some View {
-        Button {
-            withAnimation { showMoreMenu = false }
-            action()
-        } label: {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.system(size: 14, weight: .medium))
-                Text(title)
-                    .font(.subheadline)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10)
-            .frame(minHeight: 40)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(destructive ? Color.red : Color.primary)
-        .accessibilityLabel(title)
-    }
+    // MARK: - 充电详情、私信与分享
 
     private var chargeDetailSheet: some View {
         NavigationStack {
@@ -1198,14 +1208,15 @@ struct UserProfileView: View {
     }
 
     private func shareUploader() {
-        withAnimation { showMoreMenu = false }
         guard let url = URL(string: "https://space.bilibili.com/\(uploader.id)") else { return }
         sharePayload = SpaceSharePayload(items: ["\(displayName) 的 B 站空间", url])
     }
 
-    private func stat(_ title: String, _ value: String) -> some View {
+    private func stat(_ title: String, _ value: String, tint: Color? = nil) -> some View {
         VStack(spacing: 2) {
-            Text(value).font(.headline)
+            Text(value)
+                .font(.headline)
+                .foregroundStyle(tint ?? .primary)
             Text(title).font(.caption2).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)
