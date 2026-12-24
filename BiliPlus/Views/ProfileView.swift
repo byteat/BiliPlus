@@ -73,8 +73,11 @@ struct ProfileView: View {
         .fullScreenCover(isPresented: $showLogin) {
             LoginView()
         }
-        .task {
+        .task(id: AccountStore.shared.profile.mid) {
             await reload()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .biliPlusBackupDidRestore)) { _ in
+            Task { await reload() }
         }
     }
 

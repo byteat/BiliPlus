@@ -8,46 +8,52 @@ struct DownloadsView: View {
     @State private var danmakuNotice: String?
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 18) {
-                if !DownloadManager.shared.activeDownloads.isEmpty {
-                    SectionHeader(title: "进行中（\(DownloadManager.shared.activeDownloads.count)）")
-                    ForEach(DownloadManager.shared.activeDownloads) { task in
-                        activeRow(task)
-                    }
-                }
-
-                if !DownloadManager.shared.finishedTasks.isEmpty {
-                    SectionHeader(title: "已完成（\(DownloadManager.shared.finishedTasks.count)）")
-                    ForEach(DownloadManager.shared.groupedFinished) { group in
-                        finishedGroup(group)
-                    }
-                    Button("清除已完成") {
-                        showClearConfirm = true
-                    }
-                    .buttonStyle(.glass)
-                }
-
-                if DownloadManager.shared.tasks.isEmpty {
+        Group {
+            if DownloadManager.shared.tasks.isEmpty {
+                // 无任务时垂直居中提示，不出现滚动条
+                GeometryReader { geo in
                     EmptyStateView(
                         symbol: "arrow.down.circle",
                         title: "暂无下载任务",
                         message: "在视频播放页点击「下载」即可离线缓存"
                     )
+                    .frame(width: geo.size.width - 48, height: geo.size.height)
                 }
+            } else {
+                ScrollView {
+                    VStack(spacing: 18) {
+                        if !DownloadManager.shared.activeDownloads.isEmpty {
+                            SectionHeader(title: "进行中（\(DownloadManager.shared.activeDownloads.count)）")
+                            ForEach(DownloadManager.shared.activeDownloads) { task in
+                                activeRow(task)
+                            }
+                        }
 
-                if !DownloadManager.shared.finishedTasks.isEmpty {
-                    VStack(spacing: 4) {
-                        Text("保存位置：App 文稿/Downloads（可在「文件」App 的“我的 iPhone → BiliPlus”中查看）")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.center)
+                        if !DownloadManager.shared.finishedTasks.isEmpty {
+                            SectionHeader(title: "已完成（\(DownloadManager.shared.finishedTasks.count)）")
+                            ForEach(DownloadManager.shared.groupedFinished) { group in
+                                finishedGroup(group)
+                            }
+                            Button("清除已完成") {
+                                showClearConfirm = true
+                            }
+                            .buttonStyle(.glass)
+                        }
+
+                        if !DownloadManager.shared.finishedTasks.isEmpty {
+                            VStack(spacing: 4) {
+                                Text("保存位置：App 文稿/Downloads（可在「文件」App 的“我的 iPhone → BiliPlus”中查看）")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .multilineTextAlignment(.center)
+                            }
+                            .padding(.top, 4)
+                        }
                     }
-                    .padding(.top, 4)
+                    .padding(16)
+                    .padding(.bottom, 40)
                 }
             }
-            .padding(16)
-            .padding(.bottom, 40)
         }
         .background(WallpaperBackground())
         .navigationTitle("下载管理")

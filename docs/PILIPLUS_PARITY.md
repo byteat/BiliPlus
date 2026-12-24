@@ -692,3 +692,12 @@
 | 项目 | 改动文件与原因 | 实测 / 未验证 |
 |---|---|---|
 | 登录页「取消」胶囊白底 | `LoginView.swift`、`DanmakuComposerView.swift`：「取消」由 `.glassBadge(.capsule)`（浅色叠 `Color.white.opacity(0.20)` 造成白底）改为 `.appGlass(.capsule)`（`Color.clear` + `SettingsStore.shared.currentGlass()`，无白底填充）；保留 `Text("取消")` + `.lineLimit(1)` + `.fixedSize(horizontal: true)` + 72×44pt 命中区 + `.buttonStyle(.plain)` + `.tint(.primary)` | 实测 `--screenshot-login-qr`：胶囊通透、与「扫码登录/短信登录」质感一致，文字完整清晰 |
+
+### 第十八批：备份导入刷新、默认本地备份、下载空态居中与包名定稿（v0.1 build 5）
+
+| 项目 | 改动文件与原因 | 实测 / 未验证 |
+|---|---|---|
+| 备份导入后「我的」页刷新 | `AccountStore.swift` 新增 `.biliPlusBackupDidRestore` 通知；`WebDAVSettingsView.swift` `applyPendingImport()` 在 legacy 与完整备份两条分支恢复成功后统一 `await AccountStore.shared.reloadAfterRestore()` 并 post 通知；`ProfileView.swift` 改 `.task(id: AccountStore.shared.profile.mid)` + `.onReceive` 通知触发 `reload()` | `--probe-restore` 输出 `result=ok settings=105 accounts=0`；带账号导入后「我的」页即时刷新未实测（模拟器未登录、未走导入 UI） |
+| 默认备份方式本地文件 | `WebDAVSettingsView.swift` `method` 默认由 `.webdav` 改 `.local`，WebDAV 仍可切换 | 编译通过；切换与持久化未实测 |
+| 下载管理空态居中 | `DownloadsView.swift`：`tasks.isEmpty` 时走 `GeometryReader` + `EmptyStateView.frame(width:height:)` 垂直居中，不进入 ScrollView | 实测 `--screenshot-downloads`：「暂无下载任务」居中、无滚动条 |
+| 包名与版本号 | `project.yml` `PRODUCT_BUNDLE_IDENTIFIER` 改 `com.byteat.biliplus`、`MARKETING_VERSION 0.1`、`CURRENT_PROJECT_VERSION 5`；`BiliPlus.simulator.entitlements` 与 `README.md` 同步 | `xcodegen generate` + Release 构建，IPA Info.plist 核对见发布记录 |

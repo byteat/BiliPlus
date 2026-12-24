@@ -41,7 +41,7 @@ xcodegen generate
 open BiliPlus.xcodeproj
 ```
 
-在 Xcode 中选择 `BiliPlus` scheme 与一台 iOS 26 模拟器运行；真机运行需在 Target → Signing & Capabilities 选择自己的 Team 并修改 Bundle ID（默认 `com.byteat.biliplus.app`）。
+在 Xcode 中选择 `BiliPlus` scheme 与一台 iOS 26 模拟器运行；真机运行需在 Target → Signing & Capabilities 选择自己的 Team 并修改 Bundle ID（默认 `com.byteat.biliplus`）。
 
 新增或删除 Swift 文件后重新运行 `xcodegen generate` 即可（`BiliPlus.xcodeproj` 由工程描述文件生成，不纳入版本管理）。
 
@@ -83,7 +83,7 @@ project.yml                        # XcodeGen 工程描述
 
 ## Xcode 本地构建
 
-项目只使用 Xcode 构建，不依赖任何 CI / Actions。版本号来自 `project.yml` 的 `MARKETING_VERSION`（当前 `0.1`）与 `CURRENT_PROJECT_VERSION`（当前 `4`），App 内「设置 → 关于 BiliPlus」直接读取实际构建产物的 `CFBundleShortVersionString` / `CFBundleVersion` 并显示真实 AppIcon。
+项目只使用 Xcode 构建，不依赖任何 CI / Actions。版本号来自 `project.yml` 的 `MARKETING_VERSION`（当前 `0.1`）与 `CURRENT_PROJECT_VERSION`（当前 `5`），App 内「设置 → 关于 BiliPlus」直接读取实际构建产物的 `CFBundleShortVersionString` / `CFBundleVersion` 并显示真实 AppIcon。
 
 ```bash
 xcodegen generate

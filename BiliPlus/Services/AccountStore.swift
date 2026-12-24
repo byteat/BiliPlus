@@ -1,5 +1,10 @@
 import SwiftUI
 
+extension Notification.Name {
+    /// 完整备份恢复完成并同步内存账号态后发出，供「我的」等页即时刷新登录态与预览
+    static let biliPlusBackupDidRestore = Notification.Name("biliPlusBackupDidRestore")
+}
+
 @MainActor
 @Observable
 final class AccountStore {

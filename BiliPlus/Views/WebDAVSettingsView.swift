@@ -19,7 +19,7 @@ struct WebDAVSettingsView: View {
         var id: String { rawValue }
     }
 
-    @State private var method: BackupMethod = .webdav
+    @State private var method: BackupMethod = .local
     @State private var serverURL = ""
     @State private var username = ""
     @State private var password = ""
@@ -603,7 +603,11 @@ struct WebDAVSettingsView: View {
             } else {
                 let wallpaperNote = result.wallpaperRestored ? "，已写回自定义壁纸" : ""
                 setStatus("恢复成功：已应用 \(result.settingsApplied) 项设置\(wallpaperNote)，恢复 \(result.accountsRestored) 个账号（当前激活账号 \(result.activeMid ?? 0)）", error: false)
-                Task { await AccountStore.shared.reloadAfterRestore() }
+            }
+            // 无论 legacy 或完整备份，恢复后同步内存账号态并广播，「我的」页即时刷新登录态与预览
+            Task { @MainActor in
+                await AccountStore.shared.reloadAfterRestore()
+                NotificationCenter.default.post(name: .biliPlusBackupDidRestore, object: nil)
             }
         } catch {
             setStatus("恢复失败：\(error.localizedDescription)", error: true)
