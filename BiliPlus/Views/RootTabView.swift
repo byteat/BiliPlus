@@ -98,6 +98,7 @@ struct RootTabView: View {
         var userMID: Int?
         if let index = args.firstIndex(of: "--screenshot-user"), args.indices.contains(index + 1) {
             userMID = Int(args[index + 1])
+            if let mid = userMID { initialPath.append(Route.user(Uploader(id: mid, name: "UP 主", face: ""))) }
         }
         var dynamicDetailID: String?
         if let index = args.firstIndex(of: "--screenshot-dynamic-detail"), args.indices.contains(index + 1) {
@@ -374,6 +375,7 @@ struct RootTabView: View {
             // --screenshot-user <mid>：进入真实 UP 主空间（公开接口，无需登录）
             if let mid = pendingUserMID {
                 pendingUserMID = nil
+                if ProcessInfo.processInfo.arguments.contains("--screenshot-user") { return }
                 let card = await BiliService.shared.userCard(mid: mid)
                 let fallback = Uploader(id: mid, name: card?.name ?? "UP 主", face: card?.face ?? "")
                 let profile = await BiliService.shared.memberProfile(mid: mid, fallback: fallback)
@@ -466,11 +468,18 @@ private struct MarqueeWidthKey: PreferenceKey {
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
 
+private struct MarqueeContainerKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+/// 长昵称跑马灯：仅当文字宽度超出可用宽度时左右平滑滚动，短昵称静止左对齐；Reduce Motion 下静止单行裁切
 private struct MarqueeText: View {
     let text: String
     let font: Font
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var textWidth: CGFloat = 0
+    @State private var containerWidth: CGFloat = 0
 
     private var label: some View {
         Text(text)
@@ -485,29 +494,66 @@ private struct MarqueeText: View {
     }
 
     var body: some View {
-        GeometryReader { outer in
-            let available = max(outer.size.width, 1)
-            Group {
-                if !reduceMotion && textWidth > available + 1 {
-                    TimelineView(.animation) { timeline in
-                        let distance = textWidth - available
-                        let speed: Double = 30
-                        let cycle = Double(distance * 2) / speed
-                        let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle)
-                        let ratio = phase <= cycle / 2
-                            ? phase * speed / Double(distance)
-                            : 2 - phase * speed / Double(distance)
-                        label.offset(x: -CGFloat(ratio) * distance)
-                    }
-                } else {
-                    label
+        Group {
+            if !reduceMotion && textWidth > containerWidth + 1 && containerWidth > 0 {
+                TimelineView(.animation) { timeline in
+                    let distance = textWidth - containerWidth
+                    let speed: Double = 30
+                    let cycle = Double(distance * 2) / speed
+                    let phase = timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle)
+                    let ratio = phase <= cycle / 2
+                        ? phase * speed / Double(distance)
+                        : 2 - phase * speed / Double(distance)
+                    label.offset(x: -CGFloat(ratio) * distance)
                 }
+            } else {
+                label
             }
-            .frame(width: available, alignment: .leading)
-            .clipped()
         }
+        .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .clipped()
         .frame(height: 30)
+        .background(
+            GeometryReader { geo in
+                Color.clear.preference(key: MarqueeContainerKey.self, value: geo.size.width)
+            }
+        )
         .onPreferenceChange(MarqueeWidthKey.self) { textWidth = $0 }
+        .onPreferenceChange(MarqueeContainerKey.self) { containerWidth = $0 }
+    }
+}
+
+/// 粉丝勋章徽标：接口无独立图片字段，以勋章色 + 图案符号 + 名称 + 等级合并呈现（不放假图）
+private struct FansMedalBadge: View {
+    let name: String
+    let level: Int
+    let colorHex: String
+
+    private var medalTint: Color {
+        guard colorHex.count >= 6, let hex = Int(colorHex.suffix(6), radix: 16) else { return biliPink }
+        return Color(
+            red: Double((hex >> 16) & 0xFF) / 255,
+            green: Double((hex >> 8) & 0xFF) / 255,
+            blue: Double(hex & 0xFF) / 255
+        )
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Image(systemName: "rosette")
+                .font(.system(size: 9, weight: .bold))
+            if level > 0 {
+                Text("LV\(level)")
+                    .font(.system(size: 9, weight: .heavy))
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 5)
+        .padding(.vertical, 2)
+        .background(biliPink, in: Capsule())
+        .overlay(Capsule().stroke(medalTint.opacity(0.9), lineWidth: 1))
+        .fixedSize()
+        .accessibilityLabel("粉丝勋章 \(name) LV\(level)")
     }
 }
 
@@ -586,10 +632,12 @@ struct UserProfileView: View {
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 header
+                    .frame(maxWidth: .infinity)
 
                 SegmentedPills(items: UserProfileTab.allCases, label: { $0.rawValue }, selection: $tab)
+                    .frame(maxWidth: .infinity)
 
                 switch tab {
                 case .uploads:
@@ -600,10 +648,12 @@ struct UserProfileView: View {
                     favoritesSection
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.horizontal, 16)
+            .padding(.top, 8)
+            .padding(.bottom, 40)
         }
         .background(WallpaperBackground())
+        .edgeSwipeBack()
         .navigationTitle(displayName)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索 TA 的内容")
@@ -637,10 +687,11 @@ struct UserProfileView: View {
                 } label: {
                     Image(systemName: "ellipsis.circle")
                         .font(.system(size: 18, weight: .semibold))
-                        .frame(width: 44, height: 44)
+                        .frame(width: 40, height: 40)
                         .contentShape(Circle())
                 }
                 .menuStyle(.borderlessButton)
+                .hitArea44()
                 .tint(.primary)
                 .accessibilityLabel("更多操作")
                 .accessibilityIdentifier("space-more-button")
@@ -940,10 +991,10 @@ struct UserProfileView: View {
     private var header: some View {
         GlassCard(cornerRadius: 20) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 12) {
-                    AsyncAvatar(url: profile?.face ?? uploader.face, size: 64)
+                HStack(alignment: .center, spacing: 10) {
+                    AsyncAvatar(url: profile?.face ?? uploader.face, size: 56)
                     VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 5) {
+                        HStack(alignment: .center, spacing: 5) {
                             MarqueeText(text: displayName, font: .title3.bold())
                                 .layoutPriority(1)
                             if let official = profile?.officialVerify, official.isVerified {
@@ -953,6 +1004,9 @@ struct UserProfileView: View {
                             if profile?.isVip == true {
                                 VipBigBadge(size: 16)
                                     .fixedSize()
+                            }
+                            if let p = profile, !p.medalName.isEmpty {
+                                FansMedalBadge(name: p.medalName, level: p.medalLevel, colorHex: p.medalColorHex)
                             }
                         }
                         HStack(spacing: 6) {
@@ -966,34 +1020,26 @@ struct UserProfileView: View {
                                     .fixedSize(horizontal: true, vertical: false)
                             }
                         }
-                        if let official = profile?.officialVerify, official.isVerified {
-                            Text(official.desc)
-                                .font(.caption2)
-                                .foregroundStyle(biliPink)
-                                .multilineTextAlignment(.leading)
-                                .lineLimit(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
                     }
                     .layoutPriority(1)
-                    Spacer(minLength: 8)
+                    Spacer(minLength: 4)
                     if uploader.id > 0, !isSelf {
-                        HStack(spacing: 8) {
+                        HStack(spacing: 4) {
                             Button {
                                 openChat()
                             } label: {
                                 Image(systemName: "envelope")
                                     .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(Color.primary)
-                                    .frame(width: 40, height: 40)
+                                    .frame(width: 36, height: 36)
                                     .contentShape(Circle())
                             }
                             .buttonStyle(PressableButtonStyle())
                             .liquidGlassButton(.circle, insetY: 4)
                             .accessibilityLabel("发私信")
+                            Spacer(minLength: 0)
                             followButton
                         }
-                        .fixedSize()
                     } else if uploader.id > 0, isSelf {
                         Button {
                             shareUploader()
@@ -1011,6 +1057,22 @@ struct UserProfileView: View {
                     }
                 }
 
+                // 认证描述独占整行，右边界与「关注」按钮右边缘对齐，不提前换行
+                if let official = profile?.officialVerify, official.isVerified {
+                    HStack(alignment: .center, spacing: 6) {
+                        OfficialVerifyBadge(type: official.type, size: 14)
+                            .fixedSize()
+                        Text(official.desc)
+                            .font(.caption2)
+                            .foregroundStyle(biliPink)
+                            .multilineTextAlignment(.leading)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
                 if let sign = profile?.sign, !sign.isEmpty {
                     Text(sign)
                         .font(.caption)
@@ -1021,7 +1083,8 @@ struct UserProfileView: View {
 
                 if let p = profile, p.mid > 0 { spaceInfoSection(p) }
             }
-            .padding(16)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 14)
         }
     }
 
@@ -1032,14 +1095,15 @@ struct UserProfileView: View {
             Text(followed ? "已关注" : "+ 关注")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(followed ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
-                .padding(.horizontal, 18)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 9)
                 .liquidGlassButton(.capsule, selected: followed, accent: SettingsStore.shared.accent.color, insetY: 4)
-                .frame(minWidth: 76, minHeight: 46)
+                .frame(minWidth: 68, minHeight: 46)
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())
         .disabled(followBusy)
+        .fixedSize()
     }
 
     private func spaceInfoSection(_ p: UploaderProfile) -> some View {
@@ -1052,7 +1116,7 @@ struct UserProfileView: View {
                     Button {
                         showChargeSheet = true
                     } label: {
-                        stat("充电", compactNumber(p.chargeCount), tint: biliPink)
+                        stat("充电", compactNumber(p.chargeCount))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("充电 \(compactNumber(p.chargeCount)) 人，点击查看充电详情")
@@ -1064,25 +1128,6 @@ struct UserProfileView: View {
             }
             if !p.realNameInfo.isEmpty {
                 infoRow("实名信息", p.realNameInfo, symbol: "person.badge.checkmark")
-            }
-            if !p.medalName.isEmpty {
-                infoRow(
-                    "粉丝勋章",
-                    p.medalLevel > 0 ? "\(p.medalName) LV\(p.medalLevel)" : p.medalName,
-                    symbol: "rosette",
-                    tint: biliPink
-                )
-            }
-            if p.officialVerify?.isVerified == true, let desc = p.officialVerify?.desc {
-                HStack(alignment: .top, spacing: 6) {
-                    OfficialVerifyBadge(type: p.officialVerify?.type ?? 0, size: 14)
-                    Text("认证：\(desc)")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.leading)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

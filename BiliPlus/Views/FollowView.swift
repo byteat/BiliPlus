@@ -8,6 +8,13 @@ private final class DynamicChromeRegistry {
     weak var pull: UIView?
 }
 
+/// 横滑手势期间屏蔽下层视频卡点击，避免左右滑切分段误触播放
+@MainActor
+@Observable
+private final class DynamicGestureGate {
+    var isHorizontalSwiping = false
+}
+
 private enum ChromeSlot {
     case title, pills, pull
 }
@@ -115,6 +122,7 @@ struct FollowView: View {
     @State private var showPublish = false
     @State private var watchLaterAdded: Set<String> = []
     @State private var chrome = DynamicChromeRegistry()
+    @State private var gestureGate = DynamicGestureGate()
     /// 账号里已有的稍后再看 bvid 集合（进入动态页时拉取，用于让已加入的视频按钮直接高亮）
     @State private var watchLaterBVIDs: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -247,6 +255,7 @@ struct FollowView: View {
             feedList(for: kind)
                 .opacity(contentOpacity)
                 .offset(x: contentOffset)
+                .allowsHitTesting(!gestureGate.isHorizontalSwiping)
             .padding(.horizontal, 12)
             // 顶栏固定悬浮：内容从顶栏下方开始，滚动时卡片从顶栏背后穿过
             .padding(.top, headerHeight + 6)
@@ -266,6 +275,7 @@ struct FollowView: View {
                 onPullRefresh: {
                     Task { await store.refresh() }
                 },
+                gestureGate: gestureGate,
                 chrome: chrome
             )
             .allowsHitTesting(false)
@@ -582,7 +592,7 @@ struct FollowView: View {
                 .appGlass(.circle, chrome: true)
                 .accessibilityLabel("发布动态")
             }
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 14)
             .padding(.top, 4)
             .frame(height: 4 + 48, alignment: .top)
 
@@ -956,9 +966,10 @@ private struct DynamicAuthorHeader: View {
 private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
     let onSwipe: (Bool) -> Void
     let onPullRefresh: () -> Void
+    let gestureGate: DynamicGestureGate
     let chrome: DynamicChromeRegistry
 
-    func makeCoordinator() -> Coordinator { Coordinator(onSwipe: onSwipe, onPullRefresh: onPullRefresh, chrome: chrome) }
+    func makeCoordinator() -> Coordinator { Coordinator(onSwipe: onSwipe, onPullRefresh: onPullRefresh, gestureGate: gestureGate, chrome: chrome) }
 
     func makeUIView(context: Context) -> AnchorView {
         let view = AnchorView()
@@ -972,6 +983,7 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
     func updateUIView(_ uiView: AnchorView, context: Context) {
         context.coordinator.onSwipe = onSwipe
         context.coordinator.onPullRefresh = onPullRefresh
+        context.coordinator.gestureGate = gestureGate
         context.coordinator.chrome = chrome
         context.coordinator.attach(from: uiView)
     }
@@ -983,6 +995,7 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onSwipe: (Bool) -> Void
         var onPullRefresh: () -> Void
+        var gestureGate: DynamicGestureGate
         var chrome: DynamicChromeRegistry
         private weak var installedView: UIView?
         private weak var scrollView: UIScrollView?
@@ -993,9 +1006,10 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
         private var lastY: CGFloat = -.greatestFiniteMagnitude
         private let headerHeight: CGFloat = 120
 
-        init(onSwipe: @escaping (Bool) -> Void, onPullRefresh: @escaping () -> Void, chrome: DynamicChromeRegistry) {
+        init(onSwipe: @escaping (Bool) -> Void, onPullRefresh: @escaping () -> Void, gestureGate: DynamicGestureGate, chrome: DynamicChromeRegistry) {
             self.onSwipe = onSwipe
             self.onPullRefresh = onPullRefresh
+            self.gestureGate = gestureGate
             self.chrome = chrome
         }
 
@@ -1048,7 +1062,13 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
             // UIPanGestureRecognizer 进入 .began 时通常只有约 8–10pt 位移，
             // 若要求 >24pt 会导致手势一开始就被系统拒绝，横滑切换整体失效
             let t = pan.translation(in: pan.view)
-            return abs(t.x) > 8 && abs(t.x) > abs(t.y) * 1.2
+            let horizontal = abs(t.x) > 8 && abs(t.x) > abs(t.y) * 1.2
+            if horizontal {
+                // 一旦判定水平占优，取消下层触摸并屏蔽视频卡点击，避免横滑切分段误触播放
+                pan.cancelsTouchesInView = true
+                gestureGate.isHorizontalSwiping = true
+            }
+            return horizontal
         }
 
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -1056,7 +1076,14 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
         }
 
         @objc func handle(_ pan: UIPanGestureRecognizer) {
-            guard pan.state == .ended, let view = pan.view else { return }
+            guard pan.state == .ended || pan.state == .cancelled, let view = pan.view else { return }
+            defer {
+                // 延迟一帧恢复点击，避开松手瞬间派发到下层 NavigationLink 的触摸
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+                    self?.gestureGate.isHorizontalSwiping = false
+                }
+            }
+            guard pan.state == .ended else { return }
             let t = pan.translation(in: view)
             let v = pan.velocity(in: view)
             guard abs(t.x) > 40, abs(t.x) > abs(t.y) * 1.2, abs(v.x) > 30 else { return }

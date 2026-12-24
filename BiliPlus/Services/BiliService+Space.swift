@@ -18,6 +18,7 @@ struct UploaderProfile: Identifiable, Hashable {
     /// 粉丝勋章名称（live_fans_wearing.detail_v2.medal_name / medal_name）
     var medalName: String = ""
     var medalLevel: Int = 0
+    var medalColorHex: String = ""
     /// 充电人数（/x/v2/space 的 elec.total）
     var chargeCount: Int = 0
     var chargeAvatars: [String] = []
@@ -108,10 +109,18 @@ private struct SpaceDetailData: Decodable {
         let medalName: String?
         let medalColorName: String?
         let level: Int?
+        let medalPic: String?
+        let medalURL: String?
+        let medalIcon: String?
+        let medalColor: String?
         private enum CodingKeys: String, CodingKey {
             case medalName = "medal_name"
             case medalColorName = "medal_color_name"
             case level
+            case medalPic = "medal_pic"
+            case medalURL = "medal_url"
+            case medalIcon = "medal_icon"
+            case medalColor = "medal_color"
         }
     }
     struct LiveFansWearing: Decodable { let detailV2: DetailV2?
@@ -236,6 +245,7 @@ extension BiliService {
         var realNameInfo = ""
         var medalName = ""
         var medalLevel = 0
+        var medalColorHex = ""
         var chargeCount = 0
         var chargeAvatars: [String] = []
 
@@ -303,6 +313,7 @@ extension BiliService {
                     if let detailV2 = card.liveFansWearing?.detailV2 {
                         medalName = detailV2.medalName ?? ""
                         medalLevel = detailV2.level ?? 0
+                        medalColorHex = detailV2.medalColor ?? ""
                     } else if let name = card.medalName {
                         medalName = name
                     }
@@ -326,6 +337,7 @@ extension BiliService {
             realNameInfo: realNameInfo,
             medalName: medalName,
             medalLevel: medalLevel,
+            medalColorHex: medalColorHex,
             chargeCount: chargeCount,
             chargeAvatars: chargeAvatars
         )

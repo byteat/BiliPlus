@@ -203,7 +203,7 @@ struct HomeView: View {
         .overlay(alignment: .top) {
             VStack(spacing: 0) {
                 header
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 14)
                     .padding(.top, 4)
                     .padding(.bottom, 8)
                 // 刷新图标位于顶栏下方的下拉空白处（与顶栏分离，不重叠）

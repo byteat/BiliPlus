@@ -263,6 +263,10 @@ struct BangumiDetailView: View {
                   index + 1 < season.episodes.count else { return }
             select(season.episodes[index + 1], season: season)
         }
+        .onDisappear {
+            // 离开影视/番剧详情页立即停止播放并释放，避免从动态「追番」进入后返回仍继续发声
+            PlayerStore.shared.close()
+        }
     }
 
     @ViewBuilder

@@ -731,3 +731,14 @@
 | UP 主空间更多菜单位置 | `RootTabView.swift` 工具栏改系统原生 `Menu` + `.menuStyle(.borderlessButton)` + `.tint(.primary)`，删硬编码 `.padding(.top,62)` 的 `moreMenuLayer` | 实跑 `--screenshot-user 946974` 右上角按钮正常；菜单弹出未物理点击实测 |
 | UP 主空间私信/关注并入头像行与长昵称跑马灯 | `RootTabView.swift` `header` 左侧头像+昵称/认证/等级/UID（`.layoutPriority(1)`），右侧私信 40×40 + `followButton`（`.fixedSize()`），删独立按钮行；新增 `MarqueeText`（`PreferenceKey` 测宽 + `TimelineView(.animation)` 30pt/s 往返滚动，Reduce Motion 停止） | 实跑 `--screenshot-user 946974`：头像/昵称/UID 与私信/关注同一行，无左侧空白；长昵称探针隔 2s 连拍确认平滑滚动、单行不换行、不与右侧按钮重叠，探针已删 |
 | 充电与投稿/粉丝/关注并列 | `RootTabView.swift` `spaceInfoSection` 四项等宽 `HStack`（投稿/粉丝/关注/充电），充电 B站粉数字点击仍弹 `showChargeSheet` 走 `/x/upower/up/member/rank/v2`，删原单独充电 infoRow | 实跑 `--screenshot-user 946974`：951 投稿 / 1936万 粉丝 / 688 关注 / 2.9万 充电 四项并列 |
+
+### 第二十二批：动态手势防误触/停播/按钮统一、UP 主空间安全边距根因修复（v0.1 build 9）
+
+| 项目 | 改动文件与原因 | 实测 / 未验证 |
+|---|---|---|
+| 横滑不误触视频播放 | `FollowView.swift`：水平占优时 `pan.cancelsTouchesInView = true` 并置 `DynamicGestureGate.isHorizontalSwiping`，`feedList` 在横滑期间 `.allowsHitTesting(false)`，松手延迟 0.08s 恢复 | 编译通过；横滑手势物理注入未实测 |
+| 下滑胶囊上移吸顶与下拉提示不常驻 | `FollowView.swift`：`UIKitChromeHost` 连续设置 `pills.transform.y = -min(y,58)`、`title.alpha = 1 - min(y,40)/40`；`pullChrome.alpha` 在非下拉/松手/初始化为 0，刷新期间不显示 | 实跑滚动前/中截图：标题淡出、胶囊连续上移吸顶、静止无下拉提示 |
+| 追番返回停播 | `BangumiView.swift`：`BangumiDetailView.onDisappear` 调 `PlayerStore.shared.close()`（此前只有 `VideoDetailView` 有） | 编译通过；返回停播未物理实测 |
+| 右上角按钮统一 | `HomeView.swift` header `.padding(.horizontal, 14)`、`FollowView.swift` 标题行 12→14、`LibraryViews.swift` 返回钮 46→40 + `.hitArea44()`、`RootTabView.swift` 更多按钮 44→40 + `.hitArea44()` | 源码一致；XCUITest 逐页 frame 断言未执行 |
+| UP 主空间卡片左右安全边距根因 | UIKit 探针定位：垂直 `HostingScrollView` 宽度被头像行固有宽度撑到 422–439pt > 屏幕 402pt，SwiftUI 26 因此对整份滚动内容做负向水平补偿，抵消了所有 `.padding`/`contentMargins`/`safeAreaPadding`/`additionalSafeAreaInsets`。`RootTabView.swift` 修复：头像 64→56pt、卡片内边距 16→12pt、HStack 间距 12→10、私信 40→36pt、关注 minWidth 76→68pt、`FansMedalBadge` 仅花徽+`LVn`；`MarqueeText` 理想宽度归零（`.frame(minWidth:0, idealWidth:0, maxWidth:.infinity)`）；`SegmentedPills` 与 `header` 加 `.frame(maxWidth:.infinity)`；`--screenshot-user` 改由 `initialPath` 推入 | UIKit 探针：`HostingScrollView bounds=402 content=402 offset=0`（原 422–439）；实跑 `--screenshot-user 12394995`/`946974`：头部卡片、三 tab、视频卡片左右均有约 16pt 边距，UID 位于约 149–155pt（原 136pt），昵称/认证/勋章/私信/关注同行无重叠 |
+| UP 主空间昵称列、认证描述、充电与勋章 | `RootTabView.swift` + `BiliService+Space.swift`：昵称行 `HStack(alignment:.center)` + `MarqueeText` + 认证/大会员/勋章 `.fixedSize()`；私信落在空白处中央；`official.desc` 独占整行与关注右缘对齐、不早换行；充电白色；新增 `FansMedalBadge`（花徽图案+`LVn`）置于大会员旁；删除下方粉丝勋章/认证两行；`/x/v2/space` 的 `live_fans_wearing.detail_v2` 无 `medal_pic` 字段，使用真实 `medal_name`/`level`/`medal_color` 渲染 | 实跑 `--screenshot-user 12394995`：认证描述一行完整显示、私信居中、412 充电白色、`LV8` 勋章并入昵称行、底部两行已移除 |
