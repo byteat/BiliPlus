@@ -27,10 +27,13 @@ struct ProfileView: View {
         // iPhone 17（402×874pt）：去掉 ScrollView，按可用高度自适应间距与预览卡高度，
         // 一页内完整呈现顶栏/资料卡/快捷入口/稍后再看/观看记录，不出现滚动条。
         GeometryReader { geo in
-            let usable = geo.size.height - 4 - 83 // 顶部留白 + 底部 Dock/指示条
-            let compact = usable < 750
-            let sectionSpacing: CGFloat = compact ? 12 : 16
-            let coverHeight: CGFloat = compact ? 74 : 98
+            let bottomInset: CGFloat = 32 // 距底部 Dock 上沿留白（Dock 已占据底部安全区）
+            let sectionSpacing: CGFloat = 14
+            // 固定区块高度（顶栏/资料卡/快捷入口/两个标题行/间距/两行标题/内部留白），
+            // 剩余高度平均分给「稍后再看」与「观看记录」两行封面，铺满可用高度且无滚动条
+            let fixedBlocks: CGFloat = 490 + (SettingsStore.shared.incognito ? 50 : 0)
+            let coverHeight = min(118, max(82, (geo.size.height - 4 - bottomInset - fixedBlocks) / 2))
+            let compact = coverHeight < 96
 
             VStack(spacing: sectionSpacing) {
                 topBar
@@ -62,7 +65,7 @@ struct ProfileView: View {
             }
             .padding(.horizontal, 14)
             .padding(.top, 4)
-            .padding(.bottom, 83)
+            .padding(.bottom, bottomInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background(WallpaperBackground())

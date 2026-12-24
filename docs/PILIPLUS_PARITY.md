@@ -657,3 +657,15 @@
 | 下载清晰度、离线弹幕与离线缓存页 | `DownloadsView.swift` `DownloadQualitySheet` 与已完成行、`DownloadManager.swift` 弹幕落盘/删除/刷新、`PlayerView.swift` 离线弹幕优先加载 | 实测 `--screenshot-downloads`：封面/标题/UP 主/时长 09:51/大小 34.2 MB/画质/更新弹幕按钮可见；真实下载完成与离线播放未实测 |
 | 听视频竖屏锁、禁自动 PiP、布局与定时状态 | `OrientationManager.swift`、`SystemPlayerView.swift`、`BiliPlusApp.swift`、`PlayerStore.swift`、`AudioOnlyPlayerView.swift`：内存态 `portraitLock` 与 `autoPiPSuppressed` 由 `audioOnly.didSet` 统一 enter/restore（冷启动全恢复）；封面 80% 屏宽、信息与控件放大、底部功能按钮下移、定时退出按钮状态化 | 实测 `--screenshot-audio-only --screenshot-bvid BV1bY4y1v7Mb`：封面 80% 屏宽、信息/统计/控件一屏完整、底部无大空白；重力旋转与后台 PiP 未物理注入实测 |
 | 锁屏播放 | `PlayerStore.swift`：`.playback` 音频会话、`MPNowPlayingInfoCenter`（标题/UP/专辑/进度/速率/异步封面）、`MPRemoteCommandCenter`（播放暂停/拖动/±10s/分 P 上下曲），看视频与听视频共用同一 AVPlayer | 编译通过；真机锁屏控制中心与远程命令未实测 |
+
+### 第十四批：听视频修复、弹幕面板与「我的」页布局、包名与版本号（v0.1）
+
+| 项目 | 改动文件与原因 | 实测 / 未验证 |
+|---|---|---|
+| 听视频展示简介 | `AudioOnlyPlayerView.swift`：统计卡与控件之间新增 `descriptionSection(video)`，`video.description` 非空才显示，超 60 字可展开/收起 | 实测 `--screenshot-audio-only --screenshot-bvid BV1bY4y1v7Mb`：简介卡与「展开简介」正常显示 |
+| 定时退出按钮图标发光 | `AudioOnlyPlayerView.swift`：`sleepActive` 时顶部与辅助行 `moon.zzz.fill` 叠强调色 `.shadow(opacity 0.7, radius 8)` + 强调色前景，保留倒计时/「播完」文字 | 编译通过；未设置定时后实拍对照 |
+| 听视频实时进度、UP 头像与真实统计 | `AudioOnlyPlayerView.swift`：`AVPlayer.addPeriodicTimeObserver(0.25s)` 驱动 `@State currentTime` 替换仅依赖 TimelineView；`.task(id: video?.id)` 在统计为 0 / 头像或简介为空时调 `BiliService.video(bvid:)` 回填 `PlayerStore.shared.current`，不重载流 | 实测 `BV1bY4y1v7Mb`：进度 `00:02 / 11:19` 实时变化，LinusTechTips 头像、点赞 4150/投币 1013/收藏 576/分享 346/评论 292 均真实显示 |
+| 听视频重力横屏弹播放器、后台自动 PiP | `VideoDetailView.swift`：方向判断与 `orientationDidChangeNotification` 在 `audioOnly` 时早返回；`PlayerStore.swift`：`audioOnly.didSet` 进入时关 `fullscreenPresented` / `pipRequested`；`SystemPlayerView.swift` + `PlayerView.swift`：听视频时摘掉底层 `playerLayer.player`、停 PiP 并禁用 `canStartPictureInPictureAutomaticallyFromInline`，退出时恢复；保留 `portraitLock` 与后台通知兜底 | 编译通过 + XCUITest 4 项回归通过；重力横竖屏与后台 PiP 未物理注入实测 |
+| 发弹幕取消按钮与预览区重叠 | `DanmakuComposerView.swift`：去 `NavigationStack`/toolbar/navigationTitle，改 VStack 内显式标题行（左「取消」44pt 命中区、中「发弹幕」、右等宽占位），预览区在其下方 12pt | 编译通过；未展开弹幕面板截图 |
+| 「我的」页底部空白与封面过扁 | `ProfileView.swift`：按可用高度减固定区块动态分配两行封面（约 100pt，上限 118），底部留白与 Dock 对齐 | 实测 `--screenshot-profile`：两行封面舒展、无滚动条、底部无明显空白、标题不被 Dock 遮挡 |
+| 包名与版本号 | `project.yml` `PRODUCT_BUNDLE_IDENTIFIER` 改 `com.byteat.biliplus.app`、`MARKETING_VERSION` 改 `0.1`、`CURRENT_PROJECT_VERSION` 改 `1`；`BiliPlus.simulator.entitlements` 同步 application-identifier 与 keychain-access-groups；`README.md` 同步 | `xcodegen generate` + Debug 模拟器编译通过；IPA Info.plist 核对见发布记录 |

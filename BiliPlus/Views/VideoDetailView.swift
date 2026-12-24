@@ -262,7 +262,7 @@ struct VideoDetailView: View {
                 PlayerStore.shared.moreMenuPresented = true
             }
             if launchArgs.contains("--screenshot-fullscreen") {
-                PlayerStore.shared.fullscreenPresented = true
+                if !PlayerStore.shared.audioOnly { PlayerStore.shared.fullscreenPresented = true }
             }
             if launchArgs.contains("--screenshot-comments") {
                 tab = .comments
@@ -339,6 +339,7 @@ struct VideoDetailView: View {
             // 进入页面时按设备当前物理方向决定全屏状态：横屏且常规横屏视频→全屏横屏；
             // 竖屏→确保退出全屏、恢复正常竖屏播放器（不依赖界面方向，避免详情页未允许横屏时误判）
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                guard !PlayerStore.shared.audioOnly else { return }
                 let o = UIDevice.current.orientation
                 if (o == .landscapeLeft || o == .landscapeRight), isHorizontalVideo {
                     if !PlayerStore.shared.fullscreenPresented,
@@ -360,6 +361,7 @@ struct VideoDetailView: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
+            guard !PlayerStore.shared.audioOnly else { return }
             let o = UIDevice.current.orientation
             if o == .landscapeLeft || o == .landscapeRight {
                 guard isHorizontalVideo, !PlayerStore.shared.fullscreenPresented,

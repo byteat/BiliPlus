@@ -3,10 +3,10 @@
 <plist version="1.0">
 <dict>
 	<key>application-identifier</key>
-	<string>com.example.biliplus</string>
+	<string>com.byteat.biliplus.app</string>
 	<key>keychain-access-groups</key>
 	<array>
-		<string>com.example.biliplus</string>
+		<string>com.byteat.biliplus.app</string>
 	</array>
 </dict>
 </plist>

@@ -149,6 +149,7 @@ struct PlayerView: View {
             SystemPlayerView(
                 player: player,
                 allowsPiP: true,
+                audioOnly: PlayerStore.shared.audioOnly,
                 showsControls: false,
                 pipRequested: pipRequested
             )

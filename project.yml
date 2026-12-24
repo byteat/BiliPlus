@@ -13,7 +13,7 @@ targets:
       - path: BiliPlus
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.biliplus
+        PRODUCT_BUNDLE_IDENTIFIER: com.byteat.biliplus.app
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: BiliPlus
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
@@ -37,8 +37,8 @@ targets:
         # 真机配置保持不变（仍由 Automatic 签名与描述文件管理）
         "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": BiliPlus/BiliPlus.simulator.entitlements
         "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
-        MARKETING_VERSION: 2.0.5
-        CURRENT_PROJECT_VERSION: 16
+        MARKETING_VERSION: 0.1
+        CURRENT_PROJECT_VERSION: 1
 
 schemes:
   BiliPlus:

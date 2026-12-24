@@ -12,6 +12,10 @@ struct AudioOnlyPlayerView: View {
     @State private var showSleep = false
     @State private var isScrubbing = false
     @State private var scrubValue: Double = 0
+    /// 0.25s 周期观察者驱动的实时进度（不依赖 TimelineView 或 1s 全局节流）
+    @State private var currentTime: Double = 0
+    @State private var timeObserverToken: Any?
+    @State private var descExpanded = false
 
     private var player: AVPlayer { PlayerStore.shared.player }
     private var video: Video? { PlayerStore.shared.current }
@@ -43,6 +47,7 @@ struct AudioOnlyPlayerView: View {
                                 cover(video, containerWidth: geo.size.width - 40)
                                 information(video)
                                 statistics(video)
+                                descriptionSection(video)
                                 Spacer(minLength: 0)
                                 controls
                             }
@@ -69,6 +74,34 @@ struct AudioOnlyPlayerView: View {
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             // 听视频期间进后台兜底停一次自动画中画，音频由后台音频会话继续播放
             PlayerPictureInPictureRef.shared.suppressPiPIfNeeded()
+        }
+        .onAppear {
+            guard timeObserverToken == nil else { return }
+            timeObserverToken = player.addPeriodicTimeObserver(
+                forInterval: CMTime(seconds: 0.25, preferredTimescale: 600),
+                queue: .main
+            ) { time in
+                guard PlayerStore.shared.player.currentItem != nil else { return }
+                currentTime = time.seconds.isFinite && time.seconds >= 0 ? time.seconds : 0
+            }
+            currentTime = player.currentTime().seconds.isFinite ? player.currentTime().seconds : PlayerStore.shared.position
+        }
+        .onDisappear {
+            if let timeObserverToken {
+                player.removeTimeObserver(timeObserverToken)
+                self.timeObserverToken = nil
+            }
+        }
+        .task(id: video?.id) {
+            guard let video else { return }
+            let stats = video.stats
+            let needsDetail = (stats.like == 0 && stats.coin == 0 && stats.favorite == 0)
+                || video.uploader.face.isEmpty || video.description.isEmpty
+            guard needsDetail, let full = await BiliService.shared.video(bvid: video.bvid),
+                  !Task.isCancelled, PlayerStore.shared.current?.bvid == video.bvid else { return }
+            // 回填完整详情（头像/真实统计/简介），保留当前播放状态与进度，不重载流
+            PlayerStore.shared.current = full
+            PlayerStore.shared.duration = Double(full.duration)
         }
     }
 
@@ -102,6 +135,8 @@ struct AudioOnlyPlayerView: View {
                 Image(systemName: sleepActive ? "moon.zzz.fill" : "moon.zzz")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(sleepActive ? SettingsStore.shared.accent.color : .primary)
+                    // 发光只作用于图标层，不破坏玻璃按钮身份
+                    .shadow(color: sleepActive ? SettingsStore.shared.accent.color.opacity(0.7) : .clear, radius: 8)
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
@@ -202,11 +237,40 @@ struct AudioOnlyPlayerView: View {
         .contentShape(Rectangle())
     }
 
+    @ViewBuilder
+    private func descriptionSection(_ video: Video) -> some View {
+        let text = video.description.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !text.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(text)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(descExpanded ? nil : 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if text.count > 60 {
+                    Button(descExpanded ? "收起简介" : "展开简介") {
+                        descExpanded.toggle()
+                    }
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(SettingsStore.shared.accent.color)
+                    .frame(minHeight: 32)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                GlassCardSurface(shape: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            )
+        }
+    }
+
     // MARK: - 播放控件
 
     private var controls: some View {
-        let live = player.currentTime().seconds
-        let current = isScrubbing ? scrubValue : (live.isFinite && live >= 0 ? live : PlayerStore.shared.position)
+        let current = isScrubbing ? scrubValue : currentTime
         let total = duration
 
         return VStack(spacing: 10) {
@@ -269,6 +333,7 @@ struct AudioOnlyPlayerView: View {
                 Image(systemName: sleepActive ? "moon.zzz.fill" : "moon.zzz")
                     .font(.system(size: 19, weight: .semibold))
                     .foregroundStyle(sleepActive ? SettingsStore.shared.accent.color : .primary)
+                    .shadow(color: sleepActive ? SettingsStore.shared.accent.color.opacity(0.7) : .clear, radius: 8)
                 Text(sleepActive ? sleepStatusText : "定时")
                     .font(.caption2.weight(.medium))
                     .foregroundStyle(sleepActive ? SettingsStore.shared.accent.color : .secondary)

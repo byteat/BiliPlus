@@ -20,20 +20,33 @@ struct DanmakuComposerView: View {
     private let colors = ["#FFFFFF", "#FE0302", "#FFD302", "#00CD00", "#4266BE", "#CC0273"]
 
     var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.black.opacity(0.88))
-                    Text(draft.isEmpty ? "弹幕预览" : draft)
-                        .font(.system(size: SettingsStore.shared.danmakuFontSize,
-                                      weight: SettingsStore.shared.danmakuBold ? .bold : .semibold))
-                        .foregroundStyle(draft.isEmpty ? .white.opacity(0.5) : colorFromHex(colorHex))
-                        .lineLimit(2)
-                        .padding(.horizontal, 16)
-                }
-                .frame(height: 110)
-                .appSurfaceBorder(cornerRadius: 14)
+        VStack(alignment: .leading, spacing: 12) {
+            // 显式标题行：取消按钮与标题各占独立空间，不与下方弹幕预览区重叠
+            HStack(spacing: 12) {
+                Button("取消") { dismiss() }
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                Spacer(minLength: 0)
+                Text("发弹幕")
+                    .font(.headline)
+                Spacer(minLength: 0)
+                Color.clear.frame(width: 44, height: 44)
+            }
+
+            ZStack {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.black.opacity(0.88))
+                Text(draft.isEmpty ? "弹幕预览" : draft)
+                    .font(.system(size: SettingsStore.shared.danmakuFontSize,
+                                  weight: SettingsStore.shared.danmakuBold ? .bold : .semibold))
+                    .foregroundStyle(draft.isEmpty ? .white.opacity(0.5) : colorFromHex(colorHex))
+                    .lineLimit(2)
+                    .padding(.horizontal, 16)
+            }
+            .frame(height: 110)
+            .appSurfaceBorder(cornerRadius: 14)
 
                 TextField("发个友善的弹幕见证当下", text: $draft)
                     .textFieldStyle(.plain)
@@ -129,14 +142,6 @@ struct DanmakuComposerView: View {
             }
             .padding(18)
             .background(WallpaperBackground())
-            .navigationTitle("发弹幕")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("取消") { dismiss() }
-                }
-            }
-        }
         .presentationDetents([.medium, .large])
         .presentationDragIndicator(.visible)
         .edgeSwipeBack()

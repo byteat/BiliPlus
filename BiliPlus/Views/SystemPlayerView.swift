@@ -7,6 +7,8 @@ import AVKit
 struct SystemPlayerView: UIViewRepresentable {
     let player: AVPlayer
     var allowsPiP: Bool = true
+    /// 听视频模式：底层不挂载播放层与 PiP 控制器，避免后台自动画中画
+    var audioOnly: Bool = false
     /// 兼容旧调用保留；渲染层不再显示系统控件
     var showsControls: Bool = true
     /// 为 true 时请求进入系统画中画
@@ -24,7 +26,8 @@ struct SystemPlayerView: UIViewRepresentable {
         view.playerLayer.player = player
         view.playerLayer.videoGravity = .resizeAspect
         view.backgroundColor = .black
-        if allowsPiP, AVPictureInPictureController.isPictureInPictureSupported() {
+        if allowsPiP, !audioOnly, !PlayerPictureInPictureRef.shared.autoPiPSuppressed,
+           AVPictureInPictureController.isPictureInPictureSupported() {
             if let controller = AVPictureInPictureController(playerLayer: view.playerLayer) {
                 if PlayerPictureInPictureRef.shared.autoPiPSuppressed {
                     controller.canStartPictureInPictureAutomaticallyFromInline = false
@@ -37,6 +40,17 @@ struct SystemPlayerView: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: PlayerLayerView, context: Context) {
+        let suppressed = audioOnly || PlayerPictureInPictureRef.shared.autoPiPSuppressed
+        if suppressed {
+            // 听视频：摘掉底层 AVPlayerLayer 的 player 并停止/禁用 PiP，杜绝后台自动画中画
+            if uiView.playerLayer.player != nil { uiView.playerLayer.player = nil }
+            if let controller = context.coordinator.pip {
+                controller.canStartPictureInPictureAutomaticallyFromInline = false
+                if controller.isPictureInPictureActive { controller.stopPictureInPicture() }
+            }
+            context.coordinator.didStartPiP = false
+            return
+        }
         if uiView.playerLayer.player !== player {
             uiView.playerLayer.player = player
         }
@@ -54,6 +68,9 @@ struct SystemPlayerView: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: PlayerLayerView, coordinator: Coordinator) {
+        if let pip = coordinator.pip, pip.isPictureInPictureActive {
+            pip.stopPictureInPicture()
+        }
         uiView.playerLayer.player = nil
     }
 }

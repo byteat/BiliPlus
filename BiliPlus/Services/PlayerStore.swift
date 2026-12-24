@@ -36,6 +36,12 @@ final class PlayerStore {
             // 统一在内存态切换竖屏锁与自动 PiP 抑制，覆盖所有退出路径；冷启动默认 false 自动恢复
             OrientationManager.shared.setPortraitLock(audioOnly)
             PlayerPictureInPictureRef.shared.setAutoPiPSuppressed(audioOnly)
+            if audioOnly {
+                // 听视频时底层全屏播放器与画中画请求全部关闭，避免重力横屏弹出视频层
+                fullscreenPresented = false
+                pipRequested = false
+                moreMenuPresented = false
+            }
         }
     }
     /// 从听视频页点击评论数后，通知视频详情页切到评论分段
