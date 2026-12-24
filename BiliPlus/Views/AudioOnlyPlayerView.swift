@@ -15,7 +15,6 @@ struct AudioOnlyPlayerView: View {
     /// 0.25s 周期观察者驱动的实时进度（不依赖 TimelineView 或 1s 全局节流）
     @State private var currentTime: Double = 0
     @State private var timeObserverToken: Any?
-    @State private var descExpanded = false
 
     private var player: AVPlayer { PlayerStore.shared.player }
     private var video: Video? { PlayerStore.shared.current }
@@ -203,7 +202,7 @@ struct AudioOnlyPlayerView: View {
         DetailGlassCard(cornerRadius: 18) {
             HStack(spacing: 0) {
                 stat(symbol: "hand.thumbsup", count: video.stats.like, label: "点赞")
-                stat(symbol: "banknote", count: video.stats.coin, label: "投币")
+                stat(symbol: "bitcoinsign.circle", count: video.stats.coin, label: "投币")
                 stat(symbol: "star", count: video.stats.favorite, label: "收藏")
                 stat(symbol: "square.and.arrow.up", count: video.stats.share, label: "分享")
                 Button(action: onOpenComments) {
@@ -241,23 +240,14 @@ struct AudioOnlyPlayerView: View {
     private func descriptionSection(_ video: Video) -> some View {
         let text = video.description.trimmingCharacters(in: .whitespacesAndNewlines)
         if !text.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
+            ScrollView(.vertical, showsIndicators: false) {
                 Text(text)
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.leading)
-                    .lineLimit(descExpanded ? nil : 2)
-                    .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                if text.count > 60 {
-                    Button(descExpanded ? "收起简介" : "展开简介") {
-                        descExpanded.toggle()
-                    }
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(SettingsStore.shared.accent.color)
-                    .frame(minHeight: 32)
-                }
             }
+            .frame(maxHeight: 104)
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .frame(maxWidth: .infinity, alignment: .leading)

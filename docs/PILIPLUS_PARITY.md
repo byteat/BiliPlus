@@ -711,3 +711,12 @@
 | 关于页真实 AppIcon | 复制 `AppIcon.appiconset/appicon-1024.png` → `BiliPlus/Resources/appicon-1024.png`，`project.yml` sources 加 `- path: BiliPlus/Resources; buildPhase: resources`；`AboutAppIcon.load()` 优先 `appicon-1024` 资源；`Route.about` + `--screenshot-about` 探针 | 实测 `--screenshot-about`：真实粉色电视图标显示正常，84×84 圆角 18.8pt |
 | 非 B 站网页链接统一 SafariView | `SearchView.swift`、`MessagesView.swift` 始终 `safariURL = SafariURL(url:)`；`SettingsPages.swift` `AboutView` GitHub 链接改 Button + `.sheet` SafariView；删除失效 `openInBrowser` 开关与 `SettingsStore` 属性/持久化/备份键（备份键 105→104）；B 站内部路由不变 | 编译通过；全工程已无 `UIApplication.shared.open` / `Link(destination:)` 网页跳转；点击展开 SafariView 未实测 |
 | README 与关于页同步 | `README.md` 与 `AboutView` 清理过时内容（HIG 引用、不支持按发送者屏蔽、粉丝勋章未实现、上次看到位置提示未实现、我的追番入口、旧备份项数、CDN 双列表等），同步新功能 | 源码与 README 逐项核对 |
+
+### 第二十批：听视频简介限高滚动与投币图标、动态操作胶囊纯液态玻璃、动态页掉帧量化实测（v0.1 build 7）
+
+| 项目 | 改动文件与原因 | 实测 / 未验证 |
+|---|---|---|
+| 听视频简介限高内滚动 | `AudioOnlyPlayerView.swift`：删 `descExpanded` 与「展开/收起简介」，简介置 `ScrollView(.vertical, showsIndicators: false)` + `.frame(maxHeight: 104)`，短简介不占多余高度，外层 `Spacer(minLength: 0)` 仍把控件推到底部 | 实跑 `--screenshot-audio-only --screenshot-bvid BV1bY4y1v7Mb`：简介卡片内滚动、无「展开简介」、一屏完整；超长简介实际拖动手势未物理注入 |
+| 投币图标统一 | `AudioOnlyPlayerView.swift`：`banknote` → `bitcoinsign.circle`，与 `VideoDetailView.swift` 一致 | 实跑截图核对投币图标为圆圈 B |
+| 动态操作按钮纯液态玻璃 | `FollowView.swift`：`capsuleLabel` 移除 `ListGlassPillSurface` 背景/渐变高光/`.scaleEffect(1.05)`；点赞/评论/稍后再看/分享四枚（含 `NavigationLink`、`ShareLink`）统一 `.buttonStyle(.glass)` + `.buttonBorderShape(.capsule)` + `.tint(active ? accent : .primary)`，单一 Button 身份、minHeight 44 | 实跑 `--demo-dynamics --screenshot-follow`：四枚系统玻璃胶囊外观一致、无错位白描边；顺带修复 `DynamicFeedStore` demo 分支漏 `itemsVersion += 1` 导致示例动态被过滤缓存判空 |
+| 动态页滑动掉帧彻查与修复 | `FollowView.swift`：① 移除 ScrollView 上两个 SwiftUI `DragGesture`（高优先级横滑 + 同时下拉），改为 UIKit `FeedHorizontalSwipeAnchor` 挂到 UIScrollView 的 `UIPanGestureRecognizer`（仅水平占优时激活）；② 顶栏标题淡出/胶囊上移吸顶与下拉刷新改由同一协调器 `CADisplayLink` 粗粒度量化（4pt / 8pt）写入 `DynamicScrollMetrics` / `DynamicPullMetrics`，仅 `TitleFadeChrome` / `PillsLiftChrome` / `PullRefreshIndicator` 小视图订阅，卡片列表不重算；③ 恢复「标题淡出 + 胶囊上移吸顶 + 下拉刷新图标在顶栏下方空白处」既定规格 | iPhone 17 模拟器 120 张重复 DemoData 动态卡、临时 CADisplayLink 探针 420pt/s 匀速滚动 6s（剔除首 1s，探针已删）：仅换系统 `.glass` 胶囊时 52.2 FPS（p95/p99 35.78/53.13ms，>20ms 39 帧）→ 移除每帧 `headerMetrics` 写入后 56.3 → 移除 SwiftUI `DragGesture` 后 59.2 → 最终恢复顶栏动画与下拉刷新后交替 A/B 各 3 次 **59.6 / 60.0 / 59.8 FPS**（p95/p99 16.67ms，>20ms 0–2 帧），与无顶栏动画对照组（59.8 / 59.6 / 59.8）差值 ≤0.2 FPS；未做 Instruments Time Profiler 与真机物理手势量化，标「未量化真机 FPS」；下拉刷新与横滑手势未物理注入 |

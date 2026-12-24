@@ -92,7 +92,10 @@ final class DynamicFeedStore {
 
         // 仅 UI 测试探针：未登录时用本地示例动态验证卡片操作栏布局（不写入任何真实数据）
         if !AccountStore.shared.isSignedIn, ProcessInfo.processInfo.arguments.contains("--demo-dynamics") {
-            if reset { items = DemoData.dynamics }
+            if reset {
+                items = DemoData.dynamics
+                itemsVersion += 1
+            }
             loadFailed = false
             hasMore = false
             loaded = true
