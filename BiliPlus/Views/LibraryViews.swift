@@ -123,7 +123,7 @@ struct WatchLaterView: View {
 
     var body: some View {
         Group {
-            if embeddedInTab && !AccountStore.shared.isSignedIn {
+            if embeddedInTab && !AccountStore.shared.isSignedIn && !DemoData.isScreenshotDemoMode {
                 SignedOutTabView(title: "稍后再看", message: "登录后即可查看稍后再看列表")
             } else {
                 signedInOrPushedContent
@@ -136,11 +136,11 @@ struct WatchLaterView: View {
         GeometryReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                if showSearch && AccountStore.shared.isSignedIn {
+                if showSearch && (AccountStore.shared.isSignedIn || DemoData.isScreenshotDemoMode) {
                     searchField
                 }
 
-                if !AccountStore.shared.isSignedIn {
+                if !AccountStore.shared.isSignedIn && !DemoData.isScreenshotDemoMode {
                     Spacer(minLength: 0)
                     SignInRequiredView(message: "登录后即可查看稍后再看列表")
                         .frame(maxWidth: .infinity)
@@ -237,6 +237,14 @@ struct WatchLaterView: View {
         }
         // 搜索词变化（含首次出现）时防抖 350ms 后按关键词从第 1 页重新加载
         .task(id: searchText) {
+            if DemoData.isScreenshotDemoMode {
+                videos = DemoData.screenshotVideos
+                total = 128
+                isLoading = false
+                isLoadingMore = false
+                hasMore = false
+                return
+            }
             if !keyword.isEmpty {
                 try? await Task.sleep(for: .milliseconds(350))
             }
@@ -303,6 +311,7 @@ struct WatchLaterView: View {
                         .appGlass(.circle, chrome: true)
                         .hitArea44()
                 }
+                .frame(width: 44, height: 44)
                 .accessibilityLabel("排序与筛选")
 
                 Button {

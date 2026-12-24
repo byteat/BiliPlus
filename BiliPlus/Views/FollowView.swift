@@ -1,36 +1,24 @@
 import SwiftUI
 
-/// 顶栏三个视觉容器的共享引用：不依赖 SwiftUI @State 传递，协调器直接读取
+/// 下拉提示容器引用：由 UIKit 协调器直接改 UIView.alpha/transform，零 SwiftUI body 重算
 @MainActor
 private final class DynamicChromeRegistry {
-    weak var title: UIView?
-    weak var pills: UIView?
     weak var pull: UIView?
 }
 
-/// 横滑手势期间屏蔽下层视频卡点击，避免左右滑切分段误触播放
+/// 滚动上移距离（@Observable 隔离：只有读它的标题/胶囊子视图刷新，不触发整页 body 重算）
 @MainActor
 @Observable
-private final class DynamicGestureGate {
-    var isHorizontalSwiping = false
-    var lastHorizontalSwipe: Date = .distantPast
+private final class PillsLiftState {
+    var offset: CGFloat = 0
 }
 
-private enum ChromeSlot {
-    case title, pills, pull
-}
-
-/// 由 UIKit 协调器直接改 UIView.alpha / transform 的容器：连续逐帧、零 SwiftUI body 重算
+/// 下拉提示宿主：由 UIKit 协调器直接改外层 container 的 alpha/transform
 private struct UIKitChromeHost<Content: View>: UIViewRepresentable {
     let registry: DynamicChromeRegistry
-    let slot: ChromeSlot
     let content: Content
 
-    func makeCoordinator() -> Coordinator { Coordinator(content: content, registry: registry, slot: slot) }
-
     func makeUIView(context: Context) -> UIView {
-        // 外层容器由 SwiftUI 管理 frame，内层 UIHostingController 负责内容；
-        // 协调器只改外层容器的 alpha/transform，不会被 SwiftUI 视图更新重置
         let container = UIView()
         container.backgroundColor = .clear
         container.clipsToBounds = false
@@ -45,13 +33,8 @@ private struct UIKitChromeHost<Content: View>: UIViewRepresentable {
             host.view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             host.view.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
-        switch slot {
-        case .title: registry.title = container
-        case .pills: registry.pills = container
-        case .pull:
-            registry.pull = container
-            container.alpha = 0
-        }
+        registry.pull = container
+        container.alpha = 0
         return container
     }
 
@@ -60,23 +43,19 @@ private struct UIKitChromeHost<Content: View>: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
-        switch coordinator.slot {
-        case .title: coordinator.registry.title = nil
-        case .pills: coordinator.registry.pills = nil
-        case .pull: coordinator.registry.pull = nil
-        }
+        if coordinator.registry.pull === uiView { coordinator.registry.pull = nil }
     }
 
     final class Coordinator {
         let host: UIHostingController<Content>
         let registry: DynamicChromeRegistry
-        let slot: ChromeSlot
-        init(content: Content, registry: DynamicChromeRegistry, slot: ChromeSlot) {
+        init(content: Content, registry: DynamicChromeRegistry) {
             host = UIHostingController(rootView: content)
             self.registry = registry
-            self.slot = slot
         }
     }
+
+    func makeCoordinator() -> Coordinator { Coordinator(content: content, registry: registry) }
 }
 
 /// 过滤结果的非观察缓存：避免滚动之外的状态刷新反复遍历整份动态列表。
@@ -117,7 +96,7 @@ struct FollowView: View {
     /// 本次下拉手势是否从顶部开始（中途滑到顶部的手势不算）
     @State private var filterCache = DynamicFilterCache()
     @State private var followOverrides: [Int: Bool] = [:]
-    @State private var likedIDs: Set<String> = []
+    @State private var likedIDs: Set<String> = FollowView.loadPersistedLikedIDs()
     @State private var followConfirmation: PendingFollow?
     @State private var followBusy = false
     @State private var notice = ""
@@ -126,6 +105,7 @@ struct FollowView: View {
     @State private var watchLaterAdded: Set<String> = []
     @State private var chrome = DynamicChromeRegistry()
     @State private var gestureGate = DynamicGestureGate()
+    @State private var pillsLiftState = PillsLiftState()
     /// 账号里已有的稍后再看 bvid 集合（进入动态页时拉取，用于让已加入的视频按钮直接高亮）
     @State private var watchLaterBVIDs: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -216,7 +196,7 @@ struct FollowView: View {
 
     var body: some View {
         Group {
-            if !AccountStore.shared.isSignedIn && !ProcessInfo.processInfo.arguments.contains("--demo-dynamics") {
+            if !AccountStore.shared.isSignedIn && !ProcessInfo.processInfo.arguments.contains("--demo-dynamics") && !DemoData.isScreenshotDemoMode {
                 signedOutView
             } else {
                 feed
@@ -241,11 +221,10 @@ struct FollowView: View {
                  ? "关注后可以在动态页看到 TA 的最新投稿。"
                  : "取消关注后将不再收到 TA 的动态更新。")
         }
-        .alert("提示", isPresented: $showNotice) {
-            Button("好", role: .cancel) {}
-        } message: {
-            Text(notice)
-        }
+        .glassToast(Binding<String?>(
+            get: { showNotice ? notice : nil },
+            set: { newValue in if newValue == nil { showNotice = false } }
+        ), bottomPadding: 108)
     }
 
     /// 未登录态：与「稍后再看」共用同构布局，保证登录提示与按钮中心 Y 一致
@@ -283,11 +262,16 @@ struct FollowView: View {
             )
         }
         .ignoresSafeArea(.container, edges: .bottom)
+        .onScrollGeometryChange(for: CGFloat.self) { geo in
+            geo.contentOffset.y + geo.contentInsets.top
+        } action: { _, offset in
+            pillsLiftState.offset = offset
+        }
         .toolbar(.hidden, for: .navigationBar)
         .overlay(alignment: .top) {
             VStack(spacing: 8) {
                 fixedHeader
-                UIKitChromeHost(registry: chrome, slot: .pull, content:
+                UIKitChromeHost(registry: chrome, content:
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.down")
                             .font(.caption.weight(.semibold))
@@ -555,26 +539,15 @@ struct FollowView: View {
 
     private var fixedHeader: some View {
         ZStack(alignment: .topLeading) {
-            // 固定在顶部的第一行：左侧「动态」大标题与右侧搜索/发布图标居中对齐
-            HStack(spacing: 10) {
-                UIKitChromeHost(registry: chrome, slot: .title, content:
-                    Text("动态")
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(.primary)
-                        .padding(.leading, 4)
-                        .multilineTextAlignment(.leading)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityAddTraits(.isHeader)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                )
-                .frame(height: 48)
+            HStack(spacing: TopChromeMetrics.buttonSpacing) {
+                DynamicTitleLabel(state: pillsLiftState)
+                    .padding(.leading, 4)
                 Spacer(minLength: 0)
                 NavigationLink(value: Route.search) {
                     Image(systemName: "magnifyingglass")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Color.primary)
-                        .frame(width: 40, height: 40)
+                        .frame(width: TopChromeMetrics.buttonSize, height: TopChromeMetrics.buttonSize)
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressableButtonStyle())
@@ -589,7 +562,7 @@ struct FollowView: View {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 17, weight: .semibold))
                         .foregroundStyle(SettingsStore.shared.accent.color)
-                        .frame(width: 40, height: 40)
+                        .frame(width: TopChromeMetrics.buttonSize, height: TopChromeMetrics.buttonSize)
                         .contentShape(Circle())
                 }
                 .buttonStyle(PressableButtonStyle())
@@ -597,22 +570,14 @@ struct FollowView: View {
                 .hitArea44()
                 .accessibilityLabel("发布动态")
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 3)
+            .padding(.horizontal, TopChromeMetrics.rightInset)
+            .padding(.top, 5)
             .frame(height: 4 + 48, alignment: .top)
 
-            // 第二行：综合 / 视频 / 追番分段胶囊随滚动上移最多 58pt 吸顶，回滑时回落
-            UIKitChromeHost(registry: chrome, slot: .pills, content:
-                pillsRow
-                    .frame(height: 48)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 4 + 48 + 10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            )
-            .frame(height: 48 + 4 + 48 + 10)
+            DynamicLiftedPills(state: pillsLiftState, content: pillsRow)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, minHeight: headerHeight, maxHeight: headerHeight, alignment: .topLeading)
-        // 顶栏吸边玻璃（原生 scroll edge effect 同款）：内容从标题/胶囊背后穿过时被模糊提亮，向内容侧渐隐
         .background {
             GlassBarBackground(edge: .top, fadeRatio: 0.30)
                 .ignoresSafeArea(edges: .top)
@@ -703,6 +668,7 @@ struct FollowView: View {
         return VStack(alignment: .leading, spacing: 12) {
             DynamicAuthorHeader(
                 item: item,
+                gestureGate: gestureGate,
                 following: following,
                 followBusy: followBusy,
                 onFollowTap: {
@@ -714,31 +680,13 @@ struct FollowView: View {
                 }
             )
 
-            DynamicContentView(item: item, textLineLimit: 6)
+            DynamicContentView(item: item, textLineLimit: 6, gestureGate: gestureGate)
 
             if SettingsStore.shared.showDynActionBar {
-                // 四个操作等宽均分、间距一致；后两个（稍后再看、分享）只显示图标
+                // 四枚胶囊等宽：去掉 Spacer，统一 HStack(spacing: 8)，Button 与胶囊都铺满各自等宽列
                 HStack(spacing: 8) {
                     Button {
-                        guard AccountStore.shared.isSignedIn else {
-                            notice = "请先登录后点赞"
-                            showNotice = true
-                            return
-                        }
-                        let target = !liked
-                        Task {
-                            let result = await BiliService.shared.thumbDynamic(dynamicID: item.id, like: target)
-                            if result.ok {
-                                if target {
-                                    likedIDs.insert(item.id)
-                                } else {
-                                    likedIDs.remove(item.id)
-                                }
-                            } else {
-                                notice = result.message
-                                showNotice = true
-                            }
-                        }
+                        toggleLike(item)
                     } label: {
                         capsuleLabel(
                             symbol: liked ? "heart.fill" : "heart",
@@ -749,25 +697,17 @@ struct FollowView: View {
                     .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)
                     .controlSize(.small)
-                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .tint(liked ? accentColor : Color.primary)
-                    .accessibilityLabel("点赞 \(item.likes)")
+                    .accessibilityLabel(liked ? "已点赞 \(item.likes)" : "点赞 \(item.likes)")
+                    .accessibilityAddTraits(liked ? .isSelected : [])
                     .accessibilityIdentifier("dyn-like-\(item.id)")
 
-                    Spacer(minLength: 0)
-
-                    NavigationLink(value: Route.dynamic(item)) {
+                    GatedRouteLink(route: Route.dynamic(item), gate: gestureGate, glassCapsule: true) {
                         capsuleLabel(symbol: "bubble.left", text: compactNumber(item.comments), active: false)
                     }
-                    .buttonStyle(.glass)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.small)
-                    .frame(minHeight: 44)
-                    .tint(.primary)
                     .accessibilityLabel("评论 \(item.comments)")
                     .accessibilityIdentifier("dyn-comment-\(item.id)")
-
-                    Spacer(minLength: 0)
 
                     Button {
                         toggleWatchLater(item)
@@ -781,20 +721,19 @@ struct FollowView: View {
                     .buttonStyle(.glass)
                     .buttonBorderShape(.capsule)
                     .controlSize(.small)
-                    .frame(minHeight: 44)
+                    .frame(maxWidth: .infinity, minHeight: 44)
                     .tint(inWatchLater ? accentColor : Color.primary)
                     .accessibilityLabel(inWatchLater ? "已加入稍后再看，点击移出" : "添加到稍后再看")
                     .accessibilityIdentifier("dyn-watchlater-\(item.id)")
 
                     if let shareURL {
-                        Spacer(minLength: 0)
                         ShareLink(item: shareURL) {
                             capsuleLabel(symbol: "arrowshape.turn.up.right", text: nil, active: false)
                         }
                         .buttonStyle(.glass)
                         .buttonBorderShape(.capsule)
                         .controlSize(.small)
-                        .frame(minHeight: 44)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                         .tint(.primary)
                         .accessibilityLabel("分享动态")
                         .accessibilityIdentifier("dyn-share-\(item.id)")
@@ -804,7 +743,6 @@ struct FollowView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        // 动态卡片：轻量玻璃质感底（半透明 + 微高光 + 描边），不做逐卡实时背景采样，避免滑动掉帧
         .background {
             ListGlassCardSurface(shape: cardShape)
         }
@@ -828,13 +766,46 @@ struct FollowView: View {
             }
         }
         .foregroundStyle(active ? (colorScheme == .dark ? Color.white : accentColor) : Color.primary)
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 4)
         .padding(.vertical, 5)
-        .fixedSize(horizontal: true, vertical: false)
+        .frame(maxWidth: .infinity)
         .contentShape(Capsule())
     }
 
     private var accentColor: Color { SettingsStore.shared.accent.color }
+
+    private static let likedIDsDefaultsKey = "biliplus.likedDynamicIDs"
+
+    static func loadPersistedLikedIDs() -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: likedIDsDefaultsKey) ?? [])
+    }
+
+    private func persistLikedIDs() {
+        UserDefaults.standard.set(Array(likedIDs), forKey: Self.likedIDsDefaultsKey)
+    }
+
+    /// 点赞与稍后再看一致：点击立即切换激活态（heart.fill + 强调色 tint），失败回滚；ID 持久化到本地，
+    /// 下次进入动态流时仍保持已赞样式（公开动态接口本身不返回当前用户是否已赞）。
+    private func toggleLike(_ item: DynamicItem) {
+        guard AccountStore.shared.isSignedIn else {
+            notice = "请先登录后点赞"
+            showNotice = true
+            return
+        }
+        let target = !likedIDs.contains(item.id)
+        if target { likedIDs.insert(item.id) } else { likedIDs.remove(item.id) }
+        persistLikedIDs()
+        Task {
+            let result = await BiliService.shared.thumbDynamic(dynamicID: item.id, like: target)
+            if !result.ok {
+                // 回滚未生效的本地乐观状态
+                if target { likedIDs.remove(item.id) } else { likedIDs.insert(item.id) }
+                persistLikedIDs()
+                notice = result.message
+                showNotice = true
+            }
+        }
+    }
 
     /// 动态页稍后再看：支持再次点击移出，点击当下即给轻震动反馈（不等待网络结果）
     private func toggleWatchLater(_ item: DynamicItem) {
@@ -904,6 +875,7 @@ struct FollowView: View {
 /// 避免 AuthorBadgeStore 每次新增一个 mid 就触发所有可见动态卡重绘。
 private struct DynamicAuthorHeader: View {
     let item: DynamicItem
+    let gestureGate: DynamicGestureGate
     let following: Bool
     let followBusy: Bool
     let onFollowTap: () -> Void
@@ -915,10 +887,9 @@ private struct DynamicAuthorHeader: View {
         HStack(spacing: 10) {
             Group {
                 if item.authorMid > 0 {
-                    NavigationLink(value: Route.user(Uploader(id: item.authorMid, name: item.author, face: item.avatar))) {
+                    GatedRouteLink(route: Route.user(Uploader(id: item.authorMid, name: item.author, face: item.avatar)), gate: gestureGate, plainStyle: true) {
                         authorIdentity
                     }
-                    .buttonStyle(.plain)
                 } else {
                     authorIdentity
                 }
@@ -950,6 +921,10 @@ private struct DynamicAuthorHeader: View {
             }
         }
         .task(id: item.authorMid) {
+            if DemoData.isScreenshotDemoMode {
+                badge = AuthorBadge(level: min(max(item.authorMid - 8999996, 3), 6), isVip: item.authorMid == 9000001)
+                return
+            }
             await AuthorBadgeStore.shared.load(mid: item.authorMid)
             badge = AuthorBadgeStore.shared.badge(for: item.authorMid)
         }
@@ -980,6 +955,33 @@ private struct DynamicAuthorHeader: View {
                     .foregroundStyle(.secondary)
             }
         }
+    }
+}
+
+/// 「动态」大标题：随列表下滑淡出（独立子视图读取 PillsLiftState，避免整页 body 重算）
+private struct DynamicTitleLabel: View {
+    let state: PillsLiftState
+    var body: some View {
+        let y = min(max(state.offset, 0), 40)
+        Text("动态")
+            .font(.system(size: 34, weight: .bold))
+            .foregroundStyle(.primary)
+            .multilineTextAlignment(.leading)
+            .lineLimit(1)
+            .opacity(1 - Double(y) / 40.0)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// 综合 / 视频 / 追番分段胶囊：随列表下滑连续上移 58pt 吸顶（与搜索/发布同排），回滑恢复
+private struct DynamicLiftedPills<Content: View>: View {
+    let state: PillsLiftState
+    let content: Content
+    var body: some View {
+        content
+            .padding(.leading, 12)
+            .padding(.top, 62)
+            .offset(y: -min(max(state.offset, 0), 52))
     }
 }
 
@@ -1026,11 +1028,9 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
         private weak var installedView: UIView?
         private weak var scrollView: UIScrollView?
         private var recognizer: UIPanGestureRecognizer?
-        private var displayLink: CADisplayLink?
+        private var offsetObservation: NSKeyValueObservation?
         private var baseTopInset: CGFloat = 0
         var pullOffset: CGFloat = 0
-        private var lastY: CGFloat = -.greatestFiniteMagnitude
-        private let headerHeight: CGFloat = 120
 
         init(onSwipe: @escaping (Bool) -> Void, onPullRefresh: @escaping () -> Void, gestureGate: DynamicGestureGate, chrome: DynamicChromeRegistry) {
             self.onSwipe = onSwipe
@@ -1043,8 +1043,7 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
             guard installedView == nil else { return }
             DispatchQueue.main.async { [weak self, weak view] in
                 guard let self, let view, view.window != nil else { return }
-                // Anchor 挂在动态页 ScrollView 内部，向上找第一个 UIScrollView 即动态列表本身；
-                // 绝不在整个 RootTabView 视图树里按高度猜，避免挂到首页 Tab 的滚动视图
+                // Anchor 挂在动态页 ScrollView 内部，沿 superview 向上找第一个 UIScrollView，绝不全局按高度猜
                 var candidate: UIView? = view.superview
                 var scroll: UIScrollView?
                 while let current = candidate {
@@ -1052,35 +1051,39 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
                     candidate = current.superview
                 }
                 guard let scroll else { return }
-                // SwiftUI 初次布局可能瞬时创建多个 AnchorView，被丢弃实例的异步 attach 也会到达这里；
-                // 接管同一个 ScrollView 上已有的 pan/displayLink，确保始终只有一个手势协调器
+                // SwiftUI 初次布局可能瞬时创建多个 AnchorView，接管同一 ScrollView 上已有的协调器，确保只有一条自定义 pan
                 for gesture in scroll.gestureRecognizers ?? [] {
                     guard let old = gesture as? UIPanGestureRecognizer, let oldCoord = old.delegate as? Coordinator else { continue }
                     scroll.removeGestureRecognizer(old)
-                    oldCoord.displayLink?.invalidate()
-                    oldCoord.displayLink = nil
+                    oldCoord.offsetObservation?.invalidate()
+                    oldCoord.offsetObservation = nil
                     oldCoord.recognizer = nil
                     oldCoord.installedView = nil
                     oldCoord.scrollView = nil
                 }
+                // 推迟内容触摸：横向滑动时按钮不先进入按压态，pan 识别成功后统一 cancel 触摸
+                scroll.delaysContentTouches = true
+                scroll.canCancelContentTouches = true
                 let pan = UIPanGestureRecognizer(target: self, action: #selector(self.handle(_:)))
                 pan.delegate = self
                 pan.cancelsTouchesInView = true
                 scroll.addGestureRecognizer(pan)
                 self.scrollView = scroll
                 self.baseTopInset = scroll.adjustedContentInset.top
-                let link = CADisplayLink(target: self, selector: #selector(self.syncFromDisplayLink))
-                link.add(to: .main, forMode: .common)
-                self.displayLink = link
+                self.offsetObservation = scroll.observe(\.contentOffset, options: [.new]) { [weak self] _, _ in
+                    Task { @MainActor [weak self] in self?.syncScroll() }
+                }
                 self.syncScroll()
                 self.installedView = scroll
                 self.recognizer = pan
+
+
             }
         }
 
         func detach() {
-            displayLink?.invalidate()
-            displayLink = nil
+            offsetObservation?.invalidate()
+            offsetObservation = nil
             recognizer?.view?.removeGestureRecognizer(recognizer!)
             recognizer = nil
             installedView = nil
@@ -1089,9 +1092,9 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer, pan.numberOfTouches == 1 else { return false }
-            // 单指 pan 一律允许启动（纯点击位移 <8pt 不会触发 pan，点击照常），
-            // 由 .changed 判定水平占优并屏蔽视频卡点击，避免初始略斜的横滑被拒
+            // 单指 pan 立即开启 gate 并取消子视图触摸，堵住 shouldBegin 到 .changed 之间的点击窗口
             pan.cancelsTouchesInView = true
+            gestureGate.isHorizontalSwiping = true
             return true
         }
 
@@ -1102,23 +1105,28 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
         @objc func handle(_ pan: UIPanGestureRecognizer) {
             guard let view = pan.view else { return }
             switch pan.state {
-            case .changed:
+            case .began, .changed:
                 let t = pan.translation(in: view)
-                if abs(t.x) > 10 && abs(t.x) > abs(t.y) * 1.2 {
-                    gestureGate.isHorizontalSwiping = true
-                    gestureGate.lastHorizontalSwipe = Date()
-                }
-            case .ended, .cancelled:
-                defer {
-                    // 松手后延迟 0.25s 恢复点击，避开松手瞬间派发到下层 NavigationLink 的触摸
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                        self?.gestureGate.isHorizontalSwiping = false
-                        self?.gestureGate.lastHorizontalSwipe = .distantPast
+                if pan.state == .began || (abs(t.x) > 10 && abs(t.x) > abs(t.y) * 1.2) {
+                    if abs(t.x) >= abs(t.y) {
+                        gestureGate.isHorizontalSwiping = true
+                        gestureGate.lastHorizontalSwipe = Date()
+                    } else if abs(t.y) > abs(t.x) * 1.5 {
+                        // 纯纵向滚动放行下层交互
+                        gestureGate.isHorizontalSwiping = false
                     }
                 }
-                guard pan.state == .ended else { return }
+            case .ended, .cancelled:
                 let t = pan.translation(in: view)
                 let v = pan.velocity(in: view)
+                let horizontal = abs(t.x) > 10 && abs(t.x) > abs(t.y) * 1.2
+                if horizontal { gestureGate.lastHorizontalSwipe = Date() }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                    guard let self else { return }
+                    self.gestureGate.isHorizontalSwiping = false
+                }
+                self.syncScroll(forceRelease: true)
+                guard pan.state == .ended else { return }
                 guard abs(t.x) > 40, abs(t.x) > abs(t.y) * 1.2, abs(v.x) > 30 else { return }
                 onSwipe(t.x < 0)
             default:
@@ -1126,56 +1134,33 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
             }
         }
 
-        @objc private func syncFromDisplayLink() {
-            syncScroll()
-        }
-
-        /// 每帧轻量轮询：标题/胶囊/下拉提示全部由 UIKit 直接改 UIView.alpha/transform/inset，
-        /// 连续逐帧、零 SwiftUI body 重算；下拉超过 15% 屏高松手即刷新并立即隐藏提示。
+        /// 下拉刷新监听：KVO 监听真实滚动偏移驱动内容 inset 跟手与松手刷新；标题/胶囊由 SwiftUI onScrollGeometryChange 驱动。
         @MainActor
-        func syncScroll() {
+        func syncScroll(forceRelease: Bool = false) {
             guard let scroll = scrollView, let window = scroll.window else { return }
+            if pullOffset <= 0 { baseTopInset = scroll.adjustedContentInset.top }
+            let base = baseTopInset
+            let y = scroll.contentOffset.y + base
+
             let pan = scroll.panGestureRecognizer
-            if baseTopInset == 0 { baseTopInset = scroll.adjustedContentInset.top }
-            let y = scroll.contentOffset.y + baseTopInset
-            guard abs(y - lastY) > 0.05 || pan.state == .changed || pan.state == .ended || pan.state == .cancelled else { return }
-            lastY = y
-
-            chrome.title?.alpha = max(0, 1 - Double(min(max(y, 0), 40)) / 40)
-            chrome.pills?.transform = CGAffineTransform(translationX: 0, y: -min(max(y, 0), 58))
-            if pullOffset <= 0 || y >= -2 {
-                pullOffset = 0
-                chrome.pull?.alpha = 0
-                chrome.pull?.transform = .identity
-            }
-
-
-            let threshold = window.bounds.height * 0.15
+            let panActive = pan.state == .began || pan.state == .changed
             let translation = pan.translation(in: scroll)
-            let verticalPull = pan.state == .began || pan.state == .changed
-                ? translation.y > 0 && translation.y > abs(translation.x) * 1.2
-                : false
+            let verticalPull = panActive ? (translation.y > 0 && translation.y > abs(translation.x)) : false
+            let threshold = window.bounds.height * 0.15
 
             if verticalPull && y < -2 {
-                // 连续跟手下拉：动态增加 contentInset.top 让出空白区域，内容平滑下移
                 let pull = min(-y, threshold + 54)
                 pullOffset = pull
-                scroll.contentInset.top = baseTopInset + pull
-                scroll.contentOffset.y = -baseTopInset - pull
                 chrome.pull?.alpha = min(pull / 30, 1)
-                // 自然位置在 headerHeight + 8，居中于 [headerHeight, headerHeight + pull] 空白区
                 chrome.pull?.transform = CGAffineTransform(translationX: 0, y: pull / 2 - 26)
-            } else if pan.state == .ended || pan.state == .cancelled, pullOffset > 0 {
-                let shouldRefresh = pullOffset > threshold
+            } else if !panActive || y >= -2 || forceRelease, pullOffset > 0 || forceRelease {
+                let shouldRefresh = pullOffset > threshold && forceRelease
                 pullOffset = 0
-                // 提示立即消失，不残留「正在刷新…」覆盖界面
                 chrome.pull?.alpha = 0
                 chrome.pull?.transform = .identity
-                UIView.animate(withDuration: 0.28, delay: 0, options: [.curveEaseOut, .allowUserInteraction]) {
-                    scroll.contentInset.top = self.baseTopInset
-                    scroll.contentOffset.y = -self.baseTopInset
-                }
-                if shouldRefresh { onPullRefresh() }
+            } else {
+                chrome.pull?.alpha = 0
+                chrome.pull?.transform = .identity
             }
         }
 

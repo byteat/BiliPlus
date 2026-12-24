@@ -9,7 +9,8 @@ struct ProfileView: View {
     @State private var watchLaterTotal = 0
     @State private var isLoadingWatchLater = false
 
-    private var profile: AccountProfile { AccountStore.shared.profile }
+    private var isSignedIn: Bool { DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn }
+    private var profile: AccountProfile { DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile }
     private var accent: Color { SettingsStore.shared.accent.color }
 
     private var expText: String {
@@ -38,7 +39,7 @@ struct ProfileView: View {
             VStack(spacing: sectionSpacing) {
                 topBar
 
-                if AccountStore.shared.isSignedIn {
+                if isSignedIn {
                     profileSection(compact: compact)
                 } else {
                     guestCard
@@ -58,7 +59,7 @@ struct ProfileView: View {
 
                 quickEntries(compact: compact)
 
-                if AccountStore.shared.isSignedIn {
+                if isSignedIn {
                     watchLaterSection(coverHeight: coverHeight, sectionSpacing: sectionSpacing)
                     historySection(coverHeight: coverHeight, sectionSpacing: sectionSpacing)
                 }
@@ -85,14 +86,14 @@ struct ProfileView: View {
 
     private var topBar: some View {
         // 实测：两个圆形玻璃按钮套 GlassEffectContainer 后图标被洗淡，这里保持独立玻璃渲染
-        HStack(spacing: 10) {
+        HStack(spacing: TopChromeMetrics.buttonSpacing) {
             Spacer(minLength: 0)
             NavigationLink(value: Route.messages) {
                 ZStack(alignment: .topTrailing) {
                     Image(systemName: "bubble.left.and.bubble.right.fill")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Color.primary)
-                        .frame(width: 38, height: 38)
+                        .frame(width: TopChromeMetrics.buttonSize, height: TopChromeMetrics.buttonSize)
                     if AccountStore.shared.messageUnread > 0 {
                         let badge = AccountStore.shared.messageUnread > 99 ? "99+" : "\(AccountStore.shared.messageUnread)"
                         Text(badge)
@@ -109,8 +110,8 @@ struct ProfileView: View {
                 .contentShape(Circle())
             }
             .buttonStyle(PressableButtonStyle())
+            .appGlass(.circle, chrome: true)
             .hitArea44()
-            .appGlass(.circle)
             .accessibilityLabel(AccountStore.shared.messageUnread > 0 ? "消息，\(AccountStore.shared.messageUnread) 条未读" : "消息")
             .accessibilityIdentifier("profile-messages-button")
 
@@ -118,16 +119,16 @@ struct ProfileView: View {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(Color.primary)
-                    .frame(width: 38, height: 38)
+                    .frame(width: TopChromeMetrics.buttonSize, height: TopChromeMetrics.buttonSize)
                     .contentShape(Circle())
             }
             .buttonStyle(PressableButtonStyle())
+            .appGlass(.circle, chrome: true)
             .hitArea44()
-            .appGlass(.circle)
             .accessibilityLabel("设置")
             .accessibilityIdentifier("profile-settings-button")
         }
-        // 微调 1pt：与动态页/稍后再看/首页顶栏中心 89pt 对齐
+        // 与动态页/稍后再看/首页右上角圆钮同一垂直中心 89pt
         .padding(.top, 1)
     }
 
@@ -314,7 +315,8 @@ struct ProfileView: View {
     // MARK: - 观看记录预览
 
     private func historySection(coverHeight: CGFloat, sectionSpacing: CGFloat) -> some View {
-        let entries = Array(AccountStore.shared.history.prefix(2))
+        let sourceHistory = DemoData.isScreenshotDemoMode ? DemoData.screenshotHistory : AccountStore.shared.history
+        let entries = Array(sourceHistory.prefix(2))
         return VStack(alignment: .leading, spacing: sectionSpacing - 2) {
             HStack(spacing: 6) {
                 NavigationLink(value: Route.history) {
@@ -322,8 +324,8 @@ struct ProfileView: View {
                         Text("观看记录")
                             .font(.headline)
                             .foregroundStyle(.primary)
-                        if AccountStore.shared.history.count > 0 {
-                            Text("\(AccountStore.shared.history.count)")
+                        if sourceHistory.count > 0 {
+                            Text("\(sourceHistory.count)")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
@@ -428,7 +430,13 @@ struct ProfileView: View {
 
     @MainActor
     private func reload() async {
-        guard AccountStore.shared.isSignedIn else {
+        if DemoData.isScreenshotDemoMode {
+            watchLaterPreview = Array(DemoData.screenshotVideos.prefix(2))
+            watchLaterTotal = 128
+            isLoadingWatchLater = false
+            return
+        }
+        guard isSignedIn else {
             watchLaterPreview = []
             watchLaterTotal = 0
             return
@@ -439,7 +447,8 @@ struct ProfileView: View {
 
     @MainActor
     private func loadWatchLater() async {
-        guard AccountStore.shared.isSignedIn, !isLoadingWatchLater else { return }
+        if DemoData.isScreenshotDemoMode { return }
+        guard isSignedIn, !isLoadingWatchLater else { return }
         isLoadingWatchLater = true
         defer { isLoadingWatchLater = false }
         let page = await BiliService.shared.watchLaterPage(page: 1, keyword: "", pageSize: 4)

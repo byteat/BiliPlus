@@ -363,6 +363,35 @@ final class BiliService {
         return CommentPage(comments: [], nextOffset: "", isEnd: true, total: 0)
     }
 
+    /// 评论区官方表情字典（[doge] → 图片 URL）：优先拉取表情面板，合并历史已见表情由 CommentsView 处理
+    func replyEmotes() async -> [String: String] {
+        for signed in [true, false] {
+            do {
+                let envelope = try await APIClient.shared.envelope(
+                    "/x/emote/user/panel/web",
+                    query: ["business": "reply"],
+                    signed: signed,
+                    bootstrapDevice: true,
+                    as: ReplyEmotePanelData.self
+                )
+                guard envelope.code == 0 else { continue }
+                var map: [String: String] = [:]
+                for pkg in envelope.data?.packages ?? [] {
+                    for item in pkg.emotes ?? [] {
+                        guard let key = item.text, !key.isEmpty else { continue }
+                        let raw = (item.gifUrl?.isEmpty == false ? item.gifUrl : nil) ?? item.url ?? ""
+                        guard !raw.isEmpty else { continue }
+                        map[key] = raw.hasPrefix("//") ? "https:" + raw : raw.replacingOccurrences(of: "http://", with: "https://")
+                    }
+                }
+                if !map.isEmpty { return map }
+            } catch {
+                continue
+            }
+        }
+        return [:]
+    }
+
     private func fetchReplyMain(_ query: [String: String], signed: Bool) async -> ReplyMainData? {
         do {
             let envelope = try await APIClient.shared.envelope(
@@ -726,4 +755,18 @@ private struct WeeklyListData: Decodable {
 
 private struct ArchiveStatData: Decodable {
     let stat: VideoStats?
+}
+
+
+private struct ReplyEmotePanelData: Decodable {
+    struct Pkg: Decodable {
+        struct Item: Decodable {
+            let text: String?
+            let url: String?
+            let gifUrl: String?
+            private enum CodingKeys: String, CodingKey { case text, url; case gifUrl = "gif_url" }
+        }
+        let emotes: [Item]?
+    }
+    let packages: [Pkg]?
 }

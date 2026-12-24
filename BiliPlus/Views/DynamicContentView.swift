@@ -4,6 +4,7 @@ import SwiftUI
 struct DynamicContentView: View {
     let item: DynamicItem
     var textLineLimit: Int? = nil
+    var gestureGate: DynamicGestureGate? = nil
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -20,7 +21,7 @@ struct DynamicContentView: View {
             }
 
             if !item.imageURLs.isEmpty {
-                DynamicImageGrid(urls: item.imageURLs)
+                DynamicImageGrid(urls: item.imageURLs, gestureGate: gestureGate)
             }
 
             if let video = item.video {
@@ -86,7 +87,7 @@ struct DynamicContentView: View {
     // MARK: - 视频
 
     private func videoRow(_ video: Video) -> some View {
-        NavigationLink(value: Route.video(video)) {
+        GatedRouteLink(route: Route.video(video), gate: gestureGate, glassCapsule: false) {
             HStack(spacing: 10) {
                 ZStack(alignment: .bottomTrailing) {
                     CoverImage(url: video.coverURL, cornerRadius: 6, progress: VideoWatchProgress.fraction(for: video))
@@ -137,13 +138,12 @@ struct DynamicContentView: View {
             )
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(PressableButtonStyle())
     }
 
     // MARK: - 投票
 
     private func voteCard(_ vote: DynamicVoteInfo) -> some View {
-        NavigationLink(value: Route.dynamicVote(vote)) {
+        GatedRouteLink(route: Route.dynamicVote(vote), gate: gestureGate) {
             HStack(spacing: 10) {
                 Image(systemName: "chart.bar.doc.horizontal.fill")
                     .font(.system(size: 18, weight: .semibold))
@@ -172,7 +172,6 @@ struct DynamicContentView: View {
             )
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
-        .buttonStyle(PressableButtonStyle())
     }
 
     // MARK: - 直播
@@ -244,6 +243,7 @@ struct DynamicContentView: View {
 /// 1–9 图网格：1 图大图，2–4 图两列，其余三列。
 struct DynamicImageGrid: View {
     let urls: [String]
+    var gestureGate: DynamicGestureGate? = nil
 
     private var columns: [GridItem] {
         let count = min(urls.count, 9)
@@ -266,7 +266,12 @@ struct DynamicImageGrid: View {
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    .onTapGesture { ImageLightboxState.shared.present(urls: shown, index: index) }
+                    .onTapGesture {
+                        if let gate = gestureGate {
+                            guard !gate.isHorizontalSwiping, Date().timeIntervalSince(gate.lastHorizontalSwipe) > 0.35 else { return }
+                        }
+                        ImageLightboxState.shared.present(urls: shown, index: index)
+                    }
                     .overlay(alignment: .bottomTrailing) {
                         if index == 8 && urls.count > 9 {
                             Text("+\(urls.count - 9)")

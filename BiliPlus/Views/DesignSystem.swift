@@ -38,6 +38,12 @@ extension View {
     }
 }
 
+enum TopChromeMetrics {
+    static let buttonSize: CGFloat = 40
+    static let buttonSpacing: CGFloat = 8
+    static let rightInset: CGFloat = 14
+}
+
 /// 语义描边：使用系统 separator，Increase Contrast 时加粗；替代写死透明度的描边。
 struct AppSurfaceBorder: ViewModifier {
     let cornerRadius: CGFloat

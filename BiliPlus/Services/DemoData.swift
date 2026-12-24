@@ -126,4 +126,47 @@ enum DemoData {
             pages: pageList
         )
     }
+
+
+    // MARK: - 商店/GitHub 展示专用假数据（--demo-screenshots，完全不涉及真实账号）
+
+    static var isScreenshotDemoMode: Bool {
+        ProcessInfo.processInfo.arguments.contains("--demo-screenshots")
+    }
+
+    static let screenshotProfile = AccountProfile(
+        mid: 10000001, name: "示例用户小蓝", avatar: "", level: 5,
+        coins: 486, followers: 1280, following: 86,
+        exp: 6420, nextExp: 10800, isVip: true
+    )
+
+    static let screenshotVideos: [Video] = [
+        video("BV1demo10001", "示例视频：清晨海边的第一缕阳光与延时摄影", "示例UP主·星野", 620, 128000, 3600, 101, 21, "摄影", 101),
+        video("BV1demo10002", "示例视频：从零搭建一张原木书桌的完整记录", "示例UP主·木白", 1140, 86400, 2100, 102, 22, "生活", 102),
+        video("BV1demo10003", "示例视频：城市夜骑四十公里路线分享", "示例UP主·阿澈", 780, 54200, 1200, 103, 23, "运动", 103),
+        video("BV1demo10004", "示例视频：手冲咖啡的水温与研磨度对比实验", "示例UP主·小满", 460, 43900, 980, 104, 24, "美食", 104),
+        video("BV1demo10005", "示例视频：夏日星空露营与银河观测笔记", "示例UP主·云帆", 890, 72100, 1800, 105, 25, "户外", 105),
+        video("BV1demo10006", "示例视频：三分钟学会用 SwiftUI 做液态玻璃卡片", "示例UP主·代码小猫", 185, 96000, 2600, 106, 26, "科技", 106),
+    ]
+
+    static let screenshotHistory: [HistoryEntry] = [
+        HistoryEntry(id: "sh1", video: screenshotVideos[0], watchedAt: Date(), progress: 0.42, duration: Double(screenshotVideos[0].duration)),
+        HistoryEntry(id: "sh2", video: screenshotVideos[1], watchedAt: Date(), progress: 0.68, duration: Double(screenshotVideos[1].duration)),
+        HistoryEntry(id: "sh3", video: screenshotVideos[3], watchedAt: Date(), progress: 0.25, duration: Double(screenshotVideos[3].duration)),
+    ]
+
+    static let screenshotDynamics: [DynamicItem] = [
+        DynamicItem(id: "sdyn1", author: "示例UP主·星野", avatar: "", timeText: "18 分钟前",
+                    text: "示例动态：今天把新镜头带去海边试拍，日落前后的二十分钟光线最好看。",
+                    imageURLs: [], video: screenshotVideos[0], likes: 1240, comments: 86, shares: 32, followed: true, kind: .comprehensive, authorMid: 9000001),
+        DynamicItem(id: "sdyn2", author: "示例UP主·阿澈", avatar: "", timeText: "2 小时前",
+                    text: "示例动态：夜骑路线重新规划好了，全程路灯充足，补给点也标在图上了，周末见！",
+                    imageURLs: [], video: nil, likes: 368, comments: 42, shares: 9, followed: true, kind: .comprehensive, authorMid: 9000002),
+        DynamicItem(id: "sdyn3", author: "示例UP主·木白", avatar: "", timeText: "5 小时前",
+                    text: "示例视频更新：原木书桌制作全记录已发布，附详细的尺寸图与打磨参数。",
+                    imageURLs: [], video: screenshotVideos[1], likes: 892, comments: 63, shares: 41, followed: true, kind: .video, authorMid: 9000003),
+        DynamicItem(id: "sdyn4", author: "示例UP主·小满", avatar: "", timeText: "昨天",
+                    text: "示例动态：咖啡烘焙度不同，水温还是要跟着调整，深烘浅烘各试了三杯。",
+                    imageURLs: [], video: nil, likes: 256, comments: 19, shares: 5, followed: false, kind: .comprehensive, authorMid: 9000004),
+    ]
 }

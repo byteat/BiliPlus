@@ -52,6 +52,10 @@ struct CommentsView: View {
     @State private var sentFeedbackCount = 0
     @FocusState private var composerFocused: Bool
     @State private var showComposerSheet = false
+    @State private var actionTarget: Comment?
+    @State private var emoteCatalog: [String: String] = CommentsView.loadCachedEmotes()
+    @State private var inputHeight: CGFloat = 44
+    @State private var keyboardOverlap: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
 
     private var allComments: [Comment] { localComments + comments }
@@ -152,30 +156,111 @@ struct CommentsView: View {
         .sheet(isPresented: $showReport) {
             reportSheet
         }
-        .sheet(isPresented: $showComposerSheet) {
+        // 用底部原生 sheet 而非 Menu/confirmationDialog：后两者在 iOS 26 会弹成居中浮层遮挡顶部播放器；
+        // 小高度底部 sheet 固定在屏幕底部弹出（原生液态玻璃材质 + 下拉关闭），绝不遮播放器
+        .sheet(item: $actionTarget) { target in
             NavigationStack {
-                VStack(alignment: .leading, spacing: 12) {
-                    composer
-                    Spacer(minLength: 0)
+                VStack(spacing: 10) {
+                    Button {
+                        actionTarget = nil
+                        replyTo = target
+                        if showsHeader {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { composerFocused = true }
+                        } else {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showComposerSheet = true }
+                        }
+                    } label: {
+                        Label("回复", systemImage: "arrowshape.turn.up.left")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.glass)
+
+                    Button {
+                        actionTarget = nil
+                        toggleDislike(target.id)
+                    } label: {
+                        Label(disliked.contains(target.id) ? "取消点踩" : "点踩",
+                              systemImage: disliked.contains(target.id) ? "hand.thumbsdown.fill" : "hand.thumbsdown")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.glass)
+
+                    Button(role: .destructive) {
+                        actionTarget = nil
+                        reportTarget = target
+                        reportDetail = ""
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showReport = true }
+                    } label: {
+                        Label("举报", systemImage: "flag")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.vertical, 12)
+                    }
+                    .buttonStyle(.glass)
                 }
-                .padding(16)
-                .background(WallpaperBackground())
-                .navigationTitle("写评论")
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .navigationTitle("评论操作")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
+                        Button("取消") { actionTarget = nil }
+                    }
+                }
+            }
+            .presentationDetents([.height(300)])
+            .presentationDragIndicator(.visible)
+        }
+        .fullScreenCover(isPresented: $showComposerSheet) {
+            ZStack(alignment: .bottom) {
+                Color.black.opacity(0.18)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        composerFocused = false
+                        showComposerSheet = false
+                    }
+
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack {
+                        Text("写评论")
+                            .font(.headline)
+                            .foregroundStyle(.primary)
+                            .accessibilityAddTraits(.isHeader)
+                        Spacer()
                         Button("完成") {
                             composerFocused = false
                             showComposerSheet = false
                         }
+                        .buttonStyle(.glass)
+                        .controlSize(.small)
+                        .accessibilityIdentifier("composer-done-button")
                     }
+                    .frame(height: 32)
+
+                    composer
                 }
-            }
-            .presentationDetents([.height(280), .medium])
-            .presentationDragIndicator(.visible)
-            .onAppear {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    composerFocused = true
+                .padding(16)
+                .glassEffect(Glass.regular, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+                .padding(.horizontal, 12)
+                .padding(.bottom, keyboardOverlap > 0 ? keyboardOverlap + 4 : 40)
+                .ignoresSafeArea(.keyboard, edges: .bottom)
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
+                    guard let rect = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
+                    let screenH = UIScreen.main.bounds.height
+                    let overlap = min(max(0, screenH - rect.minY), 520)
+                    let duration = (note.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? Double) ?? 0.25
+                    withAnimation(.easeOut(duration: duration)) { keyboardOverlap = overlap }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                    withAnimation(.easeOut(duration: 0.25)) { keyboardOverlap = 0 }
+                }
+                .onAppear {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        composerFocused = true
+                    }
                 }
             }
         }
@@ -266,6 +351,8 @@ struct CommentsView: View {
         isEnd = page.isEnd || page.nextOffset.isEmpty
         let mids = comments.flatMap { [$0.authorMid] + $0.replies.map(\.authorMid) }
         Task { await AuthorBadgeStore.shared.prefetch(mids: mids) }
+        mergeEmotesFromLoadedComments()
+        Task { await loadEmoteCatalogIfNeeded() }
     }
 
     @MainActor
@@ -288,35 +375,19 @@ struct CommentsView: View {
         let cardShape = RoundedRectangle(cornerRadius: 24, style: .continuous)
         let location = (SettingsStore.shared.replyShowLocation && SettingsStore.shared.replyShowIP) ? comment.location : ""
         let meta = [comment.timeText, location].filter { !$0.isEmpty }.joined(separator: " · ")
-        let authorBadge = AuthorBadgeStore.shared.badges[comment.authorMid]
 
+        let commentUploader = Uploader(id: comment.authorMid, name: comment.author, face: comment.avatar)
         return VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 10) {
-                AsyncAvatar(url: comment.avatar, size: 40)
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(comment.author)
-                            .font(.body.weight(.semibold))
-                            .foregroundStyle(comment.isUploader ? uploaderNameColor : Color.primary)
-                            .multilineTextAlignment(.leading)
-                            .lineLimit(nil)
-                            .fixedSize(horizontal: false, vertical: true)
-                        if let official = authorBadge?.officialVerify, official.isVerified {
-                            OfficialVerifyBadge(type: official.type, size: 15)
-                        }
-                        LevelBadge(level: comment.level, isVip: comment.isVip)
-                        if comment.isPinned {
-                            Label("置顶", systemImage: "pin.fill")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                    if !meta.isEmpty {
-                        Text(meta)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                Group {
+                    if comment.authorMid > 0 {
+                        NavigationLink(value: Route.user(commentUploader)) { commentIdentityView(comment) }
+                            .buttonStyle(.plain)
+                    } else {
+                        commentIdentityView(comment)
                     }
                 }
+                .accessibilityIdentifier("comment-author-\(comment.id)")
                 Spacer(minLength: 0)
             }
 
@@ -390,29 +461,12 @@ struct CommentsView: View {
                 .accessibilityLabel("点赞 \(comment.likes + (isLiked ? 1 : 0))")
                 .accessibilityAddTraits(isLiked ? .isSelected : [])
 
-                Menu {
-                    Button {
-                        replyTo = comment
-                        if showsHeader { composerFocused = true } else { showComposerSheet = true }
-                    } label: {
-                        Label("回复", systemImage: "arrowshape.turn.up.left")
-                    }
-                    Button {
-                        toggleDislike(comment.id)
-                    } label: {
-                        Label(disliked.contains(comment.id) ? "取消点踩" : "点踩",
-                              systemImage: disliked.contains(comment.id) ? "hand.thumbsdown.fill" : "hand.thumbsdown")
-                    }
-                    Button(role: .destructive) {
-                        reportTarget = comment
-                        reportDetail = ""
-                        showReport = true
-                    } label: {
-                        Label("举报", systemImage: "flag")
-                    }
+                Button {
+                    actionTarget = comment
                 } label: {
                     commentPill(icon: "ellipsis", text: "", active: false)
                 }
+                .buttonStyle(PressableButtonStyle())
                 .accessibilityLabel("更多操作")
             }
 
@@ -468,9 +522,59 @@ struct CommentsView: View {
         .contentShape(Capsule())
     }
 
+    private func commentIdentityView(_ comment: Comment) -> some View {
+        let meta = [comment.timeText, (SettingsStore.shared.replyShowLocation && SettingsStore.shared.replyShowIP) ? comment.location : ""]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+        let authorBadge = AuthorBadgeStore.shared.badges[comment.authorMid]
+        return HStack(alignment: .top, spacing: 10) {
+            AsyncAvatar(url: comment.avatar, size: 40)
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 6) {
+                    Text(comment.author)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(comment.isUploader ? uploaderNameColor : Color.primary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let official = authorBadge?.officialVerify, official.isVerified {
+                        OfficialVerifyBadge(type: official.type, size: 15)
+                    }
+                    LevelBadge(level: comment.level, isVip: comment.isVip)
+                    if comment.isPinned {
+                        Label("置顶", systemImage: "pin.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .contentShape(Rectangle())
+    }
+
     private func replyRow(_ reply: Comment) -> some View {
         let location = (SettingsStore.shared.replyShowLocation && SettingsStore.shared.replyShowIP && reply.location != "置顶")
             ? reply.location : ""
+        return HStack(alignment: .top, spacing: 6) {
+            Group {
+                if reply.authorMid > 0 {
+                    NavigationLink(value: Route.user(Uploader(id: reply.authorMid, name: reply.author, face: reply.avatar))) {
+                        replyContent(reply, location: location)
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    replyContent(reply, location: location)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func replyContent(_ reply: Comment, location: String) -> some View {
         let authorBadge = AuthorBadgeStore.shared.badges[reply.authorMid]
         return HStack(alignment: .top, spacing: 6) {
             AsyncAvatar(url: reply.avatar, size: 22)
@@ -492,35 +596,68 @@ struct CommentsView: View {
                         .foregroundStyle(.tertiary)
                 }
             }
-            Spacer(minLength: 0)
         }
+        .contentShape(Rectangle())
     }
 
     // MARK: 输入栏
 
+    private static let defaultEmoteTokens = [
+        "[doge]", "[妙啊]", "[吃瓜]", "[点赞]", "[鼓掌]", "[思考]", "[笑]", "[笑哭]",
+        "[打call]", "[给心心]", "[热词系列_知识增加]", "[脱单doge]",
+    ]
+    private static let emoteCacheKey = "biliplus.replyEmoteCatalog"
+
+    private static func loadCachedEmotes() -> [String: String] {
+        UserDefaults.standard.dictionary(forKey: emoteCacheKey) as? [String: String] ?? [:]
+    }
+
+    private var availableEmoteTokens: [String] {
+        let defaults = Self.defaultEmoteTokens
+        let extra = emoteCatalog.keys.filter { !defaults.contains($0) }.sorted().prefix(40)
+        return defaults + Array(extra)
+    }
+
+    private var hasEmoteInDraft: Bool {
+        emoteCatalog.keys.contains { draft.contains($0) }
+    }
+
     private var composer: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             if SettingsStore.shared.replyShowEmote {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(["[doge]", "[笑]", "[笑哭]", "[妙啊]", "[吃瓜]", "[点赞]", "[鼓掌]", "[思考]"], id: \.self) { emote in
+                        ForEach(availableEmoteTokens, id: \.self) { emote in
                             Button {
                                 draft += emote
                             } label: {
-                                Text(emote)
-                                    .font(.caption)
-                                    .padding(.horizontal, 9)
-                                    .padding(.vertical, 5)
-                                    .liquidGlassButton(.capsule, insetY: 4)
+                                EmoteButtonImage(url: emoteCatalog[emote])
+                                    .frame(width: 26, height: 26)
+                                    .padding(.horizontal, 3)
+                                    .padding(.vertical, 2)
                             }
-                            .buttonStyle(PressableButtonStyle())
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.circle)
+                            .accessibilityLabel(emote)
+                            .accessibilityIdentifier("emote-button-\(emote)")
                         }
                     }
+                    .padding(.vertical, 2)
                 }
                 .scrollClipDisabled()
+                .frame(height: 38)
             }
-            HStack(spacing: 8) {
-                if let replyTo {
+
+            // 草稿富文本预览：把 [doge] 等占位符实时渲染成官方表情图，提交时仍按 B 站接口发送占位符文本
+            if hasEmoteInDraft {
+                CommentRichText(content: draft, emotes: emoteCatalog, fontSize: 15, lineLimit: 3)
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 4)
+                    .accessibilityIdentifier("draft-emote-preview")
+            }
+
+            if let replyTo {
+                HStack(spacing: 6) {
                     Button {
                         self.replyTo = nil
                     } label: {
@@ -532,17 +669,30 @@ struct CommentsView: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(2)
                 }
+            }
 
-                TextField(replyTo == nil ? "写下评论…" : "写下回复…", text: $draft)
-                    .textFieldStyle(.plain)
+            HStack(alignment: .bottom, spacing: 8) {
+                TextEditor(text: $draft)
+                    .font(.body)
+                    .scrollContentBackground(.hidden)
+                    .accessibilityIdentifier("comment-composer-input")
                     .focused($composerFocused)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 11)
-                    // 原生搜索/输入框同款玻璃胶囊，聚焦时强调色描边
-                    .glassField(.capsule, focused: composerFocused)
+                    .padding(.horizontal, 6)
+                    .frame(height: inputHeight)
+                    .glassField(inputHeight > 46 ? .rounded : .capsule, focused: composerFocused)
+                    .overlay(alignment: .topLeading) {
+                        if draft.isEmpty {
+                            Text(replyTo == nil ? "写下评论…" : "写下回复…")
+                                .font(.body)
+                                .foregroundStyle(.secondary)
+                                .padding(.leading, 20)
+                                .padding(.top, 9)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .frame(height: inputHeight, alignment: .bottom)
 
                 Button {
                     sendComment()
@@ -553,14 +703,23 @@ struct CommentsView: View {
                         } else {
                             Text("发送")
                                 .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
                         }
                     }
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                    .frame(width: 64, height: 44)
+                    .glassEffect(Glass.regular.tint(SettingsStore.shared.accent.color.opacity(0.85)), in: Capsule())
                 }
-                // 原生 prominent 玻璃按钮：主操作一眼可辨，带系统按下形变
-                .buttonStyle(.glassProminent)
+                .buttonStyle(.plain)
+                .frame(width: 64, height: inputHeight, alignment: .bottom)
+                .layoutPriority(1)
                 .disabled(sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .accessibilityIdentifier("comment-send-button")
+            }
+            .onChange(of: draft) { _, newValue in
+                let next = Self.computeInputHeight(for: newValue, width: Self.composerTextWidth)
+                if abs(next - inputHeight) > 0.5 {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { inputHeight = next }
+                }
             }
 
             if !sendError.isEmpty {
@@ -570,6 +729,46 @@ struct CommentsView: View {
                     .padding(.horizontal, 8)
             }
         }
+    }
+
+    /// 输入框内文字可用宽度（屏幕宽减去左右页边距、发送按钮与列间距后的实测宽度），固定常量避免几何反馈循环
+    private static var composerTextWidth: CGFloat { UIScreen.main.bounds.width - 124 }
+
+    private static func computeInputHeight(for text: String, width: CGFloat) -> CGFloat {
+        guard !text.isEmpty else { return 44 }
+        let font = UIFont.preferredFont(forTextStyle: .body)
+        let rect = (text as NSString).boundingRect(
+            with: CGSize(width: width, height: 1000),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font],
+            context: nil
+        )
+        // TextEditor 自带上下各约 8pt 内边距：44pt 起跳，换行后按真实行高增长，上限 110pt
+        return min(110, max(44, ceil(rect.height) + 22))
+    }
+
+    @MainActor
+    private func mergeEmotesFromLoadedComments() {
+        var merged = Self.loadCachedEmotes()
+        for c in comments {
+            merged.merge(c.emotes) { _, new in new }
+            for r in c.replies { merged.merge(r.emotes) { _, new in new } }
+        }
+        for list in extraReplies.values {
+            for r in list { merged.merge(r.emotes) { _, new in new } }
+        }
+        emoteCatalog = merged
+        if !merged.isEmpty { UserDefaults.standard.set(merged, forKey: Self.emoteCacheKey) }
+    }
+
+    @MainActor
+    private func loadEmoteCatalogIfNeeded() async {
+        let defaults = Set(Self.defaultEmoteTokens)
+        if defaults.isSubset(of: Set(emoteCatalog.keys)) { return }
+        let fetched = await BiliService.shared.replyEmotes()
+        guard !fetched.isEmpty else { return }
+        emoteCatalog.merge(fetched) { _, new in new }
+        UserDefaults.standard.set(emoteCatalog, forKey: Self.emoteCacheKey)
     }
 
     private func sendComment() {
@@ -810,6 +1009,32 @@ struct CommentImageView: View {
         .task(id: url) {
             image = await RemoteImageLoader.shared.image(for: url)
             failed = image == nil
+        }
+    }
+}
+
+
+/// 表情选择栏里的单个官方表情图：无 URL 时先画笑脸图标占位（绝不显示 [doge] 文字），URL 就绪后自动替换
+private struct EmoteButtonImage: View {
+    let url: String?
+    @State private var image: UIImage?
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+            } else {
+                Image(systemName: "face.smiling")
+                    .font(.system(size: 20))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .task(id: url) {
+            guard let url, !url.isEmpty else { image = nil; return }
+            image = await RemoteImageLoader.shared.image(for: url)
         }
     }
 }

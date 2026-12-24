@@ -7,7 +7,6 @@ struct VideoCard: View {
     var onRemoveFromWatchLater: (() -> Void)? = nil
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var notice: String?
-    @State private var noticeTask: Task<Void, Never>?
     @State private var showBlockConfirm = false
     @State private var showShareSheet = false
     @State private var showAISummary = false
@@ -72,36 +71,14 @@ struct VideoCard: View {
         .sheet(isPresented: $showAISummary) {
             aiSummarySheet
         }
-        .overlay(alignment: .bottom) {
-            if let notice {
-                Text(notice)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background(.black.opacity(0.80), in: Capsule())
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
-                    .transition(.opacity)
-                    .allowsHitTesting(false)
-                    .accessibilityIdentifier("video-card-notice")
-            }
-        }
-        .onDisappear { noticeTask?.cancel() }
+        .glassToast($notice, bottomPadding: 10)
     }
 
     // MARK: - 长按菜单动作
 
     @MainActor
     private func showNotice(_ text: String) {
-        withAnimation(.easeOut(duration: 0.15)) { notice = text }
-        noticeTask?.cancel()
-        noticeTask = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2.2))
-            guard !Task.isCancelled else { return }
-            withAnimation(.easeIn(duration: 0.2)) { notice = nil }
-        }
+        notice = text
     }
 
     private func blockUploader() {

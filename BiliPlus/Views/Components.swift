@@ -129,6 +129,124 @@ extension View {
     }
 }
 
+/// 横滑手势期间屏蔽卡片点击：与 UIKit pan 协调器同步维护
+@MainActor
+@Observable
+final class DynamicGestureGate {
+    var isHorizontalSwiping = false
+    var lastHorizontalSwipe: Date = .distantPast
+}
+
+/// 带横滑门禁的路由跳转：横滑手势进行中及结束后 0.35s 内拒绝执行跳转动作，
+/// 在动作回调里同步判断，不依赖 SwiftUI `.allowsHitTesting` 刷新时机，彻底避免横滑松手误触。
+struct GatedRouteLink<Content: View>: View {
+    let route: Route
+    var gate: DynamicGestureGate? = nil
+    var plainStyle: Bool = false
+    var glassCapsule: Bool = false
+    @ViewBuilder var label: Content
+    @Environment(\.biliPushPath) private var pushPath
+
+    private func blockedBySwipe() -> Bool {
+        guard let gate else { return false }
+        if gate.isHorizontalSwiping { return true }
+        return Date().timeIntervalSince(gate.lastHorizontalSwipe) < 0.35
+    }
+
+    @ViewBuilder
+    var body: some View {
+        if let pushPath {
+            Button(action: performPush) { label }
+                .modifier(GatedButtonStyle(plain: plainStyle, glassCapsule: glassCapsule))
+        } else {
+            NavigationLink(value: route) { label }
+                .modifier(GatedButtonStyle(plain: plainStyle, glassCapsule: glassCapsule))
+        }
+    }
+
+    private func performPush() {
+        guard !blockedBySwipe(), let pushPath else { return }
+        pushPath.wrappedValue.append(route)
+    }
+}
+
+private struct GatedButtonStyle: ViewModifier {
+    let plain: Bool
+    let glassCapsule: Bool
+    func body(content: Content) -> some View {
+        if plain {
+            content.buttonStyle(.plain)
+        } else if glassCapsule {
+            content
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .tint(.primary)
+        } else {
+            content.buttonStyle(PressableButtonStyle())
+        }
+    }
+}
+
+// MARK: - 液态玻璃 Toast（轻提示，不弹窗、不拦截点击，2 秒自动消失）
+
+private struct GlassToastModifier: ViewModifier {
+    @Binding var text: String?
+    var bottomPadding: CGFloat
+    @State private var shown: String?
+    @State private var task: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var animation: Animation { reduceMotion ? .linear(duration: 0.12) : .spring(response: 0.32, dampingFraction: 0.86) }
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                if let shown {
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(SettingsStore.shared.accent.color)
+                        Text(shown)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .glassEffect(Glass.regular, in: Capsule())
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, bottomPadding)
+                    .allowsHitTesting(false)
+                    .transition(.scale(scale: 0.95).combined(with: .opacity))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(shown)
+                    .accessibilityIdentifier("glass-toast")
+                }
+            }
+            .onChange(of: text) { _, newValue in
+                guard let newValue, !newValue.isEmpty else { return }
+                task?.cancel()
+                withAnimation(animation) { shown = newValue }
+                task = Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(2000))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(animation) { shown = nil }
+                    if text == newValue { text = nil }
+                }
+            }
+            .onDisappear { task?.cancel() }
+    }
+}
+
+extension View {
+    func glassToast(_ text: Binding<String?>, bottomPadding: CGFloat = 110) -> some View {
+        modifier(GlassToastModifier(text: text, bottomPadding: bottomPadding))
+    }
+}
+
 // MARK: - 液态玻璃按钮（平常态 / 选中态）
 
 /// 选中/激活态的玻璃胶囊：直接用系统玻璃材质（可选强调色轻染），不手绘白雾、高光渐变或投影。

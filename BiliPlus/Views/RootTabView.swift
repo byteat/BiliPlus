@@ -255,6 +255,7 @@ struct RootTabView: View {
                 // 所有 NavigationStack 推入的二级页面统一支持左缘向右滑返回
                 destination(for: route).edgeSwipeBack()
             }
+            .environment(\.biliPushPath, $path)
             }
         }
         .onChange(of: SettingsStore.shared.enabledTabs) { _, _ in
@@ -975,7 +976,7 @@ struct UserProfileView: View {
                         HStack(spacing: 6) {
                             LevelBadge(level: profile?.level ?? 0, isVip: profile?.isVip ?? false)
                             if let p = profile, p.mid > 0 {
-                                Text("UID \(p.mid)")
+                                Text("UID \(String(p.mid))")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                                     .monospacedDigit()

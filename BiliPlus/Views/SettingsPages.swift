@@ -1111,7 +1111,7 @@ struct PrivacySettingsView: View {
                         AsyncAvatar(url: AccountStore.shared.profile.avatar, size: 42)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(AccountStore.shared.profile.name).font(.headline)
-                            Text("UID \(AccountStore.shared.profile.mid)").font(.caption).foregroundStyle(.secondary)
+                            Text("UID \(String(AccountStore.shared.profile.mid))").font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer()
                     }

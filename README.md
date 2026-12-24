@@ -27,6 +27,14 @@
 
 更细的功能与设置项对照见 [docs/PILIPLUS_PARITY.md](docs/PILIPLUS_PARITY.md)，MiniBili 参考资料整理见 [RESEARCH.md](RESEARCH.md)。
 
+## 深色模式界面截图（假测试数据）
+
+以下截图由本地模拟器在深色模式下生成，画面中的昵称、UID（`10000001`）、视频标题与统计数据全部来自 `--demo-screenshots` 内置的虚构测试数据（`DemoData.screenshotProfile` / `screenshotVideos` / `screenshotDynamics`），不包含任何真实账号信息。
+
+| 首页 | 动态 | 稍后再看 | 我的 | 设置 |
+| --- | --- | --- | --- | --- |
+| ![首页](docs/screenshots/dark-home.png) | ![动态](docs/screenshots/dark-follow.png) | ![稍后再看](docs/screenshots/dark-watchlater.png) | ![我的](docs/screenshots/dark-profile.png) | ![设置](docs/screenshots/dark-settings.png) |
+
 ## 环境要求
 
 - macOS + **Xcode 27**（iOS 26 SDK，Liquid Glass API）
@@ -83,7 +91,7 @@ project.yml                        # XcodeGen 工程描述
 
 ## Xcode 本地构建
 
-项目只使用 Xcode 构建，不依赖任何 CI / Actions。版本号来自 `project.yml` 的 `MARKETING_VERSION`（当前 `0.1`）与 `CURRENT_PROJECT_VERSION`（当前 `10`），App 内「设置 → 关于 BiliPlus」直接读取实际构建产物的 `CFBundleShortVersionString` / `CFBundleVersion` 并显示真实 AppIcon。
+项目只使用 Xcode 构建，不依赖任何 CI / Actions。版本号来自 `project.yml` 的 `MARKETING_VERSION`（当前 `0.2`）与 `CURRENT_PROJECT_VERSION`（当前 `11`），App 内「设置 → 关于 BiliPlus」直接读取实际构建产物的 `CFBundleShortVersionString` / `CFBundleVersion` 并显示真实 AppIcon。
 
 ```bash
 xcodegen generate

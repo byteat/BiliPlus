@@ -115,7 +115,8 @@ struct HomeView: View {
     }
 
     private var videos: [Video] {
-        feed == .popular ? popularVideos : recommendVideos
+        if DemoData.isScreenshotDemoMode { return DemoData.screenshotVideos }
+        return feed == .popular ? popularVideos : recommendVideos
     }
 
     private var currentError: String {
@@ -684,6 +685,11 @@ struct HomeView: View {
 
     @MainActor
     private func load(advance: Bool = false) async {
+        if DemoData.isScreenshotDemoMode {
+            isLoading = false
+            isLoadingMore = false
+            return
+        }
         isLoading = true
         defer { isLoading = false }
         switch feed {

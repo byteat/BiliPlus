@@ -176,7 +176,7 @@ struct SettingsView: View {
                     SettingsLinkRow(
                         title: L10n.t("账号与隐私", "Account & Privacy"),
                         subtitle: "隐身模式、登录状态、消息设置",
-                        value: SettingsStore.shared.incognito ? "隐身" : (AccountStore.shared.isSignedIn ? "已登录" : "未登录"),
+                        value: SettingsStore.shared.incognito ? "隐身" : ((DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn) ? "已登录" : "未登录"),
                         symbol: "lock.shield.fill",
                         tint: .teal
                     ) { PrivacySettingsView() }
@@ -264,11 +264,11 @@ struct SettingsView: View {
 
     private var accountCard: some View {
         Group {
-            if AccountStore.shared.isSignedIn {
+            if (DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn) {
                 NavigationLink(value: Route.user(Uploader(
-                    id: AccountStore.shared.profile.mid,
-                    name: AccountStore.shared.profile.name,
-                    face: AccountStore.shared.profile.avatar
+                    id: (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).mid,
+                    name: (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).name,
+                    face: (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).avatar
                 ))) {
                     accountCardContent
                 }
@@ -285,8 +285,8 @@ struct SettingsView: View {
     private var accountCardContent: some View {
         GlassCard(cornerRadius: 16) {
             HStack(spacing: 12) {
-                if AccountStore.shared.isSignedIn {
-                    AsyncAvatar(url: AccountStore.shared.profile.avatar, size: 52)
+                if (DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn) {
+                    AsyncAvatar(url: (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).avatar, size: 52)
                 } else {
                     ZStack {
                         Circle().fill(SettingsStore.shared.accent.color.opacity(0.15))
@@ -298,21 +298,21 @@ struct SettingsView: View {
                 }
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
-                        Text(AccountStore.shared.isSignedIn ? AccountStore.shared.profile.name : L10n.t("未登录", "Not signed in"))
+                        Text((DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn) ? (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).name : L10n.t("未登录", "Not signed in"))
                             .font(.headline)
                             .foregroundStyle(.primary)
-                        if AccountStore.shared.isSignedIn {
-                            LevelBadge(level: AccountStore.shared.profile.level, isVip: AccountStore.shared.profile.isVip)
+                        if (DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn) {
+                            LevelBadge(level: (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).level, isVip: (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).isVip)
                         }
                     }
-                    Text(AccountStore.shared.isSignedIn
-                         ? "UID \(AccountStore.shared.profile.mid)"
+                    Text((DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn)
+                         ? "UID \(String((DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).mid))"
                          : "点击扫码登录，同步历史、收藏与动态")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                if !AccountStore.shared.isSignedIn {
+                if !(DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn) {
                     Text(L10n.t("登录", "Sign in"))
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(SettingsStore.shared.accent.color)
