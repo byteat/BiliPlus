@@ -686,3 +686,9 @@
 |---|---|---|
 | 登录页「取消」胶囊文字裁切 | `LoginView.swift`：toolbar 下 `.buttonStyle(.glass)` 被压成窄圆并裁切「取消」；改 `Text("取消")` + `.lineLimit(1)` + `.fixedSize(horizontal: true)` + `.padding(.horizontal, 14)` + `.frame(width: 72, height: 44)` + `.glassBadge(.capsule)` + `.buttonStyle(.plain)` + `.tint(.primary)`；`DanmakuComposerView.swift`「取消」同步改同一写法 | 实测 `--screenshot-login-qr` / `--screenshot-login-sms` 截图：「取消」完整清晰、无重叠，命中区 72×44pt |
 | 未登录 Dock「动态」/「稍后再看」登录提示位置不一致 | `LibraryViews.swift` 新增共享 `SignedOutTabView(title:message:)`（34pt 大标题 + 右侧搜索玻璃圆钮 + `Spacer` + `SignInRequiredView` + `Spacer`，padding 14/4/104 + `.ignoresSafeArea(.container, edges: .bottom)` + `.toolbar(.hidden)`）；`FollowView.signedOutView` 与 `WatchLaterView`（`embeddedInTab && !isSignedIn`）共用 | XCUITest 临时用例 `SignedOutAlignTests` 断言两页「登录 / 注册」按钮中心 Y 差 < 2pt 通过；`--screenshot-follow` 截图正常；用例执行后已删除 |
+
+### 第十七批：登录页取消胶囊去白底（v0.1 build 4）
+
+| 项目 | 改动文件与原因 | 实测 / 未验证 |
+|---|---|---|
+| 登录页「取消」胶囊白底 | `LoginView.swift`、`DanmakuComposerView.swift`：「取消」由 `.glassBadge(.capsule)`（浅色叠 `Color.white.opacity(0.20)` 造成白底）改为 `.appGlass(.capsule)`（`Color.clear` + `SettingsStore.shared.currentGlass()`，无白底填充）；保留 `Text("取消")` + `.lineLimit(1)` + `.fixedSize(horizontal: true)` + 72×44pt 命中区 + `.buttonStyle(.plain)` + `.tint(.primary)` | 实测 `--screenshot-login-qr`：胶囊通透、与「扫码登录/短信登录」质感一致，文字完整清晰 |

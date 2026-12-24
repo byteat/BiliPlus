@@ -68,7 +68,7 @@ struct LoginView: View {
                             .fixedSize(horizontal: true, vertical: false)
                             .padding(.horizontal, 14)
                             .frame(width: 72, height: 44)
-                            .glassBadge(.capsule)
+                            .appGlass(.capsule)
                     }
                     .buttonStyle(.plain)
                     .tint(.primary)

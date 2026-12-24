@@ -28,7 +28,7 @@ struct DanmakuComposerView: View {
                     .foregroundStyle(.primary)
                     .padding(.horizontal, 14)
                     .frame(minHeight: 44)
-                    .glassBadge(.capsule)
+                    .appGlass(.capsule)
                     .buttonStyle(.plain)
                     .tint(.primary)
                 Spacer(minLength: 0)
