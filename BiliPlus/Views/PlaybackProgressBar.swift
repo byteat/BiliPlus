@@ -7,6 +7,8 @@ struct PlaybackProgressBar: View {
     var trackColor: Color = Color.white.opacity(0.28)
     var fillColor: Color = .white
     var height: CGFloat = 3
+    /// 空降助手片段标记：按类别用不同颜色在轨道上标出时间段
+    var sponsorSegments: [SponsorSegment] = []
     let onScrub: (Double) -> Void
     let onCommit: (Double) -> Void
 
@@ -19,6 +21,19 @@ struct PlaybackProgressBar: View {
         return CGFloat(min(max(shown / duration, 0), 1))
     }
 
+    /// 不同跳过类型固定可区分颜色（与空降助手设置项一一对应）
+    static func sponsorColor(for category: String) -> Color {
+        switch category {
+        case "sponsor", "exclusive_access": return .orange
+        case "intro": return .blue
+        case "outro", "endcards": return .purple
+        case "interaction": return .green
+        case "recap", "preview": return .cyan
+        case "filler", "music_offtopic", "poi_hook": return .yellow
+        default: return .pink
+        }
+    }
+
     var body: some View {
         GeometryReader { geo in
             let width = max(geo.size.width, 1)
@@ -29,6 +44,17 @@ struct PlaybackProgressBar: View {
                 Capsule()
                     .fill(fillColor)
                     .frame(width: max(width * progress, 0), height: height)
+                if duration > 0 {
+                    ForEach(sponsorSegments, id: \.self) { segment in
+                        let start = CGFloat(min(max(segment.start / duration, 0), 1)) * width
+                        let end = CGFloat(min(max(segment.end / duration, 0), 1)) * width
+                        let segmentWidth = max(end - start, 2)
+                        Capsule()
+                            .fill(Self.sponsorColor(for: segment.category))
+                            .frame(width: segmentWidth, height: height + 1.5)
+                            .offset(x: start)
+                    }
+                }
             }
             // 文章规范：滑块按住时放大成透镜；这里整条进度轨道在拖动时纵向放大，松手弹回
             .scaleEffect(y: dragging ? 1.75 : 1.0, anchor: .center)

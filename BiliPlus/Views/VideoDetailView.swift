@@ -277,7 +277,54 @@ struct VideoDetailView: View {
             if PlayerStore.shared.position > 1 {
                 toast = "已从上次的 \(timeText(Int(PlayerStore.shared.position))) 继续播放"
             }
-            if let fresh = await BiliService.shared.video(bvid: video.bvid) {
+            // 详情周边请求并行发起，避免串行等待拖慢详情信息与起播体验
+            let bvid = video.bvid
+            let aid = displayed.aid > 0 ? displayed.aid : video.aid
+            let upMid = displayed.uploader.id
+            let signedIn = AccountStore.shared.isSignedIn
+            let exemptFollowed = SettingsStore.shared.recommendExemptFollowed
+            let enableAI = SettingsStore.shared.enableAI
+            let cidForAI = displayed.cid > 0 ? displayed.cid : (displayed.pages.first?.cid ?? 0)
+            let currentBVID = displayed.bvid
+            let currentID = displayed.id
+
+            async let freshVideo = BiliService.shared.video(bvid: bvid)
+            async let fetchedTags = BiliService.shared.videoTags(bvid: bvid)
+            async let fetchedBGM = BiliService.shared.videoBGM(bvid: bvid)
+            async let fetchedRelation: VideoRelationState? = {
+                guard aid > 0, signedIn else { return nil }
+                return await BiliService.shared.videoRelation(aid: aid)
+            }()
+            async let fetchedFollowed: Bool? = {
+                guard upMid > 0, signedIn else { return nil }
+                return await BiliService.shared.relationStatus(mid: upMid)
+            }()
+            async let fetchedRelated: [Video] = {
+                guard aid > 0 else { return [] }
+                return await BiliService.shared.relatedVideos(aid: aid)
+            }()
+            async let fetchedExemptMids: Set<Int> = {
+                guard exemptFollowed, signedIn else { return [] }
+                return await BiliService.shared.followingMids(mid: AccountStore.shared.profile.mid)
+            }()
+            async let fetchedAI: AIConclusion? = {
+                guard enableAI else { return nil }
+                return await BiliService.shared.aiConclusion(bvid: bvid, cid: cidForAI, upMid: upMid)
+            }()
+
+            let fresh = await freshVideo
+            tags = await fetchedTags
+            bgmText = await fetchedBGM
+            if let relation = await fetchedRelation {
+                liked = relation.liked
+                disliked = relation.disliked
+                coined = relation.coin > 0
+                favorited = relation.favorited
+            }
+            followed = await fetchedFollowed ?? false
+            aiConclusion = await fetchedAI
+
+            if let fresh {
                 fetched = fresh
                 let cid = fresh.cid > 0 ? fresh.cid : (PlayerStore.shared.selectedPageID ?? video.cid)
                 onlineCount = await BiliService.shared.videoOnlineCount(
@@ -286,27 +333,11 @@ struct VideoDetailView: View {
                     cid: cid
                 )
             }
-            tags = await BiliService.shared.videoTags(bvid: video.bvid)
-            bgmText = await BiliService.shared.videoBGM(bvid: video.bvid)
-            let aid = displayed.aid > 0 ? displayed.aid : video.aid
-            if aid > 0, AccountStore.shared.isSignedIn,
-               let relation = await BiliService.shared.videoRelation(aid: aid) {
-                liked = relation.liked
-                disliked = relation.disliked
-                coined = relation.coin > 0
-                favorited = relation.favorited
-            }
-            if displayed.uploader.id > 0, AccountStore.shared.isSignedIn {
-                followed = await BiliService.shared.relationStatus(mid: displayed.uploader.id) ?? false
-            }
-            if aid > 0 {
-                let list = await BiliService.shared.relatedVideos(aid: aid)
-                var base = list.filter { $0.bvid != displayed.bvid && $0.id != displayed.id }
-                // 应用推荐过滤规则到相关推荐（标题/分区关键词、时长、播放量、已关注 UP 豁免）
-                var exemptMids: Set<Int> = []
-                if SettingsStore.shared.recommendExemptFollowed, AccountStore.shared.isSignedIn {
-                    exemptMids = await BiliService.shared.followingMids(mid: AccountStore.shared.profile.mid)
-                }
+
+            let list = await fetchedRelated
+            if !list.isEmpty {
+                var base = list.filter { $0.bvid != currentBVID && $0.id != currentID }
+                let exemptMids = await fetchedExemptMids
                 let filtered = await MainActor.run { RecommendFilter.apply(base, exemptMids: exemptMids, logTag: "Related") }
                 // 过滤后为空则保留原列表（前 8 条），避免相关推荐区消失
                 if filtered.isEmpty {
@@ -316,14 +347,6 @@ struct VideoDetailView: View {
                 } else {
                     related = Array(filtered.prefix(8))
                 }
-            }
-            if SettingsStore.shared.enableAI {
-                let cid = displayed.cid > 0 ? displayed.cid : (displayed.pages.first?.cid ?? 0)
-                aiConclusion = await BiliService.shared.aiConclusion(
-                    bvid: displayed.bvid,
-                    cid: cid,
-                    upMid: displayed.uploader.id
-                )
             }
         }
         .task(id: toast) {

@@ -669,3 +669,13 @@
 | 发弹幕取消按钮与预览区重叠 | `DanmakuComposerView.swift`：去 `NavigationStack`/toolbar/navigationTitle，改 VStack 内显式标题行（左「取消」44pt 命中区、中「发弹幕」、右等宽占位），预览区在其下方 12pt | 编译通过；未展开弹幕面板截图 |
 | 「我的」页底部空白与封面过扁 | `ProfileView.swift`：按可用高度减固定区块动态分配两行封面（约 100pt，上限 118），底部留白与 Dock 对齐 | 实测 `--screenshot-profile`：两行封面舒展、无滚动条、底部无明显空白、标题不被 Dock 遮挡 |
 | 包名与版本号 | `project.yml` `PRODUCT_BUNDLE_IDENTIFIER` 改 `com.byteat.biliplus.app`、`MARKETING_VERSION` 改 `0.1`、`CURRENT_PROJECT_VERSION` 改 `1`；`BiliPlus.simulator.entitlements` 同步 application-identifier 与 keychain-access-groups；`README.md` 同步 | `xcodegen generate` + Debug 模拟器编译通过；IPA Info.plist 核对见发布记录 |
+
+### 第十五批：CDN 单列表、起播提速、弹幕分色与 App 推荐登录态参数（v0.1 build 2）
+
+| 项目 | 改动文件与原因 | 实测 / 未验证 |
+|---|---|---|
+| CDN 单列表 | `CDNSettingsView.swift` 删除第二份「手动线路」列表与只读测速结果列表，合并为一份 19 条 `cdnRow`（名称/host/延迟/「最快」角标/选中对勾），点任意行即设 `cdnMode="manual"` 与 `selectedCDN`；「开始测速」更新同一列表 | 编译通过 + XCUITest 4 项回归通过；未物理点击各线路 |
+| 详情页起播提速 | `PlayerView.swift` 合流 MP4 短窗口 1.5s 优先探测（复用共享 `muxedTask`）；DASH 解析后立即用主视频轨 `applyItem` 快速首帧，后台 15s/8s 尝试 `makeComposition` 成功后保留进度无缝升级带音频轨（首条硬超时 40s→15s）；`VideoDetailView.swift` 详情周边请求改 `async let` 并行 | 实测 `BV1bY4y1v7Mb`：旧版 `resolved → apply video-only` 约 48s（显示「加载超时」）；新版 `resolved 09:34:41.635 → early muxed apply 09:34:41.641`（+6ms）→ `streamAspectRatio=2.000 09:34:43.811`（+2.18s），截图确认视频与弹幕正常播放 |
+| 发弹幕取消按钮玻璃胶囊 | `DanmakuComposerView.swift`：「取消」改 `.buttonStyle(.glass)` + `.buttonBorderShape(.capsule)` + `.tint(.primary)`、minHeight 44、左右 14pt 内边距，与预览区间距 12pt | 编译通过；未展开面板截图 |
+| 空降助手进度条分色 | `PlaybackProgressBar.swift` 增 `sponsorSegments` 与分类固定配色（广告橙/片头蓝/片尾紫/三连绿/回顾青/闲聊黄/其它粉）；`PlayerStore.swift` 增共享 `sponsorSegments`；`PlayerView.swift` 与 `FullscreenPlayerView.swift` 两处进度条传入并在切 P / `close()` 清空 | 编译通过；未注入真实带片段视频实测着色 |
+| App 推荐登录态个性化 | `BiliService+Recommend.swift` 补 `x-bili-aurora-eid` / `x-bili-aurora-zone` 空请求头，`guidance` 已登录 `"0"` / 未登录 `"1"`，保留真实 `buvid` 与 `bootstrapDevice: true` 合并 Cookie，未加 `access_key`；`[Recommend]` 日志增 `signedIn` 与首条标题 | 实测未登录态 `source=app page=1 signedIn=false items=10 first=西北有孤忠… elapsed=0.67s`，page=2 10 条 0.52s；登录态 `signedIn=true` 未实测（模拟器未登录） |

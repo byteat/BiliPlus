@@ -49,24 +49,15 @@ struct CDNSettingsView: View {
             .disabled(testing)
             .accessibilityIdentifier("cdn-speed-test-button")
 
-            // 测速结果明细属于内容（只读信息），保留在玻璃分组卡片中展示
-            SettingsGroup {
-                ForEach(CDNService.candidates) { cdn in
-                    cdnRow(cdn)
-                    if cdn.id != CDNService.candidates.last?.id { RowDivider() }
-                }
-            }
-            SettingsFooterText(text: "测速对每条线路发送 HEAD 请求，记录首包耗时；不可达显示「不可达」。自动模式使用测速最快且可达的线路，手动模式使用你选中的线路。")
-
-            SectionHeader(title: "手动线路")
-            // 19 条候选线路使用静态轻量列表行（零逐行 .glassEffect / .glass），
-            // 既避免巨型 GlassEffectContainer 造成点击失效与掉帧，也让选中态即时更新
+            SectionHeader(title: "线路列表")
+            // 单一列表：同时显示延迟与选中态；点任意行即切手动并立即高亮，不再有两份重复列表
             SettingsGroup {
                 ForEach(Array(CDNService.candidates.enumerated()), id: \.element.id) { index, cdn in
-                    manualCDNRow(cdn)
+                    cdnRow(cdn)
                     if index < CDNService.candidates.count - 1 { RowDivider() }
                 }
             }
+            SettingsFooterText(text: "测速对每条线路发送 HEAD 请求，记录首包耗时；不可达显示「不可达」。点任意线路即切换为手动模式；自动模式使用测速最快且可达的线路。")
             SettingsGroup {
                 HStack {
                     Text("自定义域名").font(.body)
@@ -132,22 +123,44 @@ struct CDNSettingsView: View {
         return CDNService.candidates.first { $0.host == host }?.name ?? host
     }
 
-    private func manualCDNRow(_ cdn: BilibiliCDN) -> some View {
-        let selected = SettingsStore.shared.cdnMode == "manual" && SettingsStore.shared.selectedCDN == cdn.host
+    private func cdnRow(_ cdn: BilibiliCDN) -> some View {
+        let ms = latencies[cdn.host]
+        let isBest = SettingsStore.shared.cdnBestHost == cdn.host
+        let autoSelected = SettingsStore.shared.cdnMode == "auto" && SettingsStore.shared.selectedCDN.isEmpty && isBest
+        let selected = (SettingsStore.shared.cdnMode == "manual" && SettingsStore.shared.selectedCDN == cdn.host) || autoSelected
         return Button {
             SettingsStore.shared.cdnMode = "manual"
             SettingsStore.shared.selectedCDN = cdn.host
         } label: {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(cdn.name)
-                        .font(.body)
-                        .foregroundStyle(selected ? SettingsStore.shared.accent.color : .primary)
+                    HStack(spacing: 6) {
+                        Text(cdn.name)
+                            .font(.body)
+                            .foregroundStyle(selected ? SettingsStore.shared.accent.color : .primary)
+                        if isBest {
+                            Text("最快")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(SettingsStore.shared.accent.fillColor, in: Capsule())
+                        }
+                    }
                     Text(cdn.host)
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
+                if testing {
+                    ProgressView().controlSize(.small)
+                } else if let ms {
+                    Text(ms > 0 ? "\(Int(ms.rounded())) ms" : "不可达")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(ms > 0 ? Color.primary : Color.secondary)
+                } else {
+                    Text("未测速").font(.caption).foregroundStyle(.secondary)
+                }
                 if selected {
                     Image(systemName: "checkmark")
                         .font(.system(size: 14, weight: .semibold))
@@ -161,41 +174,6 @@ struct CDNSettingsView: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? [.isSelected] : [])
         .accessibilityIdentifier("cdn-manual-\(cdn.id)")
-    }
-
-    private func cdnRow(_ cdn: BilibiliCDN) -> some View {
-        let ms = latencies[cdn.host]
-        let isBest = SettingsStore.shared.cdnBestHost == cdn.host
-        return HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(cdn.name).font(.body)
-                    if isBest {
-                        Text("最快")
-                            .font(.caption2.weight(.bold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(SettingsStore.shared.accent.fillColor, in: Capsule())
-                    }
-                }
-                Text(cdn.detail)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 8)
-            if testing {
-                ProgressView().controlSize(.small)
-            } else if let ms {
-                Text(ms > 0 ? "\(Int(ms.rounded())) ms" : "不可达")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(ms > 0 ? Color.primary : Color.secondary)
-            } else {
-                Text("未测速").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
     }
 
     private func runSpeedTest() {

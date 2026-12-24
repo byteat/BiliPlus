@@ -26,13 +26,16 @@ struct DanmakuComposerView: View {
                 Button("取消") { dismiss() }
                     .font(.body)
                     .foregroundStyle(.primary)
-                    .frame(minWidth: 44, minHeight: 44)
-                    .contentShape(Rectangle())
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 44)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .tint(.primary)
                 Spacer(minLength: 0)
                 Text("发弹幕")
                     .font(.headline)
                 Spacer(minLength: 0)
-                Color.clear.frame(width: 44, height: 44)
+                Color.clear.frame(width: 70, height: 44)
             }
 
             ZStack {

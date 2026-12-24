@@ -136,6 +136,7 @@ struct FullscreenPlayerView: View {
                                 position: position,
                                 duration: max(PlayerStore.shared.duration, 1),
                                 height: 2.5,
+                                sponsorSegments: PlayerStore.shared.sponsorSegments,
                                 onScrub: { target in
                                     scrubValue = target
                                     isScrubbing = true

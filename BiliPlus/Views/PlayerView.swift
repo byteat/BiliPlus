@@ -410,10 +410,13 @@ struct PlayerView: View {
             streamRetryCount = 0
             // 切 P 立即清空旧弹幕，避免旧 cid 的弹幕在新时间轴上闪现
             danmakuItems = []
+            sponsorSegments = []
+            PlayerStore.shared.sponsorSegments = []
             await refreshDanmaku(forceOnline: false)
             let segments = await BiliService.shared.sponsorSegments(bvid: video.bvid, cid: currentCID)
             if !Task.isCancelled {
                 sponsorSegments = segments
+                PlayerStore.shared.sponsorSegments = segments
             }
         }
         .onDisappear {
@@ -665,6 +668,7 @@ struct PlayerView: View {
                 PlaybackProgressBar(
                     position: displayedPosition,
                     duration: max(PlayerStore.shared.duration, 1),
+                    sponsorSegments: sponsorSegments,
                     onScrub: { target in
                         scrubValue = target
                         isScrubbing = true
@@ -1005,6 +1009,16 @@ struct PlayerView: View {
             if !stream.qualities.isEmpty { qualities = stream.qualities }
             if stream.duration > 0 { PlayerStore.shared.duration = stream.duration }
 
+            // 2.1) 合流 MP4 短窗口优先探测（1.5s）：若并行解析的 html5 合流已就绪，
+            // 直接 progressive 起播（音画一体，无需远端 loadTracks 合成），避免干等
+            if let muxed = await raceWithTimeout(seconds: 1.5, operation: { await muxedTask.value }) {
+                guard !Task.isCancelled, generation == loadGeneration else { return }
+                NSLog("%@", "[Player] early muxed apply cid=\(cid) host=\(muxed.host ?? "")")
+                armWatchdog(generation: generation, seconds: 45)
+                await applyItem(makeAssetItem(url: muxed), resumePosition: resumePosition)
+                return
+            }
+
             let ranked = stream.rankedVideoTracks(
                 preferring: selectedQuality,
                 codecPreference: SettingsStore.shared.defaultCodec
@@ -1012,49 +1026,51 @@ struct PlayerView: View {
             if let primary = ranked.first {
                 let audioTrack = stream.audioTrack(preference: audioQuality)
                 NSLog("%@", "[Player] select cid=\(cid) qn=\(primary.qn) codecid=\(primary.codecid) codecs=\(primary.codecs) host=\(primary.url.host ?? "") audio=\(audioTrack.map { "\($0.id)@\($0.url.host ?? "")" } ?? "nil") candidates=\(ranked.count)")
-                var item: AVPlayerItem?
+                // 2.2) 先立刻用主视频轨起播（快速首帧），随后在后台构建带音频的合流轨并无缝升级
+                let fastStart = Date()
+                await applyItem(makeAssetItem(url: primary.url), resumePosition: resumePosition)
+                NSLog("%@", "[Player] fast video-only apply cid=\(cid) qn=\(primary.qn) host=\(primary.url.host ?? "") in \(String(format: "%.2f", Date().timeIntervalSince(fastStart)))s")
                 if let audioTrack {
-                    // 逐条尝试候选轨（默认 AVC 优先、高画质优先）：单条合成超时 14s（首条）/9s（后续），
-                    // 避免一条慢轨或不可用轨把整个加载拖到看门狗超时；超时/失败立即换下一条。
-                    let attempts = Array(ranked.prefix(2))
-                    for (idx, candidate) in attempts.enumerated() {
+                    // 逐条尝试候选轨（默认 AVC 优先、高画质优先）：首条 15s、次条 8s，
+                    // 合成成功后保留当前进度与播放状态无缝替换，合成期间用户已能看到画面
+                    var composed = false
+                    for (idx, candidate) in Array(ranked.prefix(2)).enumerated() {
                         let composeStart = Date()
-                        let limit: Double = idx == 0 ? 40 : 8
+                        let limit: Double = idx == 0 ? 15 : 8
                         let composition = await raceWithTimeout(seconds: limit) {
                             await self.makeComposition(videoURL: candidate.url, audioURL: audioTrack.url)
                         }
+                        guard !Task.isCancelled, generation == loadGeneration else { return }
                         let elapsed = String(format: "%.1f", Date().timeIntervalSince(composeStart))
                         if let composition {
                             NSLog("%@", "[Player] composed cid=\(cid) qn=\(candidate.qn) codecid=\(candidate.codecid) host=\(candidate.url.host ?? "") in \(elapsed)s attempt=\(idx)")
-                            item = AVPlayerItem(asset: composition)
+                            let current = player.currentTime().seconds
+                            let shouldPlay = PlayerStore.shared.isPlaying
+                            await applyItem(
+                                AVPlayerItem(asset: composition),
+                                resumePosition: current.isFinite && current > 0 ? current : resumePosition
+                            )
+                            player.rate = shouldPlay ? Float(PlayerStore.shared.speed) : 0
+                            NSLog("%@", "[Player] upgraded to composed cid=\(cid) qn=\(candidate.qn) at=\(String(format: "%.1f", current.isFinite ? current : 0))s")
+                            composed = true
                             break
                         }
                         NSLog("%@", "[Player] compose failed/timeout cid=\(cid) qn=\(candidate.qn) codecid=\(candidate.codecid) host=\(candidate.url.host ?? "") after \(elapsed)s attempt=\(idx) limit=\(Int(limit))s")
                     }
-                    if item == nil {
-                        NSLog("%@", "[Player] compose exhausted cid=\(cid) fallback=video-only primary qn=\(primary.qn) codecid=\(primary.codecid)")
+                    if !composed {
+                        NSLog("%@", "[Player] compose exhausted cid=\(cid) keeping video-only primary qn=\(primary.qn) codecid=\(primary.codecid)")
                     }
                 }
-                if item == nil {
-                    // 最后兜底：直接用主视频轨起播（无音频也比黑屏超时好，后续重试/切集可恢复完整音画）
-                    item = makeAssetItem(url: primary.url)
-                    NSLog("%@", "[Player] apply video-only cid=\(cid) qn=\(primary.qn) codecid=\(primary.codecid) host=\(primary.url.host ?? "")")
+                if pgcEpisode != nil { armWatchdog(generation: generation, seconds: 60) }
+                // DASH 首帧看门狗：8 秒内未真正开始播放则切合流 MP4；PGC 没有 html5 合流回退，直接等 DASH 起播
+                if pgcEpisode == nil {
+                    scheduleDashFallback(
+                        generation: generation,
+                        resumePosition: resumePosition,
+                        muxedTask: muxedTask
+                    )
                 }
-                if let item {
-                    guard !Task.isCancelled, generation == loadGeneration else { return }
-                    NSLog("%@", "[Player] apply DASH cid=\(cid) qn=\(primary.qn) url=\(primary.url.absoluteString.prefix(260)) audio=\(audioTrack != nil) composed=\(item.asset is AVMutableComposition)")
-                    if pgcEpisode != nil { armWatchdog(generation: generation, seconds: 60) }
-                    await applyItem(item, resumePosition: resumePosition)
-                    // DASH 首帧看门狗：8 秒内未真正开始播放则切合流 MP4；PGC 没有 html5 合流回退，直接等 DASH 起播
-                    if pgcEpisode == nil {
-                        scheduleDashFallback(
-                            generation: generation,
-                            resumePosition: resumePosition,
-                            muxedTask: muxedTask
-                        )
-                    }
-                    return
-                }
+                return
             }
             if let muxed = stream.muxedURL {
                 await applyItem(makeAssetItem(url: muxed), resumePosition: resumePosition)

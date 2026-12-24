@@ -83,7 +83,7 @@ project.yml                        # XcodeGen 工程描述
 
 ## Xcode 本地构建
 
-项目只使用 Xcode 构建，不依赖任何 CI / Actions。版本号来自 `project.yml` 的 `MARKETING_VERSION`（当前 `0.1`）与 `CURRENT_PROJECT_VERSION`（当前 `1`），App 内「设置 → 关于 BiliPlus」直接读取实际构建产物的 `CFBundleShortVersionString` / `CFBundleVersion` 并显示真实 AppIcon。
+项目只使用 Xcode 构建，不依赖任何 CI / Actions。版本号来自 `project.yml` 的 `MARKETING_VERSION`（当前 `0.1`）与 `CURRENT_PROJECT_VERSION`（当前 `2`），App 内「设置 → 关于 BiliPlus」直接读取实际构建产物的 `CFBundleShortVersionString` / `CFBundleVersion` 并显示真实 AppIcon。
 
 ```bash
 xcodegen generate

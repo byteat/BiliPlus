@@ -115,10 +115,12 @@ extension BiliService {
         let started = Date()
         let outcome = source == "web" ? await recommendedWeb(page: page) : await recommendedApp(page: page)
         let elapsed = String(format: "%.2f", Date().timeIntervalSince(started))
+        let signedIn = CredentialStore.current != nil
+        let firstTitle = outcome.videos.first?.title.prefix(24) ?? ""
         if outcome.failed {
-            NSLog("%@", "[Recommend] source=\(source) page=\(page) failed=true items=\(outcome.videos.count) message=\(outcome.message ?? "") elapsed=\(elapsed)s")
+            NSLog("%@", "[Recommend] source=\(source) page=\(page) signedIn=\(signedIn) failed=true items=\(outcome.videos.count) message=\(outcome.message ?? "") elapsed=\(elapsed)s")
         } else {
-            NSLog("%@", "[Recommend] source=\(source) page=\(page) failed=false items=\(outcome.videos.count) elapsed=\(elapsed)s")
+            NSLog("%@", "[Recommend] source=\(source) page=\(page) signedIn=\(signedIn) failed=false items=\(outcome.videos.count) first=\(firstTitle) elapsed=\(elapsed)s")
         }
         return outcome
     }
@@ -127,6 +129,7 @@ extension BiliService {
     /// 过滤广告与不可播放卡片，av 卡归一化为 `Video`；接口失败返回 failed，不回退热门。
     func recommendedApp(page: Int) async -> RecommendOutcome {
         let idx = max(0, (page - 1) * 20)
+        let signedIn = CredentialStore.current != nil
         let query: [String: String] = [
             "build": "8430300",
             "c_locale": "zh_CN",
@@ -141,7 +144,8 @@ extension BiliService {
             "fnver": "0",
             "force_host": "2",
             "fourk": "1",
-            "guidance": "1",
+            // 登录态关闭新用户引导，让 App 推荐走账号个性化流；未登录保持冷启动引导
+            "guidance": signedIn ? "0" : "1",
             "https_url_req": "1",
             "idx": "\(idx)",
             "mobi_app": "android_i",
@@ -167,6 +171,8 @@ extension BiliService {
             "User-Agent": "Mozilla/5.0 BiliDroid/8.43.0 (bbcallen@gmail.com) os/android model/android mobi_app/android build/8430300 channel/master innerVer/8430300 osVer/15 network/2",
             "x-bili-trace-id": "11111111111111111111111111111111:1111111111111111:0:0",
             "bili-http-engine": "cronet",
+            "x-bili-aurora-eid": "",
+            "x-bili-aurora-zone": "",
         ]
         do {
             let envelope = try await APIClient.shared.envelope(

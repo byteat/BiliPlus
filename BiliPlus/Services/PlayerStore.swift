@@ -58,6 +58,8 @@ final class PlayerStore {
     var playerSelectAudioQuality: ((String) -> Void)?
     /// 当前视频的高能看点（由 PlayerView 加载后同步，供更多面板展示入口）
     var playerViewPoints: [ViewPoint] = []
+    /// 空降助手片段（由 PlayerView 加载后同步，供全屏进度条着色）
+    var sponsorSegments: [SponsorSegment] = []
     /// 更多面板点击「高能看点」后 +1，PlayerView 监听并弹出看点列表
     var viewPointListRequestToken = 0
     /// 定时退出 App：到点暂停播放并发出通知（iOS 不允许 App 自行退出进程）
