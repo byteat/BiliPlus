@@ -267,8 +267,8 @@ struct HomeView: View {
                     .contentShape(Circle())
             }
             .buttonStyle(PressableButtonStyle())
-            .hitArea44()
             .appGlass(.circle, chrome: true)
+            .hitArea44()
             .accessibilityLabel("搜索")
             .accessibilityIdentifier("top-search-button")
         }

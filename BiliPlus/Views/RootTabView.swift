@@ -523,40 +523,6 @@ private struct MarqueeText: View {
     }
 }
 
-/// 粉丝勋章徽标：接口无独立图片字段，以勋章色 + 图案符号 + 名称 + 等级合并呈现（不放假图）
-private struct FansMedalBadge: View {
-    let name: String
-    let level: Int
-    let colorHex: String
-
-    private var medalTint: Color {
-        guard colorHex.count >= 6, let hex = Int(colorHex.suffix(6), radix: 16) else { return biliPink }
-        return Color(
-            red: Double((hex >> 16) & 0xFF) / 255,
-            green: Double((hex >> 8) & 0xFF) / 255,
-            blue: Double(hex & 0xFF) / 255
-        )
-    }
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Image(systemName: "rosette")
-                .font(.system(size: 9, weight: .bold))
-            if level > 0 {
-                Text("LV\(level)")
-                    .font(.system(size: 9, weight: .heavy))
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 5)
-        .padding(.vertical, 2)
-        .background(biliPink, in: Capsule())
-        .overlay(Capsule().stroke(medalTint.opacity(0.9), lineWidth: 1))
-        .fixedSize()
-        .accessibilityLabel("粉丝勋章 \(name) LV\(level)")
-    }
-}
-
 private struct SpaceSharePayload: Identifiable {
     let id = UUID()
     let items: [Any]
@@ -1004,9 +970,6 @@ struct UserProfileView: View {
                             if profile?.isVip == true {
                                 VipBigBadge(size: 16)
                                     .fixedSize()
-                            }
-                            if let p = profile, !p.medalName.isEmpty {
-                                FansMedalBadge(name: p.medalName, level: p.medalLevel, colorHex: p.medalColorHex)
                             }
                         }
                         HStack(spacing: 6) {

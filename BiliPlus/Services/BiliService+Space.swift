@@ -15,10 +15,6 @@ struct UploaderProfile: Identifiable, Hashable {
     var ipLocation: String = ""
     /// 空间 space_tag(type=real_name) 的实名/认证实名信息
     var realNameInfo: String = ""
-    /// 粉丝勋章名称（live_fans_wearing.detail_v2.medal_name / medal_name）
-    var medalName: String = ""
-    var medalLevel: Int = 0
-    var medalColorHex: String = ""
     /// 充电人数（/x/v2/space 的 elec.total）
     var chargeCount: Int = 0
     var chargeAvatars: [String] = []
@@ -105,27 +101,6 @@ private struct SpaceDetailData: Decodable {
         private enum CodingKeys: String, CodingKey { case currentLevel = "current_level" }
     }
     struct SpaceTag: Decodable { let type: String?; let title: String? }
-    struct DetailV2: Decodable {
-        let medalName: String?
-        let medalColorName: String?
-        let level: Int?
-        let medalPic: String?
-        let medalURL: String?
-        let medalIcon: String?
-        let medalColor: String?
-        private enum CodingKeys: String, CodingKey {
-            case medalName = "medal_name"
-            case medalColorName = "medal_color_name"
-            case level
-            case medalPic = "medal_pic"
-            case medalURL = "medal_url"
-            case medalIcon = "medal_icon"
-            case medalColor = "medal_color"
-        }
-    }
-    struct LiveFansWearing: Decodable { let detailV2: DetailV2?
-        private enum CodingKeys: String, CodingKey { case detailV2 = "detail_v2" }
-    }
     struct Card: Decodable {
         let name: String?
         let face: String?
@@ -136,15 +111,11 @@ private struct SpaceDetailData: Decodable {
         let officialVerify: OfficialVerify?
         let vip: VIP?
         let spaceTag: [SpaceTag]?
-        let liveFansWearing: LiveFansWearing?
-        let medalName: String?
         private enum CodingKeys: String, CodingKey {
             case name, face, sign, fans, attention, vip
             case levelInfo = "level_info"
             case officialVerify = "official_verify"
             case spaceTag = "space_tag"
-            case liveFansWearing = "live_fans_wearing"
-            case medalName = "medal_name"
         }
     }
     struct ElecUser: Decodable { let mid: Int?; let uname: String?; let avatar: String? }
@@ -243,9 +214,6 @@ extension BiliService {
         var isVip = false
         var ipLocation = ""
         var realNameInfo = ""
-        var medalName = ""
-        var medalLevel = 0
-        var medalColorHex = ""
         var chargeCount = 0
         var chargeAvatars: [String] = []
 
@@ -287,7 +255,7 @@ extension BiliService {
                     // ignore
                 }
             }
-            // App 空间接口提供认证、space_tag（IP属地/实名）、粉丝勋章、充电人数；失败时保留名片结果
+            // App 空间接口提供认证、space_tag（IP属地/实名）、充电人数；失败时保留名片结果
             if let detail = await spaceDetail(mid: mid) {
                 if let card = detail.card {
                     if let value = card.name, !value.isEmpty { name = value }
@@ -310,13 +278,6 @@ extension BiliService {
                         default: break
                         }
                     }
-                    if let detailV2 = card.liveFansWearing?.detailV2 {
-                        medalName = detailV2.medalName ?? ""
-                        medalLevel = detailV2.level ?? 0
-                        medalColorHex = detailV2.medalColor ?? ""
-                    } else if let name = card.medalName {
-                        medalName = name
-                    }
                 }
                 if let total = detail.elec?.total, total > 0 { chargeCount = total }
                 chargeAvatars = (detail.elec?.list ?? []).compactMap { $0.avatar }.filter { !$0.isEmpty }
@@ -335,15 +296,12 @@ extension BiliService {
             isVip: isVip,
             ipLocation: ipLocation,
             realNameInfo: realNameInfo,
-            medalName: medalName,
-            medalLevel: medalLevel,
-            medalColorHex: medalColorHex,
             chargeCount: chargeCount,
             chargeAvatars: chargeAvatars
         )
     }
 
-    /// App 空间接口（PiliPlus 同源）：提供 space_tag / 粉丝勋章 / 充电人数等网页名片没有的字段
+    /// App 空间接口（PiliPlus 同源）：提供 space_tag / 充电人数等网页名片没有的字段
     private func spaceDetail(mid: Int) async -> SpaceDetailData? {
         var params: [String: String] = [
             "build": "8430300",
