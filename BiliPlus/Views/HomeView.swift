@@ -36,19 +36,13 @@ struct HomeView: View {
     @State private var contentOpacity: Double = 1
     @State private var contentOffset: CGFloat = 0
     @State private var switchTask: Task<Void, Never>?
-    /// 自定义下拉刷新：图标显示在顶栏下方的下拉空白处，不与悬浮顶栏重叠
-    @State private var pullDistance: CGFloat = 0
-    @State private var isPullRefreshing = false
-    /// 只有列表滚动到顶部时，向下拖动才触发下拉刷新（避免中途上滑回顶误触发）
-    @State private var isScrolledAtTop = true
+    /// 统一下拉刷新状态（与全站同一套共享实现：首页、动态及各列表页共用）
+    @State private var pullState = PullRefreshState()
     /// 顶栏吸边玻璃渐显进度：静止在顶部时为 0（与页面同色），向下滚动后用高斯模糊让卡片从栏后穿过
     @State private var scrollOffset: CGFloat = 0
     private var topBarGlassOpacity: Double {
         min(max(Double(scrollOffset - 10) / 30, 0), 1)
     }
-    /// 本次下拉手势是否从顶部开始（中途滑到顶部的手势不算）
-    @State private var pullEligible = false
-    @State private var pullRejected = false
     /// 推荐与热门各自独立的数据与分页，切换标签不会复用同一批视频
     @State private var recommendVideos: [Video] = []
     @State private var popularVideos: [Video] = []
@@ -131,17 +125,14 @@ struct HomeView: View {
                     .offset(x: contentOffset)
             }
             .padding(.horizontal, 12)
-            // 顶栏悬浮在滚动内容之上：首行从顶栏下方开始；下拉时同步让出空白区显示刷新图标
-            .padding(.top, 64 + (isPullRefreshing ? 30 : pullDistance * 0.5))
+            // 顶栏悬浮在滚动内容之上：首行从顶栏下方开始；下拉时同步让出空白区显示刷新提示
+            .padding(.top, 64 + pullState.contentInset)
             // 悬浮 Dock 高约 68pt + Home 指示条：给列表留出滚动余量，最后一行能滚到 Dock 上方
             .padding(.bottom, 104)
         }
         .ignoresSafeArea(.container, edges: .bottom)
-        .onScrollGeometryChange(for: CGFloat.self) { geo in
-            geo.contentOffset.y + geo.contentInsets.top
-        } action: { _, offset in
-            isScrolledAtTop = offset <= 2
-            scrollOffset = offset
+        .pullToRefresh(state: pullState, placement: .headerOverlay, onScrollOffset: { scrollOffset = $0 }) {
+            await refreshCurrent()
         }
         // 左右滑切换顶部 feed（替代底部 Dock 的滑动分页）：
         // 仅当水平位移明显大于垂直位移时触发，避免与纵向滚动冲突。
@@ -171,34 +162,6 @@ struct HomeView: View {
                     }
                 }
         )
-        // 纵向向下拉：在顶栏下方的下拉空白处显示刷新图标，松手触发刷新
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 24)
-                .onChanged { value in
-                    guard value.translation.height > 0,
-                          value.translation.height > abs(value.translation.width) * 1.5 else { return }
-                    if !pullEligible, !pullRejected {
-                        if isScrolledAtTop { pullEligible = true } else { pullRejected = true }
-                    }
-                    guard pullEligible else { return }
-                    pullDistance = min(value.translation.height * 0.5, 72)
-                }
-                .onEnded { value in
-                    let shouldRefresh = pullEligible
-                        && value.translation.height > 0
-                        && value.translation.height > abs(value.translation.width) * 1.5
-                        && (pullDistance >= 44 || value.translation.height >= 100)
-                    pullDistance = 0
-                    pullEligible = false
-                    pullRejected = false
-                    guard shouldRefresh, !isPullRefreshing else { return }
-                    isPullRefreshing = true
-                    Task {
-                        await refreshCurrent()
-                        isPullRefreshing = false
-                    }
-                }
-        )
         // 验证参数：启动即滚到底部，用于截图检查卡片是否从悬浮顶栏背后穿过
         .defaultScrollAnchor(ProcessInfo.processInfo.arguments.contains("--screenshot-home-scrolled") ? .bottom : nil)
         .overlay(alignment: .top) {
@@ -207,23 +170,11 @@ struct HomeView: View {
                     .padding(.horizontal, 14)
                     .padding(.top, 4)
                     .padding(.bottom, 8)
-                // 刷新图标位于顶栏下方的下拉空白处（与顶栏分离，不重叠）
-                if isPullRefreshing || pullDistance > 8 {
-                    HStack(spacing: 6) {
-                        if isPullRefreshing {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.down")
-                                .font(.caption.weight(.semibold))
-                                .rotationEffect(.degrees(pullDistance >= 44 ? 180 : 0))
-                        }
-                        Text(isPullRefreshing ? "正在刷新…" : (pullDistance >= 44 ? "松开刷新" : "下拉刷新"))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(height: isPullRefreshing ? 30 : min(pullDistance * 0.5, 30))
-                    .clipped()
-                    .animation(reduceMotion ? nil : MotionToken.fade, value: isPullRefreshing)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("home-fixed-header")
+                // 统一下拉提示行：位于顶栏下方独立占位，不叠在卡片上（共享实现）
+                if pullState.hintVisible {
+                    PullRefreshHint(state: pullState)
                 }
             }
             .background {

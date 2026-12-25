@@ -468,6 +468,7 @@ struct HistoryView: View {
     @State private var notice = ""
     @State private var showNotice = false
     @State private var showClearConfirm = false
+    @State private var pullState = PullRefreshState()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var trimmedQuery: String {
@@ -486,6 +487,7 @@ struct HistoryView: View {
 
     var body: some View {
         ScrollView {
+            Group {
             if !AccountStore.shared.isSignedIn {
                 SignInRequiredView(message: "登录后即可同步观看历史记录")
                     .padding(.top, 50)
@@ -549,6 +551,11 @@ struct HistoryView: View {
                 .padding(16)
                 .padding(.bottom, 30)
             }
+            }
+            .padding(.top, pullState.safeAreaExtraInset)
+        }
+        .pullToRefresh(state: pullState) {
+            await AccountStore.shared.refreshHistory()
         }
         .background(WallpaperBackground())
         .navigationTitle("历史记录")
@@ -585,9 +592,6 @@ struct HistoryView: View {
         }
         .task {
             await AccountStore.shared.bootstrap()
-        }
-        .refreshable {
-            await AccountStore.shared.refreshHistory()
         }
     }
 

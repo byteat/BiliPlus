@@ -118,6 +118,8 @@ struct CategoryDetailView: View {
     @State private var isLoading = true
     @State private var isLoadingMore = false
     @State private var failed = false
+    /// 统一下拉刷新状态（与首页同一套共享实现）
+    @State private var pullState = PullRefreshState()
 
     private var gridColumns: [GridItem] {
         switch SettingsStore.shared.cardStyle {
@@ -197,15 +199,16 @@ struct CategoryDetailView: View {
                     }
                 }
             }
-            .padding(.vertical, 10)
+            .padding(.top, 10 + pullState.safeAreaExtraInset)
+            .padding(.bottom, 10)
+        }
+        .pullToRefresh(state: pullState) {
+            await load(reset: true)
         }
         .background(WallpaperBackground())
         .navigationTitle(category.name)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: "\(category.id)-\(order)") {
-            await load(reset: true)
-        }
-        .refreshable {
             await load(reset: true)
         }
     }

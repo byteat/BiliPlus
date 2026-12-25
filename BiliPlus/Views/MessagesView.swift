@@ -9,6 +9,8 @@ struct MessagesView: View {
     @State private var feedItems: [MessageFeedItem] = []
     @State private var isLoading = true
     @State private var safariURL: SafariURL?
+    /// 统一下拉刷新状态（与首页同一套共享实现）
+    @State private var pullState = PullRefreshState()
 
     private var tabs: [MessageTab] {
         MessageTab.allCases.filter { $0 != .like || !SettingsStore.shared.hideLikeMessage }
@@ -44,18 +46,18 @@ struct MessagesView: View {
                     }
                 }
                 .padding(.horizontal, 14)
-                .padding(.top, 8)
+                .padding(.top, 8 + pullState.safeAreaExtraInset)
                 .padding(.bottom, 30)
             }
+        }
+        .pullToRefresh(state: pullState) {
+            await load()
+            await AccountStore.shared.refreshUnreadCounts()
         }
         .background(WallpaperBackground())
         .navigationTitle("消息")
         .navigationBarTitleDisplayMode(.inline)
         .task(id: tab) { await load() }
-        .refreshable {
-            await load()
-            await AccountStore.shared.refreshUnreadCounts()
-        }
         .onReceive(NotificationCenter.default.publisher(for: .biliPlusIMRead)) { _ in
             Task {
                 await load()

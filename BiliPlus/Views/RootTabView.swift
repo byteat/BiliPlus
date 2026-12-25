@@ -581,6 +581,9 @@ struct UserProfileView: View {
     @State private var chargeRank = ChargeRankPage(total: 0, items: [])
     @State private var isLoadingCharge = false
     @State private var chargeFailed = false
+    /// 统一下拉刷新状态（与首页同一套共享实现）：个人空间主列表与充电排行弹层各自独立
+    @State private var pullState = PullRefreshState()
+    @State private var chargePullState = PullRefreshState()
 
     private var trimmedQuery: String {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -616,8 +619,18 @@ struct UserProfileView: View {
                 }
             }
             .padding(.horizontal, 16)
-            .padding(.top, 8)
+            .padding(.top, 8 + pullState.safeAreaExtraInset)
             .padding(.bottom, 40)
+        }
+        .pullToRefresh(state: pullState) {
+            switch tab {
+            case .uploads:
+                await load(reset: true)
+            case .dynamics:
+                await loadDynamics(reset: true)
+            case .favorites:
+                await loadFavorites()
+            }
         }
         .background(WallpaperBackground())
         .edgeSwipeBack()
@@ -697,16 +710,6 @@ struct UserProfileView: View {
             }
             guard !Task.isCancelled else { return }
             await load(reset: true)
-        }
-        .refreshable {
-            switch tab {
-            case .uploads:
-                await load(reset: true)
-            case .dynamics:
-                await loadDynamics(reset: true)
-            case .favorites:
-                await loadFavorites()
-            }
         }
         .alert("提示", isPresented: $showNotice) {
             Button("好", role: .cancel) {}
@@ -1155,24 +1158,41 @@ struct UserProfileView: View {
                         message: "接口未返回充电榜单或触发风控"
                     )
                 } else {
-                    List {
-                        Section("充电榜 · \(compactNumber(max(chargeRank.total, chargeRank.items.count))) 人") {
-                            ForEach(chargeRank.items) { item in
-                                HStack(spacing: 10) {
-                                    AsyncAvatar(url: item.avatar, size: 32)
-                                    Text(item.name)
-                                        .font(.subheadline)
-                                        .lineLimit(1)
-                                    Spacer(minLength: 4)
-                                    Text("\(item.days) 天")
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .monospacedDigit()
+                    // 用 ScrollView 而非 List：List(UICollectionView) 自带回弹会吞掉共享下拉 DragGesture 的位移，
+                    // 改 ScrollView 后与全站其他页面共用同一套首页下拉机制；卡片样式沿用 App 玻璃分组
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("充电榜 · \(compactNumber(max(chargeRank.total, chargeRank.items.count))) 人")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 16)
+                                .padding(.top, 8)
+                            VStack(spacing: 0) {
+                                ForEach(Array(chargeRank.items.enumerated()), id: \.element.id) { index, item in
+                                    HStack(spacing: 10) {
+                                        AsyncAvatar(url: item.avatar, size: 32)
+                                        Text(item.name)
+                                            .font(.subheadline)
+                                            .lineLimit(1)
+                                        Spacer(minLength: 4)
+                                        Text("\(item.days) 天")
+                                            .font(.caption2)
+                                            .foregroundStyle(.secondary)
+                                            .monospacedDigit()
+                                    }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 10)
+                                    if index < chargeRank.items.count - 1 {
+                                        Divider().padding(.leading, 58)
+                                    }
                                 }
                             }
+                            .background(GlassCardSurface(shape: RoundedRectangle(cornerRadius: 14, style: .continuous)))
+                            .appSurfaceBorder(cornerRadius: 14)
+                            .padding(.horizontal, 16)
                         }
+                        .padding(.bottom, 24)
                     }
-                    .listStyle(.insetGrouped)
                 }
             }
             .background(WallpaperBackground())
@@ -1184,9 +1204,13 @@ struct UserProfileView: View {
                 }
             }
             .task(id: uploader.id) { await loadChargeRank() }
-            .refreshable { await loadChargeRank() }
+            .pullToRefresh(state: chargePullState) {
+                await loadChargeRank()
+            }
         }
         .presentationDetents([.medium, .large])
+        // 下拉刷新需要在弹层内跟手下拉：禁用 sheet 拖拽关闭手势，关闭走右上角「完成」
+        .interactiveDismissDisabled(true)
     }
 
     @MainActor

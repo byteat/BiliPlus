@@ -252,55 +252,6 @@ extension View {
     }
 }
 
-// MARK: - 进行中液态玻璃 Toast（外部布尔值严格驱动显隐，无自动消失定时器）
-
-private struct GlassBusyToastModifier: ViewModifier {
-    @Binding var isPresented: Bool
-    var text: String
-    var bottomPadding: CGFloat
-    @State private var shown = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var animation: Animation { reduceMotion ? .linear(duration: 0.12) : .spring(response: 0.32, dampingFraction: 0.86) }
-
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .bottom) {
-                if shown {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text(text)
-                            .font(.caption.weight(.semibold))
-                            .foregroundStyle(.primary)
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    .glassEffect(Glass.regular, in: Capsule())
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, bottomPadding)
-                    .allowsHitTesting(false)
-                    .transition(.scale(scale: 0.95).combined(with: .opacity))
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(text)
-                    .accessibilityIdentifier("glass-toast")
-                }
-            }
-            .onChange(of: isPresented, initial: true) { _, newValue in
-                withAnimation(animation) { shown = newValue }
-            }
-            .onDisappear { shown = false }
-    }
-}
-
-extension View {
-    func glassBusyToast(isPresented: Binding<Bool>, text: String = "正在刷新", bottomPadding: CGFloat = 108) -> some View {
-        modifier(GlassBusyToastModifier(isPresented: isPresented, text: text, bottomPadding: bottomPadding))
-    }
-}
-
 // MARK: - 液态玻璃按钮（平常态 / 选中态）
 
 /// 选中/激活态的玻璃胶囊：直接用系统玻璃材质（可选强调色轻染），不手绘白雾、高光渐变或投影。

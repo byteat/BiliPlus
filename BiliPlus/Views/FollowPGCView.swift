@@ -8,6 +8,8 @@ struct FollowPGCView: View {
     @State private var hasMore = false
     @State private var isLoading = true
     @State private var isLoadingMore = false
+    /// 统一下拉刷新状态（与首页同一套共享实现）
+    @State private var pullState = PullRefreshState()
 
     private var title: String {
         type == 1 ? L10n.t("我的追番", "Following Anime") : L10n.t("我的追剧", "Following Series")
@@ -99,14 +101,16 @@ struct FollowPGCView: View {
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.top, 8)
+            .padding(.top, 8 + pullState.safeAreaExtraInset)
             .padding(.bottom, 30)
+        }
+        .pullToRefresh(state: pullState) {
+            await load(reset: true)
         }
         .background(WallpaperBackground())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: type) { await load(reset: true) }
-        .refreshable { await load(reset: true) }
         .edgeSwipeBack()
     }
 
