@@ -44,12 +44,14 @@
 
 ## 构建
 
+工程使用 `project.yml` 通过 XcodeGen 生成，纯 Xcode 本地构建，不依赖任何 CI / Actions。
+
 ```bash
 xcodegen generate
 open BiliPlus.xcodeproj
 ```
 
-在 Xcode 中选择 `BiliPlus` scheme 与一台 iOS 26 模拟器运行；真机运行需在 Target → Signing & Capabilities 选择自己的 Team 并修改 Bundle ID（默认 `com.byteat.biliplus`）。
+在 Xcode 中选择 `BiliPlus` scheme 与一台 iOS 26 模拟器直接 Run；真机运行需在 Target → Signing & Capabilities 选择自己的 Team 并修改 Bundle ID（默认 `com.byteat.biliplus`）。
 
 新增或删除 Swift 文件后重新运行 `xcodegen generate` 即可（`BiliPlus.xcodeproj` 由工程描述文件生成，不纳入版本管理）。
 
@@ -88,28 +90,6 @@ project.yml                        # XcodeGen 工程描述
 - 登录凭证仅保存在系统钥匙串；WebDAV 密码保存在钥匙串（`com.biliplus.webdav`），不写入日志。
 - 无广告、无跟踪器、无内购。
 - 设置中可清理缓存与搜索历史；完整备份包含全部设置、全部已保存账号的登录凭据（含 SESSDATA、bili_jct、DedeUserID 等实际字段）与当前激活账号，导出文件为明文 JSON，需用户确认后导出/上传，导入前确认覆盖；不包含下载任务或播放记录。旧版仅设置备份仍可导入且不改动当前账号。
-
-## Xcode 本地构建
-
-项目只使用 Xcode 构建，不依赖任何 CI / Actions。版本号来自 `project.yml` 的 `MARKETING_VERSION`（当前 `0.2`）与 `CURRENT_PROJECT_VERSION`（当前 `11`），App 内「设置 → 关于 BiliPlus」直接读取实际构建产物的 `CFBundleShortVersionString` / `CFBundleVersion` 并显示真实 AppIcon。
-
-```bash
-xcodegen generate
-open BiliPlus.xcodeproj
-```
-
-- 模拟器：Xcode 选择 `BiliPlus` scheme 与 iOS 26 模拟器直接 Run。
-- 真机：Target → Signing & Capabilities 选择自己的 Team 并修改 Bundle ID。
-- 未签名 arm64 IPA（AltStore / Sideloadly 自签用）：
-
-```bash
-xcodebuild -project BiliPlus.xcodeproj -scheme BiliPlus -configuration Release \
-  -sdk iphoneos -destination "generic/platform=iOS" -derivedDataPath .build/IPADerivedData \
-  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
-mkdir -p .build/ipa-staging/Payload
-cp -R .build/IPADerivedData/Build/Products/Release-iphoneos/BiliPlus.app .build/ipa-staging/Payload/
-(cd .build/ipa-staging && zip -r -q ../artifacts/BiliPlus-unsigned.ipa Payload)
-```
 
 ## 已知限制
 
