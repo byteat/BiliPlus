@@ -128,7 +128,8 @@ struct DynamicContentView: View {
         }
         .accessibilityIdentifier("dyn-video-row-\(video.bvid)")
         .overlay(alignment: .topLeading) {
-            // 纯几何定位标记（不含 CoverImage，供 UI 测试读取严格 112×68 缩略图框 frame）
+            #if DEBUG
+            // 纯几何定位标记（不含 CoverImage，供 UI 测试读取严格 112×68 缩略图框 frame；Release 不进入无障碍树）
             Color.clear
                 .frame(width: 112, height: 68)
                 .padding(8)
@@ -136,6 +137,7 @@ struct DynamicContentView: View {
                 .accessibilityLabel("视频缩略图框")
                 .accessibilityIdentifier("dyn-video-thumb-box-\(video.bvid)")
                 .allowsHitTesting(false)
+            #endif
         }
     }
 
@@ -600,6 +602,7 @@ private struct DynamicVideoThumb: View {
         let colors = await Task.detached(priority: .userInitiated) {
             Self.sampleEdgeColors(uiImage)
         }.value
+        guard !Task.isCancelled else { return }
         edges = colors
         Self.edgeCache.setObject(EdgeBox(colors), forKey: key)
     }
