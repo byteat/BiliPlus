@@ -513,6 +513,7 @@ struct WatchLaterView: View {
         Task {
             let result = await BiliService.shared.removeFromWatchLater(aid: video.aid)
             if result.ok {
+                WatchLaterStore.shared.setKnown(aid: video.aid, bvid: video.bvid, false)
                 await MainActor.run {
                     withAnimation(reduceMotion ? nil : MotionToken.ui) {
                         videos.removeAll { $0.id == video.id }

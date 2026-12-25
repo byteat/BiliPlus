@@ -84,8 +84,8 @@ struct Comment: Identifiable, Hashable, Decodable {
         var vipFlag = false
         if let vip = try? member?.nestedContainer(keyedBy: VipKeys.self, forKey: .vip) {
             let status = (try? vip.decodeIfPresent(Int.self, forKey: .vipStatus)) ?? (try? vip.decodeIfPresent(Int.self, forKey: .status)) ?? 0
-            let type = (try? vip.decodeIfPresent(Int.self, forKey: .vipType)) ?? (try? vip.decodeIfPresent(Int.self, forKey: .type)) ?? 0
-            vipFlag = status == 1 || type > 0
+            // 只认生效状态：type 仅表示套餐类型，非会员/已过期账号也可能非 0
+            vipFlag = status == 1
         }
         isVip = vipFlag
 

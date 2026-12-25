@@ -181,6 +181,21 @@ struct PlainPickerRow<Value: Hashable>: View {
     let selection: Binding<Value>
     var badgeFor: ((Value) -> Bool)? = nil
 
+    /// 自绘选择弹窗：系统 Menu 会把对勾画在文字前面、宽度固定偏宽且右侧大片留白，
+    /// 无法满足「对勾在文字之后、弹窗按文字收紧」的要求，这里改用锚定在选择胶囊上的 popover。
+    @State private var showOptions = false
+
+    private var selectedOption: (label: String, value: Value)? {
+        options.first { $0.value == selection.wrappedValue }
+    }
+
+    /// 选中值不在当前选项里时直接回显原值（如清晰度列表尚未加载完成），胶囊不留空
+    private var selectedLabel: String {
+        if let selectedOption { return selectedOption.label }
+        if let raw = selection.wrappedValue as? String { return raw }
+        return ""
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
@@ -190,48 +205,83 @@ struct PlainPickerRow<Value: Hashable>: View {
                 }
             }
             Spacer(minLength: 8)
-            Menu {
-                ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-                    Button {
-                        selection.wrappedValue = option.value
-                    } label: {
-                        // 同一个 Button 身份：选中只加对勾，不切换视图分支，避免 Menu 弹出项闪跳
-                        HStack(spacing: 8) {
-                            Text(option.label)
-                            if option.value == selection.wrappedValue {
-                                Image(systemName: "checkmark")
-                            }
-                        }
-                        .foregroundStyle(.primary)
-                    }
-                }
+            Button {
+                showOptions = true
             } label: {
-                HStack(spacing: 4) {
-                    Text(options.first { $0.value == selection.wrappedValue }?.label ?? "")
+                // 选择胶囊：视觉高度约 30pt（字号 15 + 上下 6pt + 微高光描边），外层保留 44pt 命中区；
+                // 文字左侧 18pt、右侧 11pt：文字略向右移，展开提示符靠近文字且不贴右缘，长文案单行缩放不溢出。
+                HStack(spacing: 5) {
+                    Text(selectedLabel)
                         .font(.subheadline)
                         .foregroundStyle(.primary)
-                        .multilineTextAlignment(.center)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let badgeFor, let selected = options.first(where: { $0.value == selection.wrappedValue }), badgeFor(selected.value) {
-                        VipBigBadge(size: 16)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
+                    if let badgeFor, let selected = selectedOption, badgeFor(selected.value) {
+                        VipBigBadge(size: 15)
                     }
                     Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 10, weight: .semibold))
+                        .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.secondary)
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .frame(minWidth: 88, minHeight: 44)
+                .padding(.leading, 18)
+                .padding(.trailing, 11)
+                .padding(.vertical, 6)
                 .glassBadge(.capsule)
-                // Menu 标签会继承根部 .tint(accent) 把文字染成粉色（浅色下对比度不足）；
-                // 显式锁回 primary/secondary 保证浅色与深色下胶囊选项清晰可读
-                .tint(.primary)
+                .frame(minWidth: 88, minHeight: 44)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            // 按钮会继承根部 .tint(accent)，这里锁回主色保证胶囊文字清晰可读
             .tint(.primary)
+            .layoutPriority(1)
+            .accessibilityLabel(title)
+            .accessibilityValue(selectedLabel)
+            .accessibilityIdentifier("picker-\(title)")
+            .popover(isPresented: $showOptions, attachmentAnchor: .point(.bottomTrailing), arrowEdge: .top) {
+                optionList
+                    .presentationCompactAdaptation(.popover)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
+    }
+
+    /// 弹窗内容：宽度按最长选项文字收紧（含选中对勾），对勾放在文字之后，选中行只变强调色不加底色。
+    private var optionList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
+                let isSelected = option.value == selection.wrappedValue
+                Button {
+                    selection.wrappedValue = option.value
+                    showOptions = false
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(option.label)
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        if let badgeFor, badgeFor(option.value) {
+                            VipBigBadge(size: 14)
+                        }
+                        if isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(SettingsStore.shared.accent.color)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                    .frame(minHeight: 38)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(option.label)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityIdentifier("picker-option-\(option.label)")
+            }
+        }
+        .padding(.vertical, 6)
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 

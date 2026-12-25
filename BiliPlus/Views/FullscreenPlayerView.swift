@@ -15,6 +15,7 @@ struct FullscreenPlayerView: View {
     @State private var controlsVisible = true
     @State private var showMore = false
     @State private var showDanmakuSettings = false
+    @State private var showSubtitleSettings = false
     @State private var downloadRequest: DownloadRequest?
     @State private var notice: String?
     /// 上下滑调亮度前的原始亮度，离开全屏时恢复
@@ -25,6 +26,8 @@ struct FullscreenPlayerView: View {
     @State private var enteredLandscape = false
 
     private var player: AVPlayer { PlayerStore.shared.player }
+    /// 全屏更多面板内容实测高度：只在内容超过可用高度时滚动，内容少时保持贴合内容
+    @State private var moreMenuContentHeight: CGFloat = 0
     private var position: Double { isScrubbing ? scrubValue : (pendingSeekTarget ?? PlayerStore.shared.position) }
     private var currentCID: Int { PlayerStore.shared.selectedPageID ?? (video.cid > 0 ? video.cid : (video.pages.first?.cid ?? 0)) }
 
@@ -33,6 +36,20 @@ struct FullscreenPlayerView: View {
             Color.black.ignoresSafeArea()
             SystemPlayerView(player: player, allowsPiP: false)
                 .ignoresSafeArea()
+
+            // 弹幕层与字幕层：与详情页共用 PlayerStore 中的弹幕/字幕数据与 AVPlayer 时钟，
+            // 进入全屏不重建、不丢弹幕；关闭弹幕/字幕时对应层不渲染。
+            DanmakuOverlay(items: PlayerStore.shared.danmakuItems, time: PlayerStore.shared.danmakuTime)
+                .allowsHitTesting(SettingsStore.shared.danmakuTapEnabled)
+            if SettingsStore.shared.subtitleEnabled, !PlayerStore.shared.subtitleLines.isEmpty {
+                VStack {
+                    Spacer()
+                    SubtitleOverlay(lines: PlayerStore.shared.subtitleLines, position: position)
+                        .padding(.bottom, 60)
+                        .padding(.horizontal, 20)
+                }
+                .allowsHitTesting(false)
+            }
 
             // 手势层放在控件层之下：与详情页 PlayerView 共用 PlayerGestureCatcher，
             // 按钮/进度条/菜单在上方优先接收触摸；横竖屏都用当前布局尺寸换算坐标。
@@ -174,16 +191,20 @@ struct FullscreenPlayerView: View {
             }
 
             if showMore {
-                // 菜单只覆盖自身区域：打开时顶部退出、中间播放/快进按钮仍可直接点击
-                VStack {
-                    Spacer()
-                    HStack {
-                        Spacer()
-                        fullscreenMoreMenu
+                // 菜单只覆盖自身区域：打开时顶部退出、中间播放/快进按钮仍可直接点击。
+                // 高度按当前可用屏幕尺寸封顶（横屏可用高度有限），超出部分在面板内滚动，不再顶出屏幕上沿。
+                GeometryReader { geo in
+                    let maxMenuHeight = max(160, geo.size.height - 66 - 8)
+                    VStack {
+                        Spacer(minLength: 0)
+                        HStack {
+                            Spacer(minLength: 0)
+                            fullscreenMoreMenu(maxHeight: maxMenuHeight)
+                        }
                     }
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 66)
                 }
-                .padding(.trailing, 16)
-                .padding(.bottom, 66)
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.90, anchor: .bottomTrailing)))
             }
 
@@ -207,6 +228,9 @@ struct FullscreenPlayerView: View {
         .contentShape(Rectangle())
         .sheet(isPresented: $showDanmakuSettings) {
             NavigationStack { DanmakuSettingsView() }
+        }
+        .sheet(isPresented: $showSubtitleSettings) {
+            SubtitleSettingsSheet()
         }
         .sheet(item: $downloadRequest) { DownloadQualitySheet(request: $0) }
         .animation(reduceMotion ? nil : MotionToken.menu, value: showMore)
@@ -348,7 +372,37 @@ struct FullscreenPlayerView: View {
 
     // MARK: - 全屏更多菜单
 
-    private var fullscreenMoreMenu: some View {
+    /// 更多面板：内容高度小于可用高度时保持内容高度；超过时固定为可用高度并在面板内滚动
+    private func fullscreenMoreMenu(maxHeight: CGFloat) -> some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            fullscreenMoreMenuContent
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear.preference(key: FullscreenMoreMenuHeightKey.self, value: proxy.size.height)
+                    }
+                )
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(width: 248)
+        .frame(height: min(max(moreMenuContentHeight > 0 ? moreMenuContentHeight : maxHeight, 1), maxHeight))
+        .appGlass(.card)
+        .accessibilityIdentifier("fullscreen-more-menu")
+        .onPreferenceChange(FullscreenMoreMenuHeightKey.self) { height in
+            if abs(height - moreMenuContentHeight) > 0.5 { moreMenuContentHeight = height }
+        }
+    }
+
+    private var subtitleDetail: String {
+        guard SettingsStore.shared.subtitleEnabled else { return "关" }
+        let tracks = PlayerStore.shared.subtitleTracks
+        let wanted = PlayerStore.shared.subtitleTrackID
+        if let track = tracks.first(where: { $0.id == wanted }) ?? tracks.first(where: { $0.lan.hasPrefix("zh") }) ?? tracks.first {
+            return track.label
+        }
+        return "开"
+    }
+
+    private var fullscreenMoreMenuContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
                 PlayerStore.shared.showDanmaku.toggle()
@@ -385,13 +439,14 @@ struct FullscreenPlayerView: View {
             .buttonStyle(.plain)
 
             Button {
-                SettingsStore.shared.subtitleEnabled.toggle()
-                flash(SettingsStore.shared.subtitleEnabled ? "字幕已开启" : "字幕已关闭")
+                showMore = false
+                showSubtitleSettings = true
             } label: {
                 fsRow(symbol: SettingsStore.shared.subtitleEnabled ? "captions.bubble.fill" : "captions.bubble",
-                      title: "字幕设置", detail: SettingsStore.shared.subtitleEnabled ? "开" : "关", chevron: false)
+                      title: "字幕设置", detail: subtitleDetail, chevron: true)
             }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("fullscreen-more-subtitle")
 
             Divider().padding(.vertical, 4)
 
@@ -424,9 +479,7 @@ struct FullscreenPlayerView: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .frame(width: 248)
-        .appGlass(.card)
-        .accessibilityIdentifier("fullscreen-more-menu")
+        .frame(width: 248, alignment: .leading)
     }
 
     @State private var expandedRow: String?
@@ -562,5 +615,14 @@ struct FullscreenPlayerView: View {
             try? await Task.sleep(for: .seconds(1.6))
             if notice == text { notice = nil }
         }
+    }
+}
+
+
+/// 全屏更多面板内容高度测量
+private struct FullscreenMoreMenuHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }

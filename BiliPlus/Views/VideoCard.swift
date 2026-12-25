@@ -23,13 +23,8 @@ struct VideoCard: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressableButtonStyle())
-        // 长按视频卡片：屏蔽 UP 主 / 添加到稍后再看 / 分享 / B 站官方 AI 总结 / 复制 BV 号
+        // 长按视频卡片：添加到稍后再看 / 分享 / B 站官方 AI 总结 / 复制 BV 号 / 屏蔽 UP 主（最下）
         .contextMenu {
-            Button(role: .destructive) {
-                showBlockConfirm = true
-            } label: {
-                Label("屏蔽 UP 主", systemImage: "hand.raised.fill")
-            }
             if let onRemoveFromWatchLater {
                 Button(role: .destructive) {
                     onRemoveFromWatchLater()
@@ -57,6 +52,12 @@ struct VideoCard: View {
                 copyBVID()
             } label: {
                 Label("复制 BV 号", systemImage: "doc.on.doc")
+            }
+            // 屏蔽 UP 主是不可撤销的破坏性操作，放在菜单最底部，避免误触
+            Button(role: .destructive) {
+                showBlockConfirm = true
+            } label: {
+                Label("屏蔽 UP 主", systemImage: "hand.raised.fill")
             }
         }
         .confirmationDialog("屏蔽这个 UP 主？", isPresented: $showBlockConfirm, titleVisibility: .visible) {
@@ -104,7 +105,7 @@ struct VideoCard: View {
             return
         }
         Task { @MainActor in
-            let result = await BiliService.shared.addToWatchLater(aid: video.aid, bvid: video.bvid)
+            let result = await WatchLaterStore.shared.add(aid: video.aid, bvid: video.bvid)
             NSLog("%@", "[VideoCard] watchlater aid=\(video.aid) bvid=\(video.bvid) ok=\(result.ok) message=\(result.message)")
             showNotice(result.message)
         }

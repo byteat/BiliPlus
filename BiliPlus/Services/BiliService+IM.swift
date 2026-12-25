@@ -165,14 +165,16 @@ extension BiliService {
             for item in dicts {
                 guard let key = Self.stringValue(item["msg_key"]) ?? Self.stringValue(item["msg_seqno"]), !key.isEmpty else { continue }
                 let msgType = Self.intValue(item["msg_type"])
+                let senderUID = Self.intValue(item["sender_uid"]) ?? 0
                 let text = Self.imDisplayText(from: Self.stringValue(item["content"]), msgType: msgType)
                 guard !text.isEmpty else { continue }
                 result.append(IMMessage(
                     id: key,
-                    senderUID: Self.intValue(item["sender_uid"]) ?? 0,
+                    senderUID: senderUID,
                     timestamp: Self.intValue(item["timestamp"]) ?? 0,
                     text: text,
-                    seqno: Self.intValue(item["msg_seqno"]) ?? 0
+                    seqno: Self.intValue(item["msg_seqno"]) ?? 0,
+                    isSystemTip: Self.isIMSystemTip(msgType: msgType, senderUID: senderUID, text: text)
                 ))
             }
             return result.sorted { $0.timestamp < $1.timestamp }
@@ -236,7 +238,7 @@ extension BiliService {
             )
             guard envelope.code == 0, let card = envelope.data?.card else { return nil }
             let level = card.levelInfo?.currentLevel ?? 0
-            let isVip = (card.vip?.status ?? 0) == 1 || (card.vip?.type ?? 0) > 0
+            let isVip = (card.vip?.status ?? 0) == 1
             return AuthorBadge(level: level, isVip: isVip)
         } catch {
             return nil
@@ -349,6 +351,14 @@ extension BiliService {
             .replacingOccurrences(of: "\n", with: " ")
             .replacingOccurrences(of: "\r", with: " ")
         return text.count > limit ? String(text.prefix(limit)) + "…" : text
+    }
+
+    /// 是否私信系统提示：msg_type 18（系统提示）/ 10（系统消息）、发送者为 0，或正文是平台固定提示语。
+    /// 这类消息由平台插入，不是对话气泡，界面需要居中展示。
+    static func isIMSystemTip(msgType: Int?, senderUID: Int, text: String) -> Bool {
+        if msgType == 18 || msgType == 10 || senderUID == 0 { return true }
+        let hints = ["对方关注或回复你之前", "对方主动回复或关注你前", "你只能发送1条文字消息", "你只能发送一条文字消息"]
+        return hints.contains { text.contains($0) }
     }
 
     /// 私信消息正文：兼容纯文本、{"content":"…"}、{"title":…,"text":…}、分段文本数组等结构；解析不出时按消息类型给占位。

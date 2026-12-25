@@ -274,6 +274,7 @@ struct ChatView: View {
     @State private var errorText = ""
     @State private var showEmoji = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     private let quickEmojis = ["😀", "😂", "🥰", "😎", "🤔", "😭", "👍", "🎉", "❤️", "🔥", "👏", "🙏", "✨", "😅", "🤣", "😍", "🥳", "😴", "🤝", "💯", "🌹", "🍺", "☕️", "🐱"]
 
@@ -314,13 +315,49 @@ struct ChatView: View {
 
             composer
         }
+        // 整页（含输入栏下方底部安全区）都透出自定义壁纸/系统背景，不再由 .bar 实底截出黑色底部
+        .background(WallpaperBackground())
         .navigationTitle(session.name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .edgeSwipeBack()
     }
 
+    @ViewBuilder
     private func bubble(_ message: IMMessage) -> some View {
+        if message.isSystemTip {
+            systemTip(message)
+        } else {
+            chatBubble(message)
+        }
+    }
+
+    /// 系统提示（如「对方关注或回复你之前，你只能发送1条文字消息」）：整行居中、中性浅胶囊，
+    /// 不再是靠左的聊天气泡；浅色为极浅中性填充，深色为 8% 白，避免压暗过深。
+    private func systemTip(_ message: IMMessage) -> some View {
+        Text(message.text)
+            .font(.caption)
+            // 小字（≤17pt）需 ≥4.5:1 对比度：secondary 在浅色浅胶囊上仅 3.11:1，
+            // 改为 primary 75%（浅色约 8:1、深色约 10:1），仍弱于聊天气泡正文，不抢层级
+            .foregroundStyle(Color.primary.opacity(0.75))
+            .multilineTextAlignment(.center)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
+            .background {
+                if reduceTransparency {
+                    Capsule().fill(Color(uiColor: .secondarySystemGroupedBackground))
+                } else {
+                    Capsule().fill(Color.primary.opacity(colorScheme == .dark ? 0.08 : 0.05))
+                }
+            }
+            .overlay(Capsule().stroke(Color(uiColor: .separator).opacity(0.55), lineWidth: 0.5))
+            .frame(maxWidth: .infinity, alignment: .center)
+            .padding(.vertical, 2)
+            .accessibilityElement(children: .combine)
+    }
+
+    private func chatBubble(_ message: IMMessage) -> some View {
         let isMine = message.senderUID == selfUID
         let bubbleShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return HStack {
@@ -418,7 +455,6 @@ struct ChatView: View {
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .background(.bar)
         }
     }
 
@@ -447,8 +483,35 @@ struct ChatView: View {
         }
     }
 
+    /// 仅 Debug 截图走查用（--screenshot-chat-demo）：不联网，用固定样例展示气泡与系统提示排版。
+    /// Release 构建不编译样例消息，也不解析该参数。
+    private var isDemoScreenshot: Bool {
+        #if DEBUG
+        return ProcessInfo.processInfo.arguments.contains("--screenshot-chat-demo")
+        #else
+        return false
+        #endif
+    }
+
+    #if DEBUG
+    private func loadDemoMessages() {
+        messages = [
+            IMMessage(id: "demo-tip", senderUID: 0, timestamp: 0, text: "对方关注或回复你之前，你只能发送1条文字消息", seqno: 0, isSystemTip: true),
+            IMMessage(id: "demo-peer", senderUID: session.talkerID, timestamp: Int(Date().timeIntervalSince1970) - 120, text: "你好，这个视频的背景音乐是什么？", seqno: 1),
+            IMMessage(id: "demo-mine", senderUID: selfUID, timestamp: Int(Date().timeIntervalSince1970) - 60, text: "是《千年幻想乡》，简介里有写～", seqno: 2),
+        ]
+        isLoading = false
+    }
+    #endif
+
     @MainActor
     private func load() async {
+        #if DEBUG
+        if isDemoScreenshot {
+            loadDemoMessages()
+            return
+        }
+        #endif
         guard AccountStore.shared.isSignedIn else {
             isLoading = false
             return

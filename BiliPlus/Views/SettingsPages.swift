@@ -1027,10 +1027,18 @@ struct DownloadSettingsView: View {
     @State private var qualitiesLoaded = false
 
     private var qualityOptions: [(label: String, value: String)] {
-        guard qualitiesLoaded, !availableQualities.isEmpty else {
-            return [("720P", "720P"), ("480P", "480P"), ("360P", "360P")]
+        var options: [(label: String, value: String)]
+        if qualitiesLoaded, !availableQualities.isEmpty {
+            options = availableQualities.map { ($0.label, $0.label) }
+        } else {
+            options = [("1080P", "1080P"), ("720P", "720P"), ("480P", "480P"), ("360P", "360P")]
         }
-        return availableQualities.map { ($0.label, $0.label) }
+        // 当前保存值不在选项里时也作为一项保留，胶囊始终有内容可显示
+        let current = SettingsStore.shared.downloadQuality
+        if !current.isEmpty, !options.contains(where: { $0.value == current }) {
+            options.append((current, current))
+        }
+        return options
     }
 
     var body: some View {
@@ -1082,8 +1090,20 @@ struct DownloadSettingsView: View {
                 qualitiesLoaded = false
                 return
             }
-            availableQualities = stream.qualities.sorted { $0.qn > $1.qn }
+            let sorted = stream.qualities.sorted { $0.qn > $1.qn }
+            availableQualities = sorted
             qualitiesLoaded = true
+            // 接口返回的清晰度名称带后缀（如「720P 高清」），旧设置值可能是不带后缀的「720P」：
+            // 按 qn 对齐到当前接口的真实名称，既让胶囊显示正确选项，也让下载时能按名称匹配到同一档 qn。
+            let current = SettingsStore.shared.downloadQuality
+            if !current.isEmpty, !sorted.contains(where: { $0.label == current }) {
+                let canonicalQNs = [127, 126, 125, 120, 116, 112, 80, 74, 64, 32, 16, 6]
+                if let canonical = canonicalQNs.first(where: { BiliService.qualityLabel($0) == current }),
+                   let match = sorted.first(where: { $0.qn == canonical }) {
+                    SettingsStore.shared.downloadQuality = match.label
+                    NSLog("%@", "[DownloadSettings] quality \(current) -> \(match.label) qn=\(match.qn)")
+                }
+            }
         }
     }
 }

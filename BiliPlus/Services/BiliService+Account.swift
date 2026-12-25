@@ -440,8 +440,9 @@ extension BiliService {
                 coins = Int(data.money ?? 0)
                 exp = data.levelInfo?.currentExp ?? 0
                 nextExp = data.levelInfo?.nextExp ?? 0
-                isVip = (data.vipStatus ?? 0) == 1 || (data.vipType ?? 0) > 0
-                    || (data.vip?.status ?? 0) == 1 || (data.vip?.type ?? 0) > 0
+                // 只认生效状态：nav 的 vipStatus / vip.status 为 1 才是大会员；
+                // vipType 仅表示套餐类型（过期/非会员账号也可能非 0），不能单独据此显示「大会员」
+                isVip = (data.vipStatus ?? 0) == 1 || (data.vip?.status ?? 0) == 1
                 NSLog("%@", "[Account] nav mid=\(mid) level=\(level) exp=\(exp)/\(nextExp) vipStatus=\(data.vipStatus ?? -1) vipType=\(data.vipType ?? -1) isVip=\(isVip)")
             }
         } catch {
@@ -556,6 +557,27 @@ extension BiliService {
 
     func watchLaterVideos() async -> [Video] {
         await watchLaterPage().videos
+    }
+
+    /// 查询单个视频是否在稍后再看：逐页读取 `/x/v2/history/toview/web`（每页 20 条，最多 100 页 = 2000 条），
+    /// 找到即返回 true；确认翻完仍没有返回 false；未登录、接口失败或超过翻页上限返回 nil
+    /// （调用方不得当作「不在列表」，WatchLaterStore 对 nil 不做加入/移出，避免重复加入）。
+    func watchLaterContains(aid: Int, bvid: String) async -> Bool? {
+        guard CredentialStore.current != nil else { return nil }
+        guard aid > 0 || !bvid.isEmpty else { return nil }
+        let maxPages = 100
+        for page in 1...maxPages {
+            let result = await watchLaterPage(page: page, keyword: "", pageSize: 20)
+            if result.failed { return nil }
+            if result.videos.contains(where: { item in
+                (aid > 0 && item.aid == aid) || (!bvid.isEmpty && item.bvid == bvid)
+            }) {
+                return true
+            }
+            if !result.hasMore { return false }
+        }
+        NSLog("%@", "[WatchLater] contains unknown: exceeded \(maxPages) pages aid=\(aid) bvid=\(bvid)")
+        return nil
     }
 
     /// 用户收藏夹列表（`/x/v3/fav/folder/created/list-all`；公开收藏夹无需登录即可读取）

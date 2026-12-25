@@ -32,3 +32,89 @@ struct SubtitleOverlay: View {
         .allowsHitTesting(false)
     }
 }
+
+/// 字幕设置面板：显示开关、字幕轨道（自动优先中文 / 具体语言或 AI 字幕）、字号。
+/// 由视频详情页与全屏播放器的「更多」菜单共同打开；轨道列表来自当前分 P 的 player/v2 字幕信息。
+struct SubtitleSettingsSheet: View {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Toggle("显示字幕", isOn: settingsBinding(\.subtitleEnabled))
+                        .tint(SettingsStore.shared.accent.color)
+                } footer: {
+                    Text("开启后，视频有字幕轨道时在画面底部显示")
+                }
+
+                Section {
+                    trackRow(title: "自动（优先中文）", selected: PlayerStore.shared.subtitleTrackID == nil) {
+                        PlayerStore.shared.subtitleTrackID = nil
+                    }
+                    ForEach(PlayerStore.shared.subtitleTracks) { track in
+                        trackRow(
+                            title: track.label + (track.isAIGenerated ? "（AI 生成）" : ""),
+                            selected: PlayerStore.shared.subtitleTrackID == track.id
+                        ) {
+                            PlayerStore.shared.subtitleTrackID = track.id
+                        }
+                    }
+                    if PlayerStore.shared.subtitleTracks.isEmpty {
+                        Text("该视频暂无可用字幕轨道")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } header: {
+                    Text("字幕轨道")
+                }
+
+                Section {
+                    HStack {
+                        Text("字幕字号")
+                        Spacer()
+                        Text("\(Int(SettingsStore.shared.subtitleSize)) pt")
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                    Slider(value: settingsBinding(\.subtitleSize), in: 12...28, step: 1)
+                        .tint(SettingsStore.shared.accent.color)
+                        .accessibilityLabel("字幕字号")
+                } header: {
+                    Text("字幕大小")
+                }
+            }
+            .navigationTitle("字幕设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .accessibilityIdentifier("subtitle-settings-sheet")
+    }
+
+    private func trackRow(title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.leading)
+                Spacer(minLength: 8)
+                if selected {
+                    Image(systemName: "checkmark")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SettingsStore.shared.accent.color)
+                }
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}

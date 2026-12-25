@@ -236,7 +236,7 @@ extension BiliService {
                        let desc = ov.desc, !desc.isEmpty {
                         officialVerify = OfficialVerifyInfo(type: type, desc: desc)
                     }
-                    isVip = (card.vip?.status ?? 0) == 1 || (card.vip?.type ?? 0) > 0
+                    isVip = (card.vip?.status ?? 0) == 1
                 }
             } catch {
                 // fallback 到传入的信息
@@ -268,7 +268,7 @@ extension BiliService {
                         let desc = ov.spliceTitle ?? ov.desc ?? ""
                         if !desc.isEmpty { officialVerify = OfficialVerifyInfo(type: type, desc: desc) }
                     }
-                    if let vip = card.vip { isVip = (vip.status ?? 0) == 1 || (vip.type ?? 0) > 0 }
+                    if let vip = card.vip { isVip = (vip.status ?? 0) == 1 }
                     for tag in card.spaceTag ?? [] {
                         let title = tag.title ?? ""
                         guard !title.isEmpty else { continue }
@@ -395,7 +395,7 @@ extension BiliService {
             )
             guard envelope.code == 0, let card = envelope.data?.card else { return nil }
             let level = card.levelInfo?.currentLevel ?? 0
-            let isVip = (card.vip?.status ?? 0) == 1 || (card.vip?.type ?? 0) > 0
+            let isVip = (card.vip?.status ?? 0) == 1
             var official: OfficialVerifyInfo?
             if let ov = card.officialVerify, let type = ov.type, type >= 0,
                let desc = ov.desc, !desc.isEmpty {

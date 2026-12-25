@@ -17,6 +17,7 @@ enum Route: Hashable {
     case favoriteFolder(id: Int, title: String)
     case bangumi(BangumiItem)
     case messages
+    case chat(IMSession)
     case dynamic(DynamicItem)
     case dynamicVote(DynamicVoteInfo)
     case followingPGC

@@ -28,6 +28,12 @@ struct VideoDetailView: View {
     @State private var toast: String?
     @State private var actionInFlight = false
     @State private var related: [Video] = []
+    /// 相关推荐待展示队列（首屏 8 条之后的部分，随滚动分批追加）
+    @State private var relatedPool: [Video] = []
+    @State private var relatedSeenIDs: Set<String> = []
+    @State private var relatedExemptMids: Set<Int> = []
+    @State private var isLoadingMoreRelated = false
+    @State private var relatedExhausted = false
     @State private var aiConclusion: AIConclusion?
     @State private var favoritePickerTarget: FavoritePickerTarget?
     @State private var showShareSheet = false
@@ -42,9 +48,9 @@ struct VideoDetailView: View {
     @State private var collapsedVideo = false
     @State private var showPages = false
     @State private var showDanmakuSettings = false
+    @State private var showSubtitleSettings = false
     @State private var downloadRequest: DownloadRequest?
     @State private var savingCover = false
-    @State private var inWatchLater = false
     /// 当前在看人数（/x/player/online/total 的 data.total），nil 时不显示
     @State private var onlineCount: String?
     @State private var commentSortLabel = "最热"
@@ -60,6 +66,10 @@ struct VideoDetailView: View {
 
     private var isAX: Bool { dynamicTypeSize.isAccessibilitySize }
     private var displayed: Video { fetched ?? video }
+    /// 稍后再看真实状态：由 WatchLaterStore 统一查询/更新，详情页、播放器菜单与列表共用
+    private var inWatchLater: Bool {
+        WatchLaterStore.shared.state(aid: displayed.aid, bvid: displayed.bvid) ?? false
+    }
 
     /// 状态栏安全区高度：即使本页 `.ignoresSafeArea(.container, edges: .top)` 让背景铺满状态栏，
     /// 仍要从窗口读取真实 top inset 让顶部标题栏落在状态栏下方（GeometryReader 此时 inset 为 0）。
@@ -167,6 +177,9 @@ struct VideoDetailView: View {
             NavigationStack {
                 DanmakuSettingsView()
             }
+        }
+        .sheet(isPresented: $showSubtitleSettings) {
+            SubtitleSettingsSheet()
         }
         .sheet(item: $downloadRequest) { request in
             DownloadQualitySheet(request: request)
@@ -336,18 +349,31 @@ struct VideoDetailView: View {
 
             let list = await fetchedRelated
             if !list.isEmpty {
-                var base = list.filter { $0.bvid != currentBVID && $0.id != currentID }
+                let base = list.filter { $0.bvid != currentBVID && $0.id != currentID }
                 let exemptMids = await fetchedExemptMids
                 let filtered = await MainActor.run { RecommendFilter.apply(base, exemptMids: exemptMids, logTag: "Related") }
-                // 过滤后为空则保留原列表（前 8 条），避免相关推荐区消失
+                // 过滤后为空则保留原列表，避免相关推荐区消失
                 if filtered.isEmpty {
-                    base = Array(base.prefix(8))
-                    related = base
                     NSLog("%@", "[Related] filter produced empty; kept original count=\(base.count)")
-                } else {
-                    related = Array(filtered.prefix(8))
                 }
+                let pool = filtered.isEmpty ? base : filtered
+                var seen: Set<String> = [currentBVID]
+                let unique = pool.filter { seen.insert($0.id).inserted }
+                let firstBatch = Array(unique.prefix(8))
+                relatedExemptMids = exemptMids
+                // 已展示集合只含首屏 8 条 + 当前视频；待展示余量不能提前算作已见，否则追加时会被全部去重跳过
+                relatedSeenIDs = Set(firstBatch.map(\.id)).union([currentBVID])
+                related = firstBatch
+                relatedPool = Array(unique.dropFirst(8))
+                // 不按余量是否为空提前判定结束：即使首屏过滤后可用余量 ≤8 条，末尾卡片出现时仍要走
+                // 「以最后一条推荐为种子再拉取」路径；只有追加结果为空时才置 relatedExhausted，之后不再请求。
+                relatedExhausted = false
+                NSLog("%@", "[Related] initial total=\(unique.count) shown=\(related.count) pending=\(relatedPool.count)")
             }
+        }
+        // 稍后再看：进入详情时向服务端确认真实在库状态（不默认显示未加入）
+        .task(id: "\(displayed.aid)-\(displayed.bvid)") {
+            await WatchLaterStore.shared.refresh(aid: displayed.aid, bvid: displayed.bvid)
         }
         .task(id: toast) {
             // toast 自动消失：2.2 秒后清空，transition 由 .animation(value:) 驱动
@@ -772,10 +798,7 @@ struct VideoDetailView: View {
             HStack(spacing: 0) {
                 quickAction(inWatchLater ? "稍后再看 ✓" : "稍后再看", symbol: "clock", label: inWatchLater ? "移出稍后再看" : "稍后再看") {
                     Task {
-                        let result: ActionResult = inWatchLater
-                            ? await BiliService.shared.removeFromWatchLater(aid: displayed.aid)
-                            : await BiliService.shared.addToWatchLater(aid: displayed.aid, bvid: displayed.bvid)
-                        if result.ok { inWatchLater.toggle() }
+                        let result = await WatchLaterStore.shared.toggle(aid: displayed.aid, bvid: displayed.bvid)
                         toast = result.message
                         closeMoreMenu()
                     }
@@ -873,6 +896,16 @@ struct VideoDetailView: View {
             }
             .buttonStyle(.plain)
 
+            Button {
+                closeMoreMenu()
+                showSubtitleSettings = true
+            } label: {
+                menuRow(symbol: SettingsStore.shared.subtitleEnabled ? "captions.bubble.fill" : "captions.bubble",
+                        title: "字幕设置", detail: subtitleMenuDetail, chevron: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("more-row-subtitle")
+
             Menu {
                 Button("关闭定时") { PlayerStore.shared.scheduleSleep(minutes: nil); toast = "已关闭定时" }
                 ForEach([15, 30, 60], id: \.self) { minutes in
@@ -934,6 +967,17 @@ struct VideoDetailView: View {
         .padding(.bottom, 12)
         .frame(width: 264)
         .appGlass(.card)
+    }
+
+    /// 更多面板「字幕设置」右侧摘要：关闭 / 当前生效轨道名称 / 开
+    private var subtitleMenuDetail: String {
+        guard SettingsStore.shared.subtitleEnabled else { return "关" }
+        let tracks = PlayerStore.shared.subtitleTracks
+        let wanted = PlayerStore.shared.subtitleTrackID
+        if let track = tracks.first(where: { $0.id == wanted }) ?? tracks.first(where: { $0.lan.hasPrefix("zh") }) ?? tracks.first {
+            return track.label
+        }
+        return "开"
     }
 
     private var sleepDetail: String? {
@@ -1457,11 +1501,76 @@ struct VideoDetailView: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 12)], spacing: 16) {
                 ForEach(related) { video in
                     VideoCard(video: video)
+                        // 流式刷新：靠近末尾的卡片进入懒加载网格时预取下一批推荐
+                        .task(id: video.id) { await loadMoreRelatedIfNeeded(after: video) }
                 }
             }
             // 相关推荐网格底边即滚动底边，滚到底时最后一行卡片紧贴屏幕物理底边
             .id("detail-bottom")
+
+            if isLoadingMoreRelated {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("正在加载更多推荐…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                .accessibilityIdentifier("related-loading-more")
+            } else if relatedExhausted, related.count > 8 {
+                Text("没有更多推荐了")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .accessibilityIdentifier("related-end")
+            }
         }
+    }
+
+    /// 相关推荐流式加载：末尾 4 条内的卡片出现时追加下一批（每次 8 条）。
+    /// 数据来源：首屏 `/x/web-interface/archive/related` 返回但未展示的余量；余量用完后以当前最后一条推荐为种子
+    /// 再请求同一接口，按「当前视频 + 已展示视频」去重并应用推荐过滤，直到接口不再返回新内容。
+    @MainActor
+    private func loadMoreRelatedIfNeeded(after video: Video) async {
+        guard tab == .detail, !related.isEmpty, !relatedExhausted, !isLoadingMoreRelated else { return }
+        guard let index = related.firstIndex(where: { $0.id == video.id }) else { return }
+        guard index >= related.count - 4 else { return }
+        isLoadingMoreRelated = true
+        defer { isLoadingMoreRelated = false }
+        let batchSize = 8
+        var fresh: [Video] = []
+        // 最多两轮来源：本地待展示池 → 以当前末尾推荐为种子再取相关推荐
+        var attempts = 0
+        while fresh.count < batchSize, attempts < 2 {
+            attempts += 1
+            if relatedPool.isEmpty {
+                guard let seed = related.last, seed.aid > 0 else { break }
+                let more = await BiliService.shared.relatedVideos(aid: seed.aid)
+                guard !Task.isCancelled else { return }
+                let filtered = RecommendFilter.apply(more, exemptMids: relatedExemptMids, logTag: "RelatedMore")
+                relatedPool = filtered.isEmpty ? more : filtered
+                NSLog("%@", "[Related] fetch seedAid=\(seed.aid) returned=\(more.count) usable=\(relatedPool.count)")
+            }
+            while fresh.count < batchSize, !relatedPool.isEmpty {
+                let candidate = relatedPool.removeFirst()
+                if candidate.id == displayed.id || candidate.bvid == displayed.bvid { continue }
+                guard relatedSeenIDs.insert(candidate.id).inserted else { continue }
+                fresh.append(candidate)
+            }
+            if fresh.isEmpty { break }
+        }
+        if fresh.isEmpty {
+            relatedExhausted = true
+            NSLog("%@", "[Related] exhausted total=\(related.count)")
+            return
+        }
+        // 已从待展示池取出并写入已展示集合，直接追加；此处不再因任务取消丢弃 fresh，避免已取出的条目丢失
+        withAnimation(reduceMotion ? nil : MotionToken.ui) {
+            related.append(contentsOf: fresh)
+        }
+        NSLog("%@", "[Related] appended=\(fresh.count) total=\(related.count) pending=\(relatedPool.count)")
     }
 
     private var downloadTask: DownloadTask? {

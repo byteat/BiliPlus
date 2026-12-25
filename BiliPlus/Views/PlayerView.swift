@@ -13,7 +13,6 @@ struct PlayerView: View {
     private var player: AVPlayer { PlayerStore.shared.player }
     @State private var timeObserver: Any?
     @State private var danmakuObserver: Any?
-    @State private var danmakuTime: Double = 0
     @State private var lastProgressSave: Date = .distantPast
     @State private var selectedQuality = SettingsStore.shared.defaultQuality
     @State private var qualities: [PlayQuality] = [
@@ -28,9 +27,7 @@ struct PlayerView: View {
     @State private var playbackStarted = false
     @State private var loadWatchdog: Task<Void, Never>?
     @State private var loadGeneration = 0
-    @State private var inWatchLater = false
     @State private var actionNotice: String?
-    @State private var danmakuItems: [DanmakuItem] = []
     @State private var danmakuRefreshing = false
     @State private var downloadRequest: DownloadRequest?
     @State private var sponsorSegments: [SponsorSegment] = []
@@ -44,7 +41,6 @@ struct PlayerView: View {
     @State private var showReport = false
     @State private var reportReason = 6
     @State private var reportDetail = ""
-    @State private var subtitleLines: [SubtitleLine] = []
     @State private var streamRetryCount = 0
     /// 仅测试用启动参数 --force-muxed-play：直接走 html5 合流播放分支，验证 muxed 时长回填
     @State private var preferMuxed = ProcessInfo.processInfo.arguments.contains("--force-muxed-play")
@@ -66,12 +62,22 @@ struct PlayerView: View {
         PlayerStore.shared.selectedPageID ?? video.cid
     }
 
+    /// 稍后再看真实状态（与服务端同步，跨菜单/详情页共用）
+    private var inWatchLater: Bool {
+        WatchLaterStore.shared.state(aid: video.aid, bvid: video.bvid) ?? false
+    }
+
     private var currentQualityLabel: String {
         qualities.first { $0.qn == selectedQuality }?.label ?? "1080P"
     }
 
     private var streamTaskKey: String {
         "\(currentCID)-\(selectedQuality)-\(pgcEpisode?.id ?? 0)-\(audioQuality)"
+    }
+
+    /// 字幕加载任务键：分 P、开关或所选轨道变化时重新加载
+    private var subtitleTaskKey: String {
+        "\(currentCID)-\(SettingsStore.shared.subtitleEnabled ? 1 : 0)-\(PlayerStore.shared.subtitleTrackID ?? "auto")"
     }
 
     private var reportSheet: some View {
@@ -158,13 +164,14 @@ struct PlayerView: View {
             // 3. 弹幕层与字幕层（叠加在系统播放器之上；弹幕仅在首帧真正开始播放后渲染）
             if !streamError {
                 if playbackStarted {
-                    DanmakuOverlay(items: danmakuItems, time: danmakuTime)
+                    // 弹幕数据与时钟放在 PlayerStore：全屏播放器复用同一份，进入/退出全屏都不丢弹幕
+                    DanmakuOverlay(items: PlayerStore.shared.danmakuItems, time: PlayerStore.shared.danmakuTime)
                         .allowsHitTesting(SettingsStore.shared.danmakuTapEnabled)
                 }
-                if SettingsStore.shared.subtitleEnabled, !subtitleLines.isEmpty {
+                if SettingsStore.shared.subtitleEnabled, !PlayerStore.shared.subtitleLines.isEmpty {
                     VStack {
                         Spacer()
-                        SubtitleOverlay(lines: subtitleLines, position: PlayerStore.shared.position)
+                        SubtitleOverlay(lines: PlayerStore.shared.subtitleLines, position: PlayerStore.shared.position)
                             .padding(.bottom, 60)
                             .padding(.horizontal, 20)
                     }
@@ -264,7 +271,7 @@ struct PlayerView: View {
                 position: PlayerStore.shared.position
             ) { item in
                 if let item {
-                    danmakuItems.append(item)
+                    PlayerStore.shared.danmakuItems.append(item)
                     showNotice("弹幕已发送")
                 }
             }
@@ -390,26 +397,40 @@ struct PlayerView: View {
         .task(id: currentCID) {
             await loadViewPoints()
         }
-        .task(id: currentCID) {
+        // 稍后再看：进入播放器时向服务端确认真实状态，菜单不再用本地默认 false
+        .task(id: "\(video.aid)-\(video.bvid)") {
+            await WatchLaterStore.shared.refresh(aid: video.aid, bvid: video.bvid)
+        }
+        // 字幕：始终拉轨道列表供「字幕设置」选择；关闭字幕时不下载字幕正文，也不显示
+        .task(id: subtitleTaskKey) {
             let cid = currentCID
-            if SettingsStore.shared.subtitleEnabled {
-                let tracks = await BiliService.shared.subtitleTracks(bvid: video.bvid, cid: cid)
-                let preferred = tracks.first { $0.lan.hasPrefix("zh") } ?? tracks.first
-                if let preferred, !Task.isCancelled {
-                    subtitleLines = await BiliService.shared.subtitleLines(for: preferred)
-                } else {
-                    subtitleLines = []
-                }
-            } else {
-                subtitleLines = []
+            let tracks = await BiliService.shared.subtitleTracks(bvid: video.bvid, cid: cid)
+            guard !Task.isCancelled, cid == currentCID else { return }
+            PlayerStore.shared.subtitleTracks = tracks
+            guard SettingsStore.shared.subtitleEnabled else {
+                PlayerStore.shared.subtitleLines = []
+                return
             }
+            let wanted = PlayerStore.shared.subtitleTrackID
+            let preferred = tracks.first { $0.id == wanted }
+                ?? tracks.first { $0.lan.hasPrefix("zh") }
+                ?? tracks.first
+            guard let preferred else {
+                PlayerStore.shared.subtitleLines = []
+                NSLog("%@", "[Subtitle] cid=\(cid) tracks=0")
+                return
+            }
+            let lines = await BiliService.shared.subtitleLines(for: preferred)
+            guard !Task.isCancelled, cid == currentCID else { return }
+            PlayerStore.shared.subtitleLines = lines
+            NSLog("%@", "[Subtitle] cid=\(cid) tracks=\(tracks.count) selected=\(preferred.lan) lines=\(lines.count)")
         }
         .task(id: currentCID) {
             lastSkipKey = ""
             preferMuxed = ProcessInfo.processInfo.arguments.contains("--force-muxed-play")
             streamRetryCount = 0
             // 切 P 立即清空旧弹幕，避免旧 cid 的弹幕在新时间轴上闪现
-            danmakuItems = []
+            PlayerStore.shared.danmakuItems = []
             sponsorSegments = []
             PlayerStore.shared.sponsorSegments = []
             await refreshDanmaku(forceOnline: false)
@@ -847,10 +868,7 @@ struct PlayerView: View {
                 Menu {
                     Button(inWatchLater ? "移出稍后再看" : "稍后再看") {
                         Task {
-                            let result: ActionResult = inWatchLater
-                                ? await BiliService.shared.removeFromWatchLater(aid: video.aid)
-                                : await BiliService.shared.addToWatchLater(aid: video.aid, bvid: video.bvid)
-                            if result.ok { inWatchLater.toggle() }
+                            let result = await WatchLaterStore.shared.toggle(aid: video.aid, bvid: video.bvid)
                             showNotice(result.message)
                         }
                     }
@@ -1375,7 +1393,7 @@ struct PlayerView: View {
         if !forceOnline {
             let local = DownloadManager.shared.danmakuItems(for: video, cid: cid)
             if !local.isEmpty {
-                danmakuItems = local
+                PlayerStore.shared.danmakuItems = local
                 NSLog("%@", "[Danmaku] offline cid=\(cid) count=\(local.count)")
                 return
             }
@@ -1388,7 +1406,7 @@ struct PlayerView: View {
             duration: video.duration
         )
         guard !Task.isCancelled, currentCID == cid else { return }
-        danmakuItems = items
+        PlayerStore.shared.danmakuItems = items
         if forceOnline, let task = DownloadManager.shared.task(for: video, cid: cid) {
             DownloadManager.shared.saveDanmaku(items, for: task.id)
             showNotice("弹幕已刷新，共 \(items.count) 条")
@@ -1598,7 +1616,7 @@ struct PlayerView: View {
             let seconds = time.seconds
             guard seconds.isFinite, seconds >= 0 else { return }
             Task { @MainActor in
-                danmakuTime = seconds
+                PlayerStore.shared.danmakuTime = seconds
             }
         }
 

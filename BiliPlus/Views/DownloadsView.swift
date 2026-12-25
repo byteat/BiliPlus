@@ -10,15 +10,20 @@ struct DownloadsView: View {
     var body: some View {
         Group {
             if DownloadManager.shared.tasks.isEmpty {
-                // 无任务时垂直居中提示，不出现滚动条
+                // 无任务时提示以整屏（含导航栏下方与底部安全区）为基准水平、垂直居中，不出现滚动条。
+                // GeometryReader 默认把子视图放在左上角，必须再包一层与 geo 等大的居中 frame，
+                // 否则宽度收窄 48pt 后整体会向左偏 24pt。
                 GeometryReader { geo in
                     EmptyStateView(
                         symbol: "arrow.down.circle",
                         title: "暂无下载任务",
                         message: "在视频播放页点击「下载」即可离线缓存"
                     )
-                    .frame(width: geo.size.width - 48, height: geo.size.height)
+                    .frame(width: max(geo.size.width - 48, 0))
+                    .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
                 }
+                .ignoresSafeArea()
+                .accessibilityIdentifier("downloads-empty-state")
             } else {
                 ScrollView {
                     VStack(spacing: 18) {

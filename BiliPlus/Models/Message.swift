@@ -31,6 +31,8 @@ struct IMMessage: Identifiable, Hashable {
     let timestamp: Int
     let text: String
     var seqno: Int = 0
+    /// 系统提示（如「对方关注或回复你之前，你只能发送1条文字消息」）：居中胶囊展示，不当作聊天气泡
+    var isSystemTip: Bool = false
 
     var timeText: String {
         let date = Date(timeIntervalSince1970: TimeInterval(timestamp))

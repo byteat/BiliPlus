@@ -117,6 +117,21 @@ struct RootTabView: View {
         if let index = args.firstIndex(of: "--screenshot-bangumi"), args.indices.contains(index + 1) {
             bangumiID = Int(args[index + 1])
         }
+        #if DEBUG
+        // 本轮新增的截图/走查探针仅存在于 Debug 构建：Release 包不解析这些启动参数、不包含演示注入
+        if args.contains("--screenshot-download-settings") {
+            initialPath.append(Route.settings)
+            initialPath.append(Route.settingsEntry("download"))
+        } else if args.contains("--screenshot-home-settings") {
+            initialPath.append(Route.settings)
+            initialPath.append(Route.settingsEntry("home"))
+        } else if let index = args.firstIndex(of: "--screenshot-chat"), args.indices.contains(index + 1),
+                  let talkerID = Int(args[index + 1]) {
+            initialPath.append(Route.chat(IMSession(talkerID: talkerID, name: "示例对话", faceURL: "", lastMessage: "", timestamp: 0, unread: 0)))
+        } else if args.contains("--screenshot-self-space") {
+            initialPath.append(Route.user(Uploader(id: 10000001, name: "示例用户小蓝", face: "")))
+        }
+        #endif
         if args.contains("--screenshot-webdav") {
             initialPath.append(Route.settings)
             initialPath.append(Route.webDAV)
@@ -444,6 +459,8 @@ struct RootTabView: View {
             BangumiDetailView(item: item)
         case .messages:
             MessagesView()
+        case .chat(let session):
+            ChatView(session: session)
         case .dynamic(let item):
             DynamicDetailView(item: item)
         case .dynamicVote(let vote):
@@ -590,7 +607,12 @@ struct UserProfileView: View {
     }
 
     private var isSelf: Bool {
-        uploader.id > 0 && uploader.id == AccountStore.shared.profile.mid
+        if uploader.id > 0 && uploader.id == AccountStore.shared.profile.mid { return true }
+        #if DEBUG
+        // 仅 Debug 截图走查：把示例 mid 视作本人以显示本人空间头部分享按钮
+        if uploader.id == 10000001 && ProcessInfo.processInfo.arguments.contains("--screenshot-self-space") { return true }
+        #endif
+        return false
     }
 
     private var gridColumns: [GridItem] {
@@ -1011,9 +1033,13 @@ struct UserProfileView: View {
                         Button {
                             shareUploader()
                         } label: {
+                            // SF Symbol square.and.arrow.up 的字形墨迹重心偏上（箭头在右上、方框在左下）：
+                            // 实测 16pt semibold 在 36pt 圆形玻璃内墨迹中心比圆心高约 0.8pt、偏右约 0.3pt，
+                            // 这里做光学补偿（左下微移），让图标在圆内视觉居中。
                             Image(systemName: "square.and.arrow.up")
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(Color.primary)
+                                .offset(x: -0.5, y: 1)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Circle())
                         }

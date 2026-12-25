@@ -20,6 +20,13 @@ final class PlayerStore {
     var position: Double = 0
     var duration: Double = 0
     var showDanmaku = true
+    /// 弹幕数据与播放时钟：详情页周期观察者写入，全屏播放器直接复用（退出/进入全屏不中断弹幕）
+    var danmakuItems: [DanmakuItem] = []
+    var danmakuTime: Double = 0
+    /// 字幕轨道、当前字幕行与用户选中的轨道（nil = 自动，优先中文）：详情页与全屏共用
+    var subtitleTracks: [SubtitleTrack] = []
+    var subtitleLines: [SubtitleLine] = []
+    var subtitleTrackID: String?
     var selectedPageID: Int?
     var pipRequested = false
     /// 已成功装载到全局 AVPlayer 的流标识（video.id-cid-quality）：从 Mini 返回同一流时跳过重载
@@ -126,8 +133,16 @@ final class PlayerStore {
         if current?.id != video.id {
             loadedStreamKey = nil
             streamAspectRatio = nil
+            danmakuItems = []
+            danmakuTime = 0
+            subtitleTracks = []
+            subtitleLines = []
+            subtitleTrackID = nil
         } else if let pageID, pageID != selectedPageID {
             loadedStreamKey = nil
+            danmakuItems = []
+            danmakuTime = 0
+            subtitleLines = []
         }
         if current?.id == video.id, let pageID { selectedPageID = pageID }
         current = video
@@ -210,6 +225,11 @@ final class PlayerStore {
         position = 0
         duration = 0
         loadedStreamKey = nil
+        danmakuItems = []
+        danmakuTime = 0
+        subtitleTracks = []
+        subtitleLines = []
+        subtitleTrackID = nil
         audioOnly = false
         pendingOpenComments = false
         sleepAfterCurrent = false
@@ -409,5 +429,94 @@ extension PlayerStore {
         guard video.pages.indices.contains(targetIndex) else { return }
         play(video, pageID: video.pages[targetIndex].cid)
         refreshTrackCommandAvailability()
+    }
+}
+
+
+/// 稍后再看的跨页面状态：详情页更多面板、播放器菜单、视频卡片与列表共用同一份在库状态。
+/// 按账号 mid 分桶存储；state() 只读（不修改任何 observable 状态），所有写入只发生在显式动作方法内。
+/// 未确认（未登录 / 未查询 / 查询失败 / 超出分页上限）时 state 返回 nil，不拿默认值冒充真实状态。
+@MainActor
+@Observable
+final class WatchLaterStore {
+    static let shared = WatchLaterStore()
+
+    /// 账号 mid →（bvid，缺失时用 aid）→ 是否在稍后再看
+    private var membership: [Int: [String: Bool]] = [:]
+
+    private func key(aid: Int, bvid: String) -> String {
+        !bvid.isEmpty ? bvid : "aid:\(aid)"
+    }
+
+    /// 当前账号 mid；只读，不修改 membership
+    private var activeMID: Int {
+        let mid = AccountStore.shared.profile.mid
+        return mid > 0 ? mid : (CredentialStore.current?.mid ?? 0)
+    }
+
+    /// nil 表示尚未确认；纯读取，可在视图 body 中安全调用
+    func state(aid: Int, bvid: String) -> Bool? {
+        let mid = activeMID
+        guard mid > 0 else { return nil }
+        return membership[mid]?[key(aid: aid, bvid: bvid)]
+    }
+
+    /// 列表页删除/添加成功后同步已知状态
+    func setKnown(aid: Int, bvid: String, _ value: Bool) {
+        let mid = activeMID
+        guard mid > 0 else { return }
+        membership[mid, default: [:]][key(aid: aid, bvid: bvid)] = value
+    }
+
+    /// 打开视频时向服务端确认是否真的在稍后再看（分页查 /x/v2/history/toview/web）
+    func refresh(aid: Int, bvid: String) async {
+        guard AccountStore.shared.isSignedIn else { return }
+        let mid = activeMID
+        guard mid > 0 else { return }
+        guard let inList = await BiliService.shared.watchLaterContains(aid: aid, bvid: bvid) else { return }
+        membership[mid, default: [:]][key(aid: aid, bvid: bvid)] = inList
+        NSLog("%@", "[WatchLater] sync mid=\(mid) bvid=\(bvid) aid=\(aid) inList=\(inList)")
+    }
+
+    /// 加入稍后再看：状态未知时先向服务端确认，确认不了就明确失败，不盲目调用加入接口造成重复加入。
+    @discardableResult
+    func add(aid: Int, bvid: String) async -> ActionResult {
+        guard AccountStore.shared.isSignedIn else { return .failure("请先登录后加入稍后再看") }
+        if state(aid: aid, bvid: bvid) == nil {
+            await refresh(aid: aid, bvid: bvid)
+        }
+        guard let known = state(aid: aid, bvid: bvid) else {
+            return .failure("暂时无法确认稍后再看状态，请稍后重试")
+        }
+        if known { return .success("已在稍后再看") }
+        let mid = activeMID
+        let result = await BiliService.shared.addToWatchLater(aid: aid, bvid: bvid)
+        if result.ok, mid > 0 { membership[mid, default: [:]][key(aid: aid, bvid: bvid)] = true }
+        return result
+    }
+
+    @discardableResult
+    func remove(aid: Int, bvid: String) async -> ActionResult {
+        guard AccountStore.shared.isSignedIn else { return .failure("请先登录后操作稍后再看") }
+        let mid = activeMID
+        let result = await BiliService.shared.removeFromWatchLater(aid: aid)
+        if result.ok, mid > 0 { membership[mid, default: [:]][key(aid: aid, bvid: bvid)] = false }
+        return result
+    }
+
+    /// 菜单按钮：按服务端确认过的状态切换加入/移出；未知时先查一次，仍无法确认则不操作
+    @discardableResult
+    func toggle(aid: Int, bvid: String) async -> ActionResult {
+        guard AccountStore.shared.isSignedIn else { return .failure("请先登录后加入稍后再看") }
+        if state(aid: aid, bvid: bvid) == nil {
+            await refresh(aid: aid, bvid: bvid)
+        }
+        guard let known = state(aid: aid, bvid: bvid) else {
+            return .failure("暂时无法确认稍后再看状态，请稍后重试")
+        }
+        if known {
+            return await remove(aid: aid, bvid: bvid)
+        }
+        return await add(aid: aid, bvid: bvid)
     }
 }

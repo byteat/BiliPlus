@@ -827,6 +827,7 @@ struct FollowView: View {
                 result = await BiliService.shared.addToWatchLater(aid: video.aid, bvid: bvid)
             }
             if result.ok {
+                WatchLaterStore.shared.setKnown(aid: video.aid, bvid: bvid, !alreadyAdded)
                 if alreadyAdded {
                     watchLaterAdded.remove(item.id)
                     if !bvid.isEmpty { watchLaterBVIDs.remove(bvid) }

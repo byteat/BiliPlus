@@ -64,7 +64,7 @@
 | P2 | 视频笔记（`video/note`） | `lib/pages/video/note/view.dart; lib/pages/video/note/controller.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：视频详情→笔记列表/发布笔记 |
 | P0 | 投币面板（`video/pay_coins`） | `lib/pages/video/pay_coins/view.dart:1-543` | BiliPlus/Views/VideoDetailView.swift:369-382；BiliPlus/Services/BiliService+Actions.swift:118-129 固定1币 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：登录后视频详情→投币；核对币数选择缺失 |
 | P1 | 分享/转发面板（`video/post_panel`） | `lib/pages/video/post_panel/view.dart` | BiliPlus/Views/VideoDetailView.swift:87-93,447-449；BiliPlus/Views/ShareSheet.swift | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：视频详情→分享→系统分享面板出链接 |
-| P1 | 相关推荐（`video/related`） | `lib/pages/video/related/view.dart; lib/pages/video/related/controller.dart` | BiliPlus/Views/VideoDetailView.swift:258-260,301-310 | 已实现 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：视频详情底部→相关推荐网格→点进另一视频 |
+| P1 | 相关推荐（`video/related`） | `lib/pages/video/related/view.dart; lib/pages/video/related/controller.dart` | BiliPlus/Views/VideoDetailView.swift（相关推荐网格、`relatedPool`/`relatedSeenIDs`、`loadMoreRelatedIfNeeded`） | 已实现 | 首屏取 `/x/web-interface/archive/related` 过滤后展示 8 条，末尾 4 条内卡片出现即每次追加 8 条；余量用完后以当前最后一条推荐为种子再请求同一接口并去重/过滤。2026-12-26 iPhone 17 模拟器实测日志 `initial total=40 shown=8 pending=32` → `appended=8 total=16/24/32/40` → `fetch seedAid=95990510 returned=40 usable=40` → `total=48/56/64/72` |
 | P0 | 评论区（排序/楼中楼/举报）（`video/reply`） | `lib/pages/video/reply/view.dart; lib/pages/video/reply/controller.dart` | BiliPlus/Views/CommentsView.swift:5-400 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：视频详情→评论→热/新排序、展开回复、点赞、举报、发评 |
 | P0 | 新版评论输入与图片/表情（`video/reply_new`） | `lib/pages/video/reply_new/view.dart` | BiliPlus/Views/CommentsView.swift:363-400；纯文本输入 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：评论→输入框发评；核对表情/图片/@ 缺失 |
 | P0 | 楼中楼回复（`video/reply_reply`） | `lib/pages/video/reply_reply/view.dart; lib/pages/video/reply_reply/controller.dart` | BiliPlus/Views/CommentsView.swift extraReplies 分页 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：评论→展开楼中楼→加载更多回复→回复某人 |
@@ -245,7 +245,7 @@
 | P2 | 播放器设置·双击快进/快退时长 | `lib/pages/setting/models/play_settings.dart:238` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→双击快进/快退时长：双击步长可调 |
 | P2 | 播放器设置·滑动快进/快退使用相对时长 | `lib/pages/setting/models/play_settings.dart:246` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→滑动快进/快退使用相对时长：滑动用相对时长 |
 | P2 | 播放器设置·滑动快进/快退时长 | `lib/pages/setting/models/play_settings.dart:252` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→滑动快进/快退时长：滑满全宽对应时长 |
-| P1 | 播放器设置·自动启用字幕 | `lib/pages/setting/models/play_settings.dart:261` | SettingsStore.swift:220；BiliPlus/Views/PlayerView.swift:182-195 | 部分（接通） | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：设置→播放器设置→自动启用字幕：仅自动加载首选中文轨，无语言偏好设置 |
+| P1 | 播放器设置·自动启用字幕 | `lib/pages/setting/models/play_settings.dart:261` | SettingsStore.swift `subtitleEnabled`/`subtitleSize`；PlayerView.swift 字幕任务；PlayerStore.swift `subtitleTracks/subtitleLines/subtitleTrackID`；SubtitleOverlay.swift `SubtitleSettingsSheet` | 已实现（接通） | 字幕轨道列表来自当前分 P `/x/player/wbi/v2` 的 `subtitle.subtitles`，默认自动优先 `lan` 以 zh 开头；详情页更多面板与全屏更多面板的「字幕设置」打开同一 sheet：显示字幕开关、轨道单选（自动/各语言/AI 字幕）、字号 12–28pt（步进 1）；开关关闭时不下载字幕正文、不渲染字幕层。2026-12-26 模拟器未登录时 player/v2 返回 0 条字幕，sheet 显示「该视频暂无可用字幕轨道」；真实账号有字幕轨道的播放渲染未实测 |
 | P2 | 播放器设置·最小化时暂停/还原时播放 | `lib/pages/setting/models/play_settings.dart:268` | 无（桌面限定） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：桌面端行为，iOS 不适用 |
 | P2 | 播放器设置·启用键盘控制 | `lib/pages/setting/models/play_settings.dart:275` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→启用键盘控制：外接键盘控制播放 |
 | P2 | 播放器设置·自动佩戴直播间粉丝牌 | `lib/pages/setting/models/play_settings.dart:281` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→自动佩戴直播间粉丝牌：发直播弹幕自动戴牌 |
@@ -385,7 +385,7 @@
 | 全屏前进 / 后退 | `FullscreenPlayerView` 后退 15 / 播放 / 前进 15 | XCUITest `testFullscreenAndMore` passed |
 | 进度条无滑块 | `PlaybackProgressBar` 自绘轨道，无圆形滑块 | 截图 `20-fullscreen.png`（全屏）、详情页 |
 | 长按 2.5x / 滑动 / 双击 15s | `PlayerGestureCatcher` 增加长按；水平滑按 `duration*0.15` 上限 300s；双击 ±15s | 日志 `double-tap ... seek=+15`、`long-press speed=2.5` → `ended speed=1.0`、`swipe-seek dx=220 duration=1610 delta=132.6` |
-| 全屏标题与更多菜单 | 标题左对齐；底部最右 `…` 打开 248pt 菜单：弹幕、弹幕设置、下载、字幕设置、倍速、清晰度、音质 | XCUITest `testFullscreenAndMore` passed；截图 `20-fullscreen.png`、`21-fullscreen-more.png` |
+| 全屏标题与更多菜单 | 标题左对齐；底部最右 `…` 打开 248pt 宽菜单：弹幕、弹幕设置、刷新弹幕、下载、字幕设置、倍速、清晰度、音质。面板高度上限 = 当前可用高度 − 66pt 底部让位 − 8pt 顶边距，内容超出时在面板内纵向滚动；字幕设置行右侧显示当前轨道摘要并打开 `SubtitleSettingsSheet` | 2026-12-26 iPhone 17 横屏（874×402pt）实测：未滚动时面板底边在进度条上方、顶边距约 7pt，无越界；面板内上滑可露出「音质」；点字幕设置打开「字幕设置」sheet（显示字幕/字幕轨道/字幕大小）。历史 XCUITest `testFullscreenAndMore` 见旧记录 |
 | 全屏自动横屏 / 退出恢复 | `OrientationManager` + AppDelegate 仅全屏允许横屏；退出请求竖屏 | 日志 `enterLandscape` 后无失败；截图 `20-fullscreen.png` 2622×1206、`22-after-fullscreen.png` 1206×2622 |
 | 播放器宽高比自适应 | `Video.dimensionWidth/Height` 解码 + `PlayerStore.streamAspectRatio` 兜底 | 日志 `[Player] streamAspectRatio=1.778`；详情页按真实尺寸显示 |
 | 影视 / 番剧评论与贴边 | `BangumiDetailView` 追加当前剧集 `CommentsView(aid:)`；播放器负边距贴边、按流宽高比 | XCUITest `testBangumiComments` passed；截图 `71-bangumi-detail.png`（播放画面全宽、评论 11,991 条） |
@@ -812,3 +812,53 @@
 ### 发版 `0.2.3 (14)` 收口补充
 
 发版前按校核复审建议补两处状态边界：`PullRefreshState` 增加 `refreshGeneration` 代次，切走页面 `reset()` 递增代次使在途旧刷新 Task 返回后不再误清新一轮的 `isPullRefreshing`；`reset()` 不再把 `isScrolledAtTop` 强制复位为 true，保留当前顶部判定。版本号随 `project.yml` 更新为 `0.2.3 (14)`。收口后重新执行本地 Xcode 构建（模拟器 Debug + 真机 Release 未签名 IPA），并在新 Debug 二进制上 `test-without-building` 复跑 5 项用例全部通过（`pre-release-retest.log`）。充电详情弹层保留 `.interactiveDismissDisabled(true)`（下拉刷新不与 sheet 拖拽关闭冲突，关闭走右上角「完成」）。
+
+
+## 2026-12-26 本轮 12 项修复：全屏弹幕/更多面板、字幕设置、稍后再看同步、相关推荐流式加载、私信与设置项（未发版）
+
+基线：`19437f5`（Release 0.2.3 (14)）。本轮只改代码与文档，不改 `project.yml`、不构建 IPA、不 push、不发 Release；待独立验收通过后由管理员安排发版。仓库根目录当前没有 `AGENTS.md`，开工读取的是 `docs/PILIPLUS_PARITY.md` 与 `liquid-glass-guide/SKILL.md`。
+
+验证环境：Xcode 27.3（27C47）本地 `xcodebuild -project BiliPlus.xcodeproj -scheme BiliPlus -configuration Debug -destination 'platform=iOS Simulator,id=3E3CAE8F-D565-42A6-97D2-5C2256CAFFE4' -derivedDataPath /tmp/biliplus-dd build` → **BUILD SUCCEEDED**；iPhone 17 模拟器（iOS 27.3，402×874pt，未登录）安装实跑。交互验证沿用仓库外临时 `VerifyHarness`（`~/.dsh/bot/workspace/verify/UITest`，新增 `Round7Tests.swift`，未进仓库），XCTest 真实点击/滑动并导出截图到 `/tmp/bp-r7*`、`/tmp/bp-shots/`（均为本地临时文件）。模拟器未登录：真实账号的稍后再看、字幕轨道、私信会话与大会员状态未在本次实跑，逐项标注。
+
+| # | 项目 | 改动文件与规格 | 实测 / 未验证 |
+|---|---|---|---|
+| 1 | 全屏横屏播放显示弹幕 | `PlayerStore.swift` 新增 `danmakuItems`、`danmakuTime`（切换视频/分 P、`close()` 清空）；`PlayerView.swift` 删除本地 `danmakuItems/danmakuTime`，周期观察者（30Hz，AVPlayer 时间）写入 `PlayerStore.shared.danmakuTime`，弹幕加载/离线缓存/发弹幕追加均写 `PlayerStore.shared.danmakuItems`；`FullscreenPlayerView.swift` 在系统播放器之上叠 `DanmakuOverlay(items: PlayerStore.shared.danmakuItems, time: PlayerStore.shared.danmakuTime)`，手势层仍在弹幕层之上 | 实测 `--screenshot-bvid BV1xx411c7mD --screenshot-fullscreen`：日志 `[Danmaku] loaded cid=62131 count=1648`，横屏 2622×1206 截图中滚动/顶部弹幕可见；全屏继续播放时弹幕随 AVPlayer 时间推进。暂停/拖动后弹幕静止与同步沿用 `DanmakuOverlay` 原有时钟语义，本轮未单独物理注入验证 |
+| 2 | 全屏横屏更多面板不超出屏幕 | `FullscreenPlayerView.swift` `fullscreenMoreMenu(maxHeight:)` 改为 `ScrollView` + 内容高度测量（`FullscreenMoreMenuHeightKey`）：面板宽 248pt 不变，高度 = `min(内容实测高度, 可用高度 − 66 − 8)`；`GeometryReader` 提供当前安全区可用高度，`.scrollBounceBehavior(.basedOnSize)`，内容少时贴合内容 | 实测 iPhone 17 横屏：默认展开面板顶边距约 7pt、底边在底部进度条上方；面板内上滑后「音质、自动（最高）」露出，面板仍完整在屏内；未做 4.7 寸等更小横屏的实机核对 |
+| 3 | 更多设置弹出框增加字幕设置 | `PlayerView.swift` 字幕任务键 `subtitleTaskKey = cid-enabled-trackID`，始终拉轨道列表、开启时下载所选轨道正文并写 `PlayerStore.shared.subtitleLines`；`VideoDetailView.swift` 更多面板在「弹幕设置」后新增「字幕设置」行（右侧摘要：关 / 开 / 当前轨道名，chevron，identifier `more-row-subtitle`）；`FullscreenPlayerView.swift` 原字幕开关改为「字幕设置」入口（detail 显示开关/轨道摘要，identifier `fullscreen-more-subtitle`）；`SubtitleOverlay.swift` 新增 `SubtitleSettingsSheet`：显示字幕开关、字幕轨道单选（自动优先中文 + 各轨道，AI 字幕标注「AI 生成」）、字号 12–28pt 步进 1 | 实测：详情页更多面板截图可见「字幕设置 开 ›」；全屏更多面板点按后打开「字幕设置」sheet（截图见 `/tmp/bp-r7c/`）。模拟器未登录时 `/x/player/wbi/v2` 返回 `tracks=0`，sheet 显示「该视频暂无可用字幕轨道」；真实账号有字幕轨道时的轨道切换与画面字幕渲染未实测 |
+| 4 | 更多面板稍后再看状态同步 | `PlayerStore.swift` 新增 `@MainActor @Observable WatchLaterStore.shared`：按账号 mid 分桶字典 `membership[mid][key]` 存储；`state(aid:bvid:)` 只读、不修改任何 observable 状态（可在视图 body 安全调用），未登录/未查询/查询失败返回 nil；`setKnown/refresh/add/remove/toggle` 是唯一写入点。`refresh` 调 `BiliService.watchLaterContains`；`BiliService+Account.swift` 新增 `watchLaterContains`：逐页读 `/x/v2/history/toview/web`（每页 20，最多 100 页 = 2000 条），命中 aid 或 bvid 即 true，确认翻完为 false，未登录/接口失败/超过 2000 条返回 nil 并写日志。`add` 与 `toggle` 在状态为 nil 时先 `refresh`，仍为 nil 则返回「暂时无法确认稍后再看状态，请稍后重试」且不调用加入/移出接口，避免重复加入；已知在库时 `add` 直接返回「已在稍后再看」。`VideoDetailView.swift` 删除本地 `inWatchLater`，更多面板快捷项改用 store 的 `toggle`，页面 `.task(id: "aid-bvid")` 调 `refresh`；`PlayerView.swift` 顶部菜单同改 store 并在进入时 refresh；`VideoCard.addToWatchLater`、`LibraryViews` 删除、`FollowView` 动态稍后再看成功后同步 `setKnown` | 代码路径与编译通过；模拟器未登录，真实账号的初始在库状态回填、加入/移出后跨菜单同步未实跑（需登录态验收）。200 条上限已提高到 2000 条，超限时返回 nil 并由 store 拒绝盲加 |
+| 5 | 长按视频卡片「屏蔽 UP 主」置底 | `VideoCard.swift` `.contextMenu` 顺序改为：删除当前视频/添加到稍后再看 → 分享 → AI 总结 → 复制 BV 号 → 屏蔽 UP 主（`role: .destructive`，最下）；确认弹层文案不变 | 源码顺序核对；长按菜单弹出与末项位置未物理注入实测 |
+| 6 | 视频详情页推荐视频快到底自动流式加载 | `VideoDetailView.swift`：`related` 为已展示列表，新增 `relatedPool`（首屏未展示余量）、`relatedSeenIDs`（只含当前视频 + 已展示 id）、`relatedExemptMids`、`isLoadingMoreRelated`、`relatedExhausted`。首屏过滤后取前 8 展示、其余入池；`relatedExhausted` 初始恒为 false（不按 `relatedPool.isEmpty` 提前判定，余量 ≤8 甚至为 0 时末尾卡片仍会走种子拉取）；网格每张卡 `.task(id:)` 调 `loadMoreRelatedIfNeeded(after:)`，距末尾 4 条内触发，每次追加 8 条并带动画；本地池用完后以 `related.last` 的 aid 再请求 `/x/web-interface/archive/related`，应用同一 `RecommendFilter`、按 id 去重，过滤后为空保留原列表；只有追加结果为空时才置 `relatedExhausted = true`，入口 `guard !relatedExhausted` 保证结束态不再请求；底部显示加载中「正在加载更多推荐…」或结束「没有更多推荐了」 | 实测日志（BV1xx411c7mD）：`[Related] initial total=40 shown=8 pending=32` → `appended=8 total=16` → `24` → `32` → `40` → `fetch seedAid=95990510 returned=40 usable=40` → `total=48` → `56` → `64` → `72`；截图可见滚动后网格新增推荐卡。小余量边界用临时模拟构建实测（测后已还原源码并重编最终包）：`initial total=40 shown=8 pending=0` → `fetch seedAid=112907392189671 returned=0 usable=0` → `exhausted total=8`，之后继续上滑 4 次无新的 fetch/exhausted 日志。过滤后整个列表为空的分支未用真实数据触发 |
+| 7 | 私信页底部透背景、系统提示行居中且胶囊更浅 | `Message.swift` `IMMessage` 增 `isSystemTip`；`BiliService+IM.swift` `isIMSystemTip(msgType:senderUID:text:)`：msg_type 18/10、senderUID 0，或正文含「对方关注或回复你之前 / 对方主动回复或关注你前 / 你只能发送1条文字消息 / 你只能发送一条文字消息」之一即系统提示。`MessagesView.swift` `ChatView`：系统提示改用居中 `Text(.caption)` + 全宽居中容器，文字 `Color.primary.opacity(0.75)`（浅色约 9:1、深色约 10.5:1，替代仅 3.11:1 的 secondary），胶囊填充为 `Color.primary.opacity(浅色 0.05 / 深色 0.08)` + `separator` 0.55 细描边（Reduce Transparency 回退 `secondarySystemGroupedBackground`），不再走聊天气泡的深玻璃；根 `VStack` 铺 `WallpaperBackground()`（含底部安全区），输入栏移除 `.background(.bar)` 实底 | 实测 `--screenshot-chat 946974 --screenshot-chat-demo`（仅 Debug 截图用固定样例，不联网）：浅色胶囊填充 (227,227,232)、文字实测 (57,57,58)，WCAG 对比度 **9.02:1**；深色填充 (20,20,20)、文字 (196,196,196)，**10.56:1**；胶囊带水平中心 x=602.5px（屏幕中心 603px），底部输入栏下方像素 (239,239,244) = 页面背景，无黑带。真实账号私信会话、平台实际返回的 msg_type 与长文本多行换行未实测 |
+| 8 | 用户主页分享按钮图标视觉居中 | `RootTabView.swift` 本人空间头部分享按钮：`square.and.arrow.up` 16pt semibold 在 36pt 圆形玻璃内实测墨迹中心比圆心高约 0.8pt、偏右约 0.3pt（3× 截图 180×180pt 区域：圆心 (95,95)，墨迹中心 (96,92.5)），加 `.offset(x: -0.5, y: 1)` 光学补偿 | 实测 `--screenshot-self-space`（仅截图探针把示例 mid 视作本人以显示分享按钮）：偏移后墨迹中心 (94,95.5)，与圆心偏差 ≤1px@3x；放大截图视觉居中。真实登录态本人空间未走查 |
+| 9 | 「我的」与设置页非大会员不再显示大会员 | 根因：nav 判定 `vipStatus == 1 OR vipType > 0`，实测日志中非会员账号 `vipStatus=0, vipType=1` 被判为大会员。`BiliService+Account.swift` `fetchProfile` 改为 `(vipStatus ?? 0) == 1 OR (vip?.status ?? 0) == 1`，不再用 `vipType`；同步收紧 `BiliService+Space.swift`（`memberProfile` 名片与空间详情、`userBadgeWithOfficial`）、`BiliService+IM.swift` `userBadge`、`Models/Comment.swift` 评论会员标识为只认 `status == 1`。上游 PiliPlus `lib/utils/accounts.dart` 同为 `vipStatus == 1`。`ProfileView` 与 `SettingsView` 的 `LevelBadge(isVip:)` 读取修正后的 `profile.isVip`，非会员不再渲染 `VipBigBadge` | 代码与日志字段对照；模拟器未登录无法实跑真实账号的「我的」/设置页；`--demo-screenshots` 假数据仍为 isVip=true（仅商店截图用），不影响真实账号 |
+| 10 | 设置项选择弹窗：对勾在文字后、宽度收紧；选择胶囊降高、文字右移、提示符不贴边 | `SettingsComponents.swift` `PlainPickerRow`：系统 `Menu` 在 iOS 27 仍把对勾画在文字前且弹窗约 248pt 宽、右侧大片留白，改为胶囊按钮 + `.popover(attachmentAnchor: .point(.bottomTrailing), arrowEdge: .top)` + `.presentationCompactAdaptation(.popover)`；弹窗内每行 `[选项文字][会员「大」徽标（如有）][选中对勾（强调色，在文字之后）]`，`fixedSize(horizontal: true)` 让宽度随最长选项收紧，行高 38pt、无选中底色。选择胶囊：字号 15pt、上下内边距 6pt（视觉高约 30pt，原 44pt），左右内边距 18/11pt（原各 14pt，文字右移 4pt、提示符右缘内收 3pt），`chevron.up.chevron.down` 9pt、间距 5pt，`minimumScaleFactor(0.75)` 单行缩放，外层 44pt 命中区保留 | XCUITest 真实点按并截图：下载设置画质弹窗约 159pt 宽（原系统菜单约 248pt），选中项「1080P 高码率 [大] ✓」对勾在文字与徽标之后；首页「推荐来源」弹窗约 105pt 宽，选中项「App 推荐 ✓」；胶囊高度由 44pt 降到约 30pt、长标签「1080P 高码率 [大]」不溢出。深色模式与 Dynamic Type 大字号下未单独实测 |
+| 11 | 下载管理空态横向与整屏纵向居中 | `DownloadsView.swift`：根因是 `GeometryReader` 默认把子视图放在左上角，原 `.frame(width: geo.width - 48, height: geo.height)` 整体左偏 24pt 且只按安全区居中；改为 `EmptyStateView.frame(width: max(geo.width - 48, 0)).frame(width: geo.width, height: geo.height, alignment: .center)`，并给 `GeometryReader` 加 `.ignoresSafeArea()`，以整屏（含导航栏下方与底部安全区）为基准居中 | 实测 `--screenshot-downloads`：空态图标/标题/说明水平中心在屏幕中线（1206px 宽截图中心 603px），内容块纵向中心约 y=1319px、屏幕中心 1311px（偏差约 2.7pt） |
+| 12 | 下载设置「默认下载画质」胶囊不显示内容 | 根因：`DownloadSettingsView` 选项来自 `playStream.support_formats.new_description`（如「720P 准高清」），旧保存值是不带后缀的「720P」，`options.first { value == selection }` 匹配不到 → 空字符串；同时 `RootTabView` 按 label 匹配 qn 也会失配。`SettingsPages.swift`：`qualityOptions` 加载前回退 1080P/720P/480P/360P，且把当前保存值不在选项时补入列表；加载完成后若保存值仍不在真实名称里，按 `BiliService.qualityLabel(qn)` 反查规范 qn（127/126/125/120/116/112/80/74/64/32/16/6）并对齐到接口返回的同 qn 名称写回 `downloadQuality`。`SettingsComponents.swift` `PlainPickerRow.selectedLabel` 匹配不到时回显原值，任何选择行不再出现空胶囊 | 实测 `--screenshot-download-settings`：旧值「720P」自动迁移为接口真实名称「720P 准高清」并显示在胶囊中；模拟器截图可见结果。未登录模拟器上公开视频返回含 VIP 档的 6 档清晰度（4K 超高清/1080P 高码率/1080P 高清/720P 准高清/480P 标清/360P 流畅）；VIP 档真实下载未实测 |
+
+### 本轮新增截图探针（全部包在 `#if DEBUG` 内，Release 不编译/不解析）
+
+| 探针 | 作用 |
+|---|---|
+| `--screenshot-download-settings` | `RootTabView` 直接推入 设置 → 下载设置，用于核对胶囊与选择弹窗 |
+| `--screenshot-home-settings` | 直接推入 设置 → 首页与推荐，用于核对多项选择胶囊 |
+| `--screenshot-chat <talkerID>` + `--screenshot-chat-demo` | 仅 Debug：推入 `Route.chat(IMSession)` 并用固定三条样例（一条系统提示 + 对方气泡 + 己方气泡）展示私信排版，不联网、不读写真实消息；`loadDemoMessages` 整体包在 `#if DEBUG`，Release 的 `isDemoScreenshot` 恒为 false |
+| `--screenshot-self-space` | 仅 Debug：把 mid 10000001 视作本人空间以显示本人头部「分享空间」圆钮，核对图标光学居中；Release 的 `isSelf` 只认真实账号 mid |
+
+### 本轮已知边界
+
+- 未发版：版本号仍为 `project.yml` 的 `0.2.3 (14)`；未构建 Release/IPA、未 push、未改 README。
+- 模拟器未登录，四项依赖真实账号的实跑留待校核在有登录态的模拟器/真机验收：#4 稍后再看真实同步、#3 真实字幕轨道渲染、#7 真实私信系统提示与底部壁纸、#9 真实非会员账号徽标。
+- #10 自绘 popover 在 Reduce Transparency / Increase Contrast / 深色 / 大字号下的回退未逐项截图核对；系统 popover 自带箭头锚定在胶囊右下角，若后续视觉验收希望无箭头气泡可再替换为自绘 overlay。
+
+
+### 验收收尾小修（2026-12-26，校核意见）
+
+| 项 | 改动与结果 | 验证 |
+|---|---|---|
+| #7 提示文字对比度 | `MessagesView.swift` `systemTip` 文字由 `.secondary` 改为 `Color.primary.opacity(0.75)`；胶囊填充、居中、底部壁纸透出均未改动 | 最终 Debug 包截图实测：浅色对比度 3.11:1 → **9.02:1**，深色 **10.56:1**；胶囊中心 x=602.5px（屏幕中心 603px），底部像素 (239,239,244) 仍为页面背景 |
+| #6 小余量边界与结束态 | `VideoDetailView.swift` 首屏后 `relatedExhausted = false`，不因 `relatedPool.isEmpty` 提前结束；仅当追加结果为空时置 true，入口 guard 阻止后续请求 | 临时模拟构建（测后已还原并重编）：`pending=0` 时仍触发 `fetch seedAid=… returned=0 usable=0` → `exhausted total=8`，之后继续上滑 4 次无新 fetch/exhausted 日志 |
+| #4 状态 getter 与 200 条上限 | `WatchLaterStore` 改按账号 mid 分桶字典，`state()` 纯读取不再改 observable 状态；写入只在 `setKnown/refresh/add/remove/toggle`；`watchLaterContains` 上限 10 页 → 100 页（2000 条）；状态 nil 时 `add/toggle` 返回失败提示，不调用加入/移出接口 | 代码核对 + Debug/Release 构建通过；真实账号同步仍需登录态验收 |
+| 测试探针收口 | 本轮新增 `--screenshot-chat-demo`、`--screenshot-self-space`、`--screenshot-download-settings`、`--screenshot-home-settings` 全部包入 `#if DEBUG`；聊天样例注入函数整体仅在 Debug 编译 | Release 模拟器构建 **BUILD SUCCEEDED**；Release 二进制 `strings` 对四个参数命中均为 0，Debug 均为 1 |
+| 构建 | Debug（iPhone 17 模拟器）与 Release（iphonesimulator，`CODE_SIGNING_ALLOWED=NO`）均 **BUILD SUCCEEDED**；未改版本号、未构建 IPA、未 push、未发版 | 最终 Debug 构建/安装后 `BiliPlus.debug.dylib` SHA-256 前缀 `6435b913e6d140d2` 一致；证据同步在 `~/.dsh/bot/workspace/verify/r7-evidence/`（含 `followup-evidence.txt`、两次构建日志） |
+
+收尾后仍待登录态/真机补测：#3 真实字幕轨道、#4 真实稍后再看同步、#7 真实私信系统提示与自定义壁纸、#9 真实非会员账号徽标；#10 深色/大字号/增强对比回退未逐项截图。仍不建议直接发版，待校核复核收尾项并补测后再做 Release/发版确认。
