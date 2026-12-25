@@ -72,6 +72,9 @@ struct WatchLaterView: View {
     @State private var total = 0
     @State private var isLoading = true
     @State private var isLoadingMore = false
+    @State private var loadGeneration = 0
+    @State private var initialLoadFailed = false
+    @State private var loadErrorToast: String?
     @State private var editing = false
     @State private var searchText = ""
     @State private var notice = ""
@@ -149,6 +152,27 @@ struct WatchLaterView: View {
                     ProgressView("正在加载稍后再看…")
                         .frame(maxWidth: .infinity)
                         .padding(.top, 80)
+                } else if videos.isEmpty && initialLoadFailed {
+                    VStack(spacing: 12) {
+                        EmptyStateView(
+                            symbol: "wifi.exclamationmark",
+                            title: "稍后再看加载失败",
+                            message: "网络异常或接口风控，请稍后重试"
+                        )
+                        Button {
+                            Task { await load(reset: true) }
+                        } label: {
+                            Label("重试", systemImage: "arrow.clockwise")
+                                .font(.subheadline.weight(.semibold))
+                                .padding(.horizontal, 20)
+                                .padding(.vertical, 10)
+                        }
+                        .buttonStyle(.glassProminent)
+                        .tint(SettingsStore.shared.accent.fillColor)
+                        .accessibilityIdentifier("watchlater-retry")
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
                 } else if videos.isEmpty {
                     EmptyStateView(
                         symbol: "bookmark",
@@ -204,6 +228,7 @@ struct WatchLaterView: View {
             .frame(minHeight: proxy.size.height, alignment: .top)
         }
         .refreshable { await load(reset: true) }
+        .glassToast($loadErrorToast, bottomPadding: 108)
         // 顶栏悬浮在列表之上：内容可滚动穿过顶栏与状态栏，标题与右上角按钮固定不动
         .overlay(alignment: .top) {
             topBar
@@ -433,21 +458,33 @@ struct WatchLaterView: View {
             return
         }
         if reset {
+            loadGeneration += 1
             isLoading = true
             isLoadingMore = false
         } else {
-            guard hasMore, !isLoadingMore else { return }
+            guard hasMore, !isLoadingMore, !isLoading else { return }
             isLoadingMore = true
         }
+        let generation = loadGeneration
         defer {
-            isLoading = false
-            isLoadingMore = false
+            if generation == loadGeneration {
+                isLoading = false
+                isLoadingMore = false
+            }
         }
         let requestedKeyword = keyword
         let targetPage = reset ? 1 : page + 1
         let result = await BiliService.shared.watchLaterPage(page: targetPage, keyword: requestedKeyword)
-        // 丢弃过期响应：等待期间搜索词已变化
-        guard requestedKeyword == keyword else { return }
+        // 丢弃过期响应：已取消、已有更新的刷新代次，或等待期间搜索词已变化
+        guard !Task.isCancelled, generation == loadGeneration, requestedKeyword == keyword else { return }
+        if result.failed {
+            NSLog("%@", "[WatchLater] load failed reset=\(reset) page=\(targetPage) keyword=\(requestedKeyword)")
+            // 失败绝不覆盖已有 videos/page/hasMore；仅首次无数据时进入可重试失败态
+            if videos.isEmpty { initialLoadFailed = true }
+            loadErrorToast = reset ? "刷新失败，已保留当前列表" : "加载失败，请稍后重试"
+            return
+        }
+        initialLoadFailed = false
         page = targetPage
         hasMore = result.hasMore
         total = result.total

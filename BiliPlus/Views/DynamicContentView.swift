@@ -67,7 +67,7 @@ struct DynamicContentView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !origin.imageURLs.isEmpty {
-                DynamicImageGrid(urls: origin.imageURLs)
+                DynamicImageGrid(urls: origin.imageURLs, gestureGate: gestureGate)
             }
             if let video = origin.video {
                 videoRow(video)
@@ -268,7 +268,7 @@ struct DynamicImageGrid: View {
                     .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                     .onTapGesture {
                         if let gate = gestureGate {
-                            guard !gate.isHorizontalSwiping, Date().timeIntervalSince(gate.lastHorizontalSwipe) > 0.35 else { return }
+                            guard !gate.tapBlocked else { return }
                         }
                         ImageLightboxState.shared.present(urls: shown, index: index)
                     }

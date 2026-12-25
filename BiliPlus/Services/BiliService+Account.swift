@@ -51,6 +51,7 @@ struct WatchLaterPage {
     let videos: [Video]
     let hasMore: Bool
     let total: Int
+    var failed: Bool = false
 }
 
 /// 收藏夹内视频排序方式（对应 `/x/v3/fav/resource/list` 的 order 参数）
@@ -482,7 +483,7 @@ extension BiliService {
     /// 稍后再看分页（真实接口 `/x/v2/history/toview/web`，支持关键词 `key` 与分页 `pn/ps`）。
     func watchLaterPage(page: Int = 1, keyword: String = "", pageSize: Int = 20) async -> WatchLaterPage {
         guard CredentialStore.current != nil else {
-            return WatchLaterPage(videos: [], hasMore: false, total: 0)
+            return WatchLaterPage(videos: [], hasMore: false, total: 0, failed: true)
         }
         let current = max(1, page)
         let query: [String: String] = [
@@ -495,22 +496,37 @@ extension BiliService {
             "web_location": "333.881",
         ]
         var envelope: APIEnvelope<WatchLaterData>?
-        if let signed = try? await APIClient.shared.envelope(
-            "/x/v2/history/toview/web",
-            query: query,
-            signed: true,
-            as: WatchLaterData.self
-        ), signed.code == 0 {
-            envelope = signed
-        } else if let plain = try? await APIClient.shared.envelope(
-            "/x/v2/history/toview/web",
-            query: query,
-            as: WatchLaterData.self
-        ), plain.code == 0 {
-            envelope = plain
+        var lastFailure = "unknown"
+        // 保留签名接口失败回退未签名接口；仅在两次都失败、非 0 code 或解码失败时标 failed，
+        // 取消（CancellationError）同样按失败返回 failed=true，绝不伪装成「空列表成功」。
+        for signed in [true, false] {
+            if Task.isCancelled {
+                NSLog("%@", "[WatchLater] cancelled page=\(current)")
+                return WatchLaterPage(videos: [], hasMore: false, total: 0, failed: true)
+            }
+            do {
+                let candidate = try await APIClient.shared.envelope(
+                    "/x/v2/history/toview/web",
+                    query: query,
+                    signed: signed,
+                    as: WatchLaterData.self
+                )
+                if candidate.code == 0 {
+                    envelope = candidate
+                    break
+                }
+                lastFailure = "signed=\(signed) code=\(candidate.code) message=\(candidate.message ?? "")"
+            } catch {
+                if Task.isCancelled || error is CancellationError {
+                    NSLog("%@", "[WatchLater] cancelled page=\(current)")
+                    return WatchLaterPage(videos: [], hasMore: false, total: 0, failed: true)
+                }
+                lastFailure = "signed=\(signed) error=\(error.localizedDescription)"
+            }
         }
         guard let data = envelope?.data, let list = data.list else {
-            return WatchLaterPage(videos: [], hasMore: false, total: 0)
+            NSLog("%@", "[WatchLater] page=\(current) failed: \(lastFailure)")
+            return WatchLaterPage(videos: [], hasMore: false, total: 0, failed: true)
         }
         let videos = list.compactMap { item -> Video? in
             guard let bvid = item.bvid, !bvid.isEmpty else { return nil }

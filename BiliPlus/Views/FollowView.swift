@@ -13,6 +13,13 @@ private final class PillsLiftState {
     var offset: CGFloat = 0
 }
 
+/// 下拉刷新是否已过触发阈值：只在跨过阈值时翻转一次，避免每帧驱动 SwiftUI body 重算
+@MainActor
+@Observable
+private final class DynamicPullHintState {
+    var readyToRefresh = false
+}
+
 /// 下拉提示宿主：由 UIKit 协调器直接改外层 container 的 alpha/transform
 private struct UIKitChromeHost<Content: View>: UIViewRepresentable {
     let registry: DynamicChromeRegistry
@@ -68,7 +75,8 @@ private final class DynamicFilterCache {
 }
 
 struct FollowView: View {
-    private struct PendingFollow {
+    private struct PendingFollow: Identifiable {
+        let id = UUID()
         let mid: Int
         let author: String
         let willFollow: Bool
@@ -106,22 +114,14 @@ struct FollowView: View {
     @State private var chrome = DynamicChromeRegistry()
     @State private var gestureGate = DynamicGestureGate()
     @State private var pillsLiftState = PillsLiftState()
+    @State private var pullHint = DynamicPullHintState()
+    @State private var isPullRefreshing = false
     /// 账号里已有的稍后再看 bvid 集合（进入动态页时拉取，用于让已加入的视频按钮直接高亮）
     @State private var watchLaterBVIDs: Set<String> = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorScheme) private var colorScheme
 
     private var store: DynamicFeedStore { DynamicFeedStore.shared }
-
-    private var confirmBinding: Binding<Bool> {
-        let pending = $followConfirmation
-        return Binding(
-            get: { pending.wrappedValue != nil },
-            set: { presented in
-                if !presented { pending.wrappedValue = nil }
-            }
-        )
-    }
 
     /// 应用动态设置里的筛选、关键词过滤，再按标签过滤。
     private var filteredItems: [DynamicItem] {
@@ -205,22 +205,59 @@ struct FollowView: View {
         .sheet(isPresented: $showPublish) {
             PublishDynamicView()
         }
-        .confirmationDialog(
-            followConfirmation?.willFollow == true ? "关注这个 UP 主？" : "取消关注这个 UP 主？",
-            isPresented: confirmBinding,
-            titleVisibility: .visible
-        ) {
-            if followConfirmation?.willFollow == true {
-                Button("关注") { applyFollowDecision() }
-            } else {
-                Button("取消关注", role: .destructive) { applyFollowDecision() }
+        // 底部原生 sheet 而非 confirmationDialog：后者在 iOS 26 弹成居中浮层（同 CommentsView 已验证写法）
+        .sheet(item: $followConfirmation) { pending in
+            NavigationStack {
+                VStack(spacing: 12) {
+                    Text(pending.willFollow
+                         ? "关注后可以在动态页看到 \(pending.author) 的最新投稿。"
+                         : "取消关注后将不再收到 \(pending.author) 的动态更新。")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+
+                    Button(role: pending.willFollow ? nil : .destructive) {
+                        applyFollowDecision(pending)
+                    } label: {
+                        Text(pending.willFollow ? "关注" : "取消关注")
+                            .font(.body.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .accessibilityIdentifier("follow-confirm-action")
+
+                    Button {
+                        followConfirmation = nil
+                    } label: {
+                        Text("再想想")
+                            .font(.body)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 6)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .tint(.primary)
+                    .accessibilityIdentifier("follow-confirm-cancel")
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 8)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .navigationTitle(pending.willFollow ? "关注这个 UP 主？" : "取消关注这个 UP 主？")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("取消") { followConfirmation = nil }
+                    }
+                }
             }
-            Button("再想想", role: .cancel) { followConfirmation = nil }
-        } message: {
-            Text(followConfirmation?.willFollow == true
-                 ? "关注后可以在动态页看到 TA 的最新投稿。"
-                 : "取消关注后将不再收到 TA 的动态更新。")
+            .presentationDetents([.height(270)])
+            .presentationDragIndicator(.visible)
+            .accessibilityIdentifier("follow-confirm-sheet")
         }
+        .glassBusyToast(isPresented: $isPullRefreshing, text: "正在刷新", bottomPadding: 108)
         .glassToast(Binding<String?>(
             get: { showNotice ? notice : nil },
             set: { newValue in if newValue == nil { showNotice = false } }
@@ -237,7 +274,7 @@ struct FollowView: View {
             feedList(for: kind)
                 .opacity(contentOpacity)
                 .offset(x: contentOffset)
-                .allowsHitTesting(!gestureGate.isHorizontalSwiping && Date().timeIntervalSince(gestureGate.lastHorizontalSwipe) > 0.3)
+                .allowsHitTesting(!gestureGate.isHorizontalSwiping)
             .padding(.horizontal, 12)
             // 顶栏固定悬浮：内容从顶栏下方开始，滚动时卡片从顶栏背后穿过
             .padding(.top, headerHeight + 6)
@@ -252,9 +289,15 @@ struct FollowView: View {
                         switchKind(to: kinds[target], forward: forward)
                     },
                     onPullRefresh: {
+                        guard !isPullRefreshing else { return }
+                        isPullRefreshing = true
                         AccountStore.shared.hasNewDynamics = false
-                        Task { await store.refresh() }
+                        Task { @MainActor in
+                            defer { isPullRefreshing = false }
+                            await store.refresh()
+                        }
                     },
+                    pullHint: pullHint,
                     gestureGate: gestureGate,
                     chrome: chrome
                 )
@@ -275,7 +318,8 @@ struct FollowView: View {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.down")
                             .font(.caption.weight(.semibold))
-                        Text("下拉刷新")
+                            .rotationEffect(.degrees(pullHint.readyToRefresh ? 180 : 0))
+                        Text(pullHint.readyToRefresh ? "松手刷新" : "下拉刷新")
                             .font(.caption2)
                     }
                     .foregroundStyle(.secondary)
@@ -323,7 +367,10 @@ struct FollowView: View {
             AccountStore.shared.markDynamicVideosSeen()
             Task { await store.refresh() }
         }
-        .onDisappear { isOnScreen = false }
+        .onDisappear {
+            isOnScreen = false
+            isPullRefreshing = false
+        }
         .onChange(of: AccountStore.shared.unseenDynamicVideoCount) { _, count in
             // 正在浏览动态页时后台轮询发现新视频：已在眼前，直接标记已看，不让角标滞留
             if isOnScreen && count > 0 { AccountStore.shared.markDynamicVideosSeen() }
@@ -519,6 +566,10 @@ struct FollowView: View {
         var page = 1
         while page <= 10 {
             let result = await BiliService.shared.watchLaterPage(page: page, pageSize: 20)
+            if result.failed {
+                NSLog("%@", "[Follow] watchLater seed stopped on failed page=\(page)")
+                break
+            }
             for video in result.videos where !video.bvid.isEmpty {
                 collected.insert(video.bvid)
             }
@@ -672,6 +723,7 @@ struct FollowView: View {
                 following: following,
                 followBusy: followBusy,
                 onFollowTap: {
+                    guard !gestureGate.tapBlocked else { return }
                     followConfirmation = PendingFollow(
                         mid: item.authorMid,
                         author: item.author,
@@ -686,6 +738,7 @@ struct FollowView: View {
                 // 四枚胶囊等宽：去掉 Spacer，统一 HStack(spacing: 8)，Button 与胶囊都铺满各自等宽列
                 HStack(spacing: 8) {
                     Button {
+                        guard !gestureGate.tapBlocked else { return }
                         toggleLike(item)
                     } label: {
                         capsuleLabel(
@@ -710,6 +763,7 @@ struct FollowView: View {
                     .accessibilityIdentifier("dyn-comment-\(item.id)")
 
                     Button {
+                        guard !gestureGate.tapBlocked else { return }
                         toggleWatchLater(item)
                     } label: {
                         capsuleLabel(
@@ -737,6 +791,7 @@ struct FollowView: View {
                         .tint(.primary)
                         .accessibilityLabel("分享动态")
                         .accessibilityIdentifier("dyn-share-\(item.id)")
+                        .allowsHitTesting(!gestureGate.isHorizontalSwiping)
                     }
                 }
             }
@@ -849,8 +904,8 @@ struct FollowView: View {
         }
     }
 
-    private func applyFollowDecision() {
-        guard let pending = followConfirmation, !followBusy else { return }
+    private func applyFollowDecision(_ pending: PendingFollow) {
+        guard !followBusy else { return }
         followConfirmation = nil
         guard AccountStore.shared.isSignedIn else {
             notice = "请先登录后关注 UP 主"
@@ -897,27 +952,31 @@ private struct DynamicAuthorHeader: View {
             .layoutPriority(1)
             Spacer(minLength: 4)
             if SettingsStore.shared.showFollowStatus && item.authorMid > 0 {
-                Button(action: onFollowTap) {
+                Button {
+                    guard !gestureGate.tapBlocked else { return }
+                    onFollowTap()
+                } label: {
                     Text(following ? "已关注" : "+ 关注")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(following ? Color.secondary : (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color))
+                        .foregroundStyle(colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color)
                         .padding(.horizontal, 14)
                         .frame(minHeight: 44)
                         .background {
                             ListGlassPillSurface(
                                 shape: Capsule(),
                                 selected: following,
-                                accent: SettingsStore.shared.accent.color
+                                accent: SettingsStore.shared.accent.color,
+                                tintAlpha: 0.08,
+                                lightLift: 0.85
                             )
                             .padding(.vertical, 6)
-                            // 已关注态仅保留纯文字，无底色与描边；未关注态保留玻璃胶囊
-                            .opacity(following ? 0 : 1)
                         }
                         .animation(reduceMotion ? nil : MotionToken.lens, value: following)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableButtonStyle())
                 .disabled(followBusy)
+                .accessibilityIdentifier("dyn-follow-\(item.authorMid)")
             }
         }
         .task(id: item.authorMid) {
@@ -990,10 +1049,11 @@ private struct DynamicLiftedPills<Content: View>: View {
 private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
     let onSwipe: (Bool) -> Void
     let onPullRefresh: () -> Void
+    let pullHint: DynamicPullHintState
     let gestureGate: DynamicGestureGate
     let chrome: DynamicChromeRegistry
 
-    func makeCoordinator() -> Coordinator { Coordinator(onSwipe: onSwipe, onPullRefresh: onPullRefresh, gestureGate: gestureGate, chrome: chrome) }
+    func makeCoordinator() -> Coordinator { Coordinator(onSwipe: onSwipe, onPullRefresh: onPullRefresh, pullHint: pullHint, gestureGate: gestureGate, chrome: chrome) }
 
     func makeUIView(context: Context) -> AnchorView {
         let view = AnchorView()
@@ -1007,6 +1067,7 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
     func updateUIView(_ uiView: AnchorView, context: Context) {
         context.coordinator.onSwipe = onSwipe
         context.coordinator.onPullRefresh = onPullRefresh
+        context.coordinator.pullHint = pullHint
         context.coordinator.gestureGate = gestureGate
         context.coordinator.chrome = chrome
         if context.coordinator.pullOffset <= 0 {
@@ -1023,6 +1084,7 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var onSwipe: (Bool) -> Void
         var onPullRefresh: () -> Void
+        var pullHint: DynamicPullHintState
         var gestureGate: DynamicGestureGate
         var chrome: DynamicChromeRegistry
         private weak var installedView: UIView?
@@ -1030,11 +1092,14 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
         private var recognizer: UIPanGestureRecognizer?
         private var offsetObservation: NSKeyValueObservation?
         private var baseTopInset: CGFloat = 0
+        private var gestureHadHorizontal = false
+        private var horizontalResetToken = 0
         var pullOffset: CGFloat = 0
 
-        init(onSwipe: @escaping (Bool) -> Void, onPullRefresh: @escaping () -> Void, gestureGate: DynamicGestureGate, chrome: DynamicChromeRegistry) {
+        init(onSwipe: @escaping (Bool) -> Void, onPullRefresh: @escaping () -> Void, pullHint: DynamicPullHintState, gestureGate: DynamicGestureGate, chrome: DynamicChromeRegistry) {
             self.onSwipe = onSwipe
             self.onPullRefresh = onPullRefresh
+            self.pullHint = pullHint
             self.gestureGate = gestureGate
             self.chrome = chrome
         }
@@ -1092,9 +1157,9 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
             guard let pan = gestureRecognizer as? UIPanGestureRecognizer, pan.numberOfTouches == 1 else { return false }
-            // 单指 pan 立即开启 gate 并取消子视图触摸，堵住 shouldBegin 到 .changed 之间的点击窗口
+            // 单指 pan 保持跟踪并允许取消子视图触摸；横滑门禁只在 .began/.changed 确认横向占优后开启，
+            // 不在 shouldBegin 直接置位，避免纯纵向滚动/点按被误伤
             pan.cancelsTouchesInView = true
-            gestureGate.isHorizontalSwiping = true
             return true
         }
 
@@ -1106,28 +1171,44 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
             guard let view = pan.view else { return }
             switch pan.state {
             case .began, .changed:
+                if pan.state == .began {
+                    horizontalResetToken &+= 1
+                    gestureHadHorizontal = false
+                    gestureGate.isHorizontalSwiping = false
+                }
                 let t = pan.translation(in: view)
-                if pan.state == .began || (abs(t.x) > 10 && abs(t.x) > abs(t.y) * 1.2) {
-                    if abs(t.x) >= abs(t.y) {
-                        gestureGate.isHorizontalSwiping = true
-                        gestureGate.lastHorizontalSwipe = Date()
-                    } else if abs(t.y) > abs(t.x) * 1.5 {
-                        // 纯纵向滚动放行下层交互
-                        gestureGate.isHorizontalSwiping = false
-                    }
+                let v = pan.velocity(in: view)
+                // 单次手势锁存：一旦出现过横向占优（累计位移或瞬时速度），本次手势直到手指抬起都锁定横滑态，
+                // 绝不因中途/终点画弧转为纵向分量而提前放行下层点击
+                let horizontalByTranslation = abs(t.x) > 10 && abs(t.x) > abs(t.y) * 1.2
+                let horizontalByVelocity = abs(v.x) > 120 && abs(v.x) > abs(v.y) * 1.5
+                if horizontalByTranslation || horizontalByVelocity {
+                    gestureHadHorizontal = true
+                }
+                if gestureHadHorizontal {
+                    gestureGate.isHorizontalSwiping = true
+                    gestureGate.lastHorizontalSwipe = Date()
                 }
             case .ended, .cancelled:
                 let t = pan.translation(in: view)
                 let v = pan.velocity(in: view)
-                let horizontal = abs(t.x) > 10 && abs(t.x) > abs(t.y) * 1.2
-                if horizontal { gestureGate.lastHorizontalSwipe = Date() }
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-                    guard let self else { return }
+                if gestureHadHorizontal {
+                    gestureGate.lastHorizontalSwipe = Date()
+                    gestureGate.isHorizontalSwiping = true
+                } else {
                     self.gestureGate.isHorizontalSwiping = false
                 }
-                self.syncScroll(forceRelease: true)
+                horizontalResetToken &+= 1
+                let resetToken = horizontalResetToken
+                // 延迟清零与门禁窗口对齐（0.4s），token 校验防止旧计时器误清新一轮手势的标志
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                    guard let self else { return }
+                    guard self.horizontalResetToken == resetToken else { return }
+                    self.gestureGate.isHorizontalSwiping = false
+                }
+                self.syncScroll(forceRelease: pan.state == .ended)
                 guard pan.state == .ended else { return }
-                guard abs(t.x) > 40, abs(t.x) > abs(t.y) * 1.2, abs(v.x) > 30 else { return }
+                guard abs(t.x) > 40, abs(t.x) > abs(t.y) * 1.2, abs(v.x) > 30, gestureHadHorizontal else { return }
                 onSwipe(t.x < 0)
             default:
                 break
@@ -1148,17 +1229,29 @@ private struct FeedHorizontalSwipeAnchor: UIViewRepresentable {
             let verticalPull = panActive ? (translation.y > 0 && translation.y > abs(translation.x)) : false
             let threshold = window.bounds.height * 0.15
 
-            if verticalPull && y < -2 {
+            if !forceRelease && verticalPull && y < -2 {
                 let pull = min(-y, threshold + 54)
                 pullOffset = pull
+                let ready = pull >= threshold
+                if pullHint.readyToRefresh != ready {
+                    pullHint.readyToRefresh = ready
+                }
                 chrome.pull?.alpha = min(pull / 30, 1)
                 chrome.pull?.transform = CGAffineTransform(translationX: 0, y: pull / 2 - 26)
             } else if !panActive || y >= -2 || forceRelease, pullOffset > 0 || forceRelease {
-                let shouldRefresh = pullOffset > threshold && forceRelease
+                // forceRelease 分支优先于上方下拉分支：松手时消费一次 pullOffset 并立即清零，
+                // 后续 KVO contentOffset 回调因 pullOffset 已为 0 不会重复触发刷新
+                let shouldRefresh = pullOffset >= threshold && forceRelease
                 pullOffset = 0
+                pullHint.readyToRefresh = false
                 chrome.pull?.alpha = 0
                 chrome.pull?.transform = .identity
+                if shouldRefresh {
+                    NSLog("%@", "[DynamicFeed] pull-to-refresh release threshold reached")
+                    onPullRefresh()
+                }
             } else {
+                pullHint.readyToRefresh = false
                 chrome.pull?.alpha = 0
                 chrome.pull?.transform = .identity
             }

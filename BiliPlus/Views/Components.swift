@@ -135,9 +135,14 @@ extension View {
 final class DynamicGestureGate {
     var isHorizontalSwiping = false
     var lastHorizontalSwipe: Date = .distantPast
+
+    /// 同步点击门禁：横滑进行中（isHorizontalSwiping 覆盖手势全程及松手后 0.4s）或距最近一次横向位移 <0.4s 时禁止点击
+    var tapBlocked: Bool {
+        isHorizontalSwiping || Date().timeIntervalSince(lastHorizontalSwipe) < 0.4
+    }
 }
 
-/// 带横滑门禁的路由跳转：横滑手势进行中及结束后 0.35s 内拒绝执行跳转动作，
+/// 带横滑门禁的路由跳转：横滑手势进行中及结束后 0.4s 内拒绝执行跳转动作，
 /// 在动作回调里同步判断，不依赖 SwiftUI `.allowsHitTesting` 刷新时机，彻底避免横滑松手误触。
 struct GatedRouteLink<Content: View>: View {
     let route: Route
@@ -148,19 +153,19 @@ struct GatedRouteLink<Content: View>: View {
     @Environment(\.biliPushPath) private var pushPath
 
     private func blockedBySwipe() -> Bool {
-        guard let gate else { return false }
-        if gate.isHorizontalSwiping { return true }
-        return Date().timeIntervalSince(gate.lastHorizontalSwipe) < 0.35
+        gate?.tapBlocked ?? false
     }
 
     @ViewBuilder
     var body: some View {
-        if let pushPath {
+        if pushPath != nil {
             Button(action: performPush) { label }
                 .modifier(GatedButtonStyle(plain: plainStyle, glassCapsule: glassCapsule))
         } else {
+            // 无 biliPushPath 环境绑定时退化为 NavigationLink，同样用响应式门禁标志拦截横滑期间点击
             NavigationLink(value: route) { label }
                 .modifier(GatedButtonStyle(plain: plainStyle, glassCapsule: glassCapsule))
+                .disabled(gate?.isHorizontalSwiping ?? false)
         }
     }
 
@@ -244,6 +249,55 @@ private struct GlassToastModifier: ViewModifier {
 extension View {
     func glassToast(_ text: Binding<String?>, bottomPadding: CGFloat = 110) -> some View {
         modifier(GlassToastModifier(text: text, bottomPadding: bottomPadding))
+    }
+}
+
+// MARK: - 进行中液态玻璃 Toast（外部布尔值严格驱动显隐，无自动消失定时器）
+
+private struct GlassBusyToastModifier: ViewModifier {
+    @Binding var isPresented: Bool
+    var text: String
+    var bottomPadding: CGFloat
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var animation: Animation { reduceMotion ? .linear(duration: 0.12) : .spring(response: 0.32, dampingFraction: 0.86) }
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .bottom) {
+                if shown {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(text)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.center)
+                            .lineLimit(2)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .glassEffect(Glass.regular, in: Capsule())
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, bottomPadding)
+                    .allowsHitTesting(false)
+                    .transition(.scale(scale: 0.95).combined(with: .opacity))
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(text)
+                    .accessibilityIdentifier("glass-toast")
+                }
+            }
+            .onChange(of: isPresented, initial: true) { _, newValue in
+                withAnimation(animation) { shown = newValue }
+            }
+            .onDisappear { shown = false }
+    }
+}
+
+extension View {
+    func glassBusyToast(isPresented: Binding<Bool>, text: String = "正在刷新", bottomPadding: CGFloat = 108) -> some View {
+        modifier(GlassBusyToastModifier(isPresented: isPresented, text: text, bottomPadding: bottomPadding))
     }
 }
 
@@ -550,22 +604,40 @@ struct ListGlassPillSurface<S: InsettableShape>: View {
     let shape: S
     var selected: Bool = false
     var accent: Color = SettingsStore.shared.accent.color
+    var tintAlpha: CGFloat = 0.14
+    var lightLift: CGFloat = 0
     var highlightColor: Color = .primary
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     var body: some View {
         if reduceTransparency {
-            shape.fill(
-                selected
-                    ? accent.opacity(0.26)
-                    : Color(uiColor: .secondarySystemGroupedBackground)
-            )
+            if selected && colorScheme == .dark {
+                // Reduce Transparency 深色选中态同样用强调色实底 + 黑 22% 压暗，保证白字对比度
+                ZStack {
+                    shape.fill(accent)
+                    shape.fill(Color.black.opacity(0.22))
+                }
+            } else {
+                ZStack {
+                    if selected && lightLift > 0 {
+                        shape.fill(Color.white.opacity(lightLift))
+                    }
+                    shape.fill(
+                        selected
+                            ? accent.opacity(tintAlpha)
+                            : Color(uiColor: .secondarySystemGroupedBackground)
+                    )
+                }
+            }
         } else {
             ZStack {
+                if selected && lightLift > 0 && colorScheme != .dark {
+                    shape.fill(Color.white.opacity(lightLift))
+                }
                 shape.fill(
                     selected
-                        ? (colorScheme == .dark ? accent.opacity(0.82) : accent.opacity(0.14))
+                        ? (colorScheme == .dark ? accent.opacity(0.82) : accent.opacity(tintAlpha))
                         : (colorScheme == .dark ? Color.white.opacity(0.07) : Color.white.opacity(0.34))
                 )
                 if selected {
