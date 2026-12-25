@@ -496,16 +496,21 @@ struct FollowView: View {
             } else {
                 LazyVStack(spacing: 12) {
                     ForEach(store.bangumiFallback) { update in
-                        NavigationLink(value: Route.bangumi(BangumiItem(
+                        GatedRouteLink(route: Route.bangumi(BangumiItem(
                             id: update.id,
                             title: update.title,
                             coverURL: update.coverURL,
                             indexShow: update.indexShow,
                             badge: update.seasonTypeName
-                        ))) {
+                        )), gate: gestureGate) {
                             HStack(spacing: 12) {
-                                CoverImage(url: update.coverURL, cornerRadius: 10)
+                                Color.clear
                                     .frame(width: 118, height: 70)
+                                    .overlay {
+                                        CoverImage(url: update.coverURL, cornerRadius: 10)
+                                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    }
+                                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                                     .clipped()
                                 VStack(alignment: .leading, spacing: 4) {
                                     HStack(spacing: 6) {
@@ -548,7 +553,6 @@ struct FollowView: View {
                                     .stroke(Color(uiColor: .separator).opacity(0.7), lineWidth: 0.5)
                             )
                         }
-                        .buttonStyle(PressableButtonStyle())
                         .accessibilityIdentifier("follow-bangumi-fallback-\(update.id)")
                     }
                 }
@@ -802,6 +806,8 @@ struct FollowView: View {
             ListGlassCardSurface(shape: cardShape)
         }
         .overlay(cardShape.stroke(Color(uiColor: .separator), lineWidth: 0.5))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("dyn-card-\(item.id)")
     }
 
     private func capsuleLabel(
@@ -979,6 +985,8 @@ private struct DynamicAuthorHeader: View {
                 .accessibilityIdentifier("dyn-follow-\(item.authorMid)")
             }
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("dyn-author-header-\(item.authorMid)")
         .task(id: item.authorMid) {
             if DemoData.isScreenshotDemoMode {
                 badge = AuthorBadge(level: min(max(item.authorMid - 8999996, 3), 6), isVip: item.authorMid == 9000001)

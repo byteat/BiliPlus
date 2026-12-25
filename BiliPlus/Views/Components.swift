@@ -793,16 +793,19 @@ struct CoverImage: View {
     var expand: Bool = true
     /// 点击是否进入全屏看图（视频卡片封面由外层 NavigationLink 处理，故默认关闭）
     var tapToZoom: Bool = false
+    /// 可选点击门禁（如动态页横滑冷却期间阻止封面触发全屏看图）
+    var tapBlocked: (() -> Bool)? = nil
     /// 已观看进度 0...1：有值时紧贴封面底部绘制细进度条（部分观看为比例填充，看完为满格）。
     var progress: Double? = nil
     @State private var image: UIImage?
 
-    init(url: String, cornerRadius: CGFloat = 12, expand: Bool = true, tapToZoom: Bool = false, progress: Double? = nil) {
+    init(url: String, cornerRadius: CGFloat = 12, expand: Bool = true, tapToZoom: Bool = false, progress: Double? = nil, tapBlocked: (() -> Bool)? = nil) {
         self.url = url
         self.cornerRadius = cornerRadius
         self.expand = expand
         self.tapToZoom = tapToZoom
         self.progress = progress
+        self.tapBlocked = tapBlocked
         // 已预取/缓存过的图片首帧直接显示，不闪占位图
         _image = State(initialValue: RemoteImageLoader.shared.cachedImage(for: url))
     }
@@ -813,6 +816,7 @@ struct CoverImage: View {
                 // 仅全屏看图场景才附加点击手势；默认不拦截外层 NavigationLink 的点击
                 cover
                     .onTapGesture {
+                        if let tapBlocked, tapBlocked() { return }
                         if !url.isEmpty { ImageLightboxState.shared.present(url: url) }
                     }
             } else {

@@ -64,6 +64,14 @@ struct SignedOutTabView: View {
 }
 
 struct WatchLaterView: View {
+    /// 自绘下拉刷新常量：阈值 64pt，松手刷新期间额外保持 56pt 顶留白容纳菊花
+    fileprivate enum PullMetrics {
+        static let threshold: CGFloat = 64
+        static let holdExtra: CGFloat = 56
+        static let baseTopPadding: CGFloat = 70
+        static let indicatorSize: CGFloat = 28
+    }
+
     /// 作为底部标签页嵌入时隐藏返回按钮，背景由 RootTabView 统一铺底
     var embeddedInTab: Bool = false
     @State private var videos: [Video] = []
@@ -75,6 +83,8 @@ struct WatchLaterView: View {
     @State private var loadGeneration = 0
     @State private var initialLoadFailed = false
     @State private var loadErrorToast: String?
+    @State private var pullState = WatchLaterPullState()
+    @State private var isPullRefreshing = false
     @State private var editing = false
     @State private var searchText = ""
     @State private var notice = ""
@@ -209,6 +219,7 @@ struct WatchLaterView: View {
                         LazyVGrid(columns: refColumns, spacing: 12) {
                             ForEach(sortedVideos) { video in
                                 VideoCard(video: video, onRemoveFromWatchLater: { delete(video) })
+                                    .accessibilityIdentifier("watchlater-item-\(video.bvid)")
                             }
                         }
                         .padding(.vertical, 4)
@@ -222,16 +233,33 @@ struct WatchLaterView: View {
                     }
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.frame(in: .global).minY
+            } action: { _, newValue in
+                pullState.firstContentTopGlobal = newValue
+            }
             .padding(.horizontal, 14)
-            .padding(.top, 70)
+            .padding(.top, PullMetrics.baseTopPadding + (isPullRefreshing ? PullMetrics.holdExtra : 0))
             .padding(.bottom, 104)
             .frame(minHeight: proxy.size.height, alignment: .top)
+            .background {
+                WatchLaterPullAnchor(pullState: pullState) {
+                    startPullRefresh()
+                }
+            }
         }
-        .refreshable { await load(reset: true) }
+        .coordinateSpace(name: "watchLaterOverlay")
         .glassToast($loadErrorToast, bottomPadding: 108)
         // 顶栏悬浮在列表之上：内容可滚动穿过顶栏与状态栏，标题与右上角按钮固定不动
         .overlay(alignment: .top) {
             topBar
+                .accessibilityIdentifier("watchlater-topbar")
+                .accessibilityElement(children: .contain)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.frame(in: .global).maxY
+                } action: { _, newValue in
+                    pullState.topBarBottomGlobal = newValue
+                }
                 .padding(.horizontal, 14)
                 .padding(.top, 4)
                 .padding(.bottom, 8)
@@ -242,6 +270,15 @@ struct WatchLaterView: View {
                         .allowsHitTesting(false)
                 }
         }
+        .overlay {
+            WatchLaterPullIndicator(
+                pullState: pullState,
+                isRefreshing: isPullRefreshing
+            )
+        }
+
+        .animation(reduceMotion ? nil : MotionToken.ui, value: isPullRefreshing)
+        .onDisappear { isPullRefreshing = false }
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)
         .background {
@@ -448,6 +485,16 @@ struct WatchLaterView: View {
             GlassCardSurface(shape: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .appSurfaceBorder(cornerRadius: 18)
+    }
+
+    @MainActor
+    private func startPullRefresh() {
+        guard !isPullRefreshing else { return }
+        isPullRefreshing = true
+        Task { @MainActor in
+            defer { isPullRefreshing = false }
+            await load(reset: true)
+        }
     }
 
     @MainActor
@@ -1084,6 +1131,190 @@ struct FavoriteVideosView: View {
         } else {
             let existing = Set(videos.map(\.id))
             videos.append(contentsOf: result.videos.filter { !existing.contains($0.id) })
+        }
+    }
+}
+
+
+// MARK: - 稍后再看自绘下拉刷新（菊花居中于顶栏与首张卡片之间的空白区）
+
+@MainActor
+@Observable
+private final class WatchLaterPullState {
+    var pullOffset: CGFloat = 0
+    /// 以下两个均为屏幕全局坐标，仅在指示器子视图 body 中读取，避免列表整页随下拉重算
+    var topBarBottomGlobal: CGFloat = 0
+    var firstContentTopGlobal: CGFloat = 0
+}
+
+private struct WatchLaterPullIndicator: View {
+    let pullState: WatchLaterPullState
+    let isRefreshing: Bool
+
+    @ViewBuilder
+    var body: some View {
+        let pull = pullState.pullOffset
+        let topBarBottom = pullState.topBarBottomGlobal
+        let firstTop = pullState.firstContentTopGlobal
+        let visible = (isRefreshing || pull >= 14) && topBarBottom > 0 && firstTop > topBarBottom + 8
+        if visible {
+            GeometryReader { geo in
+                let g = geo.frame(in: .global)
+                // 直接用全局坐标计算「顶栏下边缘 → 当前首项内容顶边」空白区中点，再换算到本地坐标
+                let centerY = (topBarBottom + firstTop) * 0.5 - g.minY
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.regular)
+                    .tint(Color.primary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("正在刷新稍后再看")
+                    .accessibilityIdentifier("watchlater-pull-spinner")
+                    .position(x: g.size.width * 0.5, y: centerY)
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// 挂在稍后再看 ScrollView 内部的下拉观察锚点：直接轮询系统 pan 状态，不依赖自建手势回调或 KVO 时机
+private struct WatchLaterPullAnchor: UIViewRepresentable {
+    let pullState: WatchLaterPullState
+    let onRefresh: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(pullState: pullState, onRefresh: onRefresh) }
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.isUserInteractionEnabled = false
+        view.onMoveToWindow = { [weak coordinator = context.coordinator] anchor in
+            coordinator?.attach(from: anchor)
+        }
+        return view
+    }
+
+    func updateUIView(_ uiView: AnchorView, context: Context) {
+        context.coordinator.onRefresh = onRefresh
+        context.coordinator.pullState = pullState
+        context.coordinator.attach(from: uiView)
+    }
+
+    static func dismantleUIView(_ uiView: AnchorView, coordinator: Coordinator) {
+        // 只停止属于本实例的 timer（若已被新实例接管，关联对象上的 timer 不属于本实例则保留）
+        coordinator.detachIfOwner()
+    }
+
+    final class Box { weak var coord: Coordinator? }
+
+    @MainActor
+    final class Coordinator {
+        var pullState: WatchLaterPullState
+        var onRefresh: () -> Void
+        private weak var installedView: UIView?
+        private weak var scrollView: UIScrollView?
+        private var timer: Timer?
+        private var baseTopInset: CGFloat = 0
+        private var pullOffset: CGFloat = 0
+        private var fingerWasDown = false
+        private static var assocKey: UInt8 = 0
+
+        init(pullState: WatchLaterPullState, onRefresh: @escaping () -> Void) {
+            self.pullState = pullState
+            self.onRefresh = onRefresh
+        }
+
+        func attach(from view: UIView) {
+            guard installedView == nil else { return }
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self else { return }
+                guard let view, view.window != nil else {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self, weak view] in
+                        if let view { self?.attach(from: view) }
+                    }
+                    return
+                }
+                guard self.installedView == nil else { return }
+                var candidate: UIView? = view.superview
+                var scroll: UIScrollView?
+                while let current = candidate {
+                    if let found = current as? UIScrollView { scroll = found; break }
+                    candidate = current.superview
+                }
+                guard let scroll else { return }
+                // 若同一 ScrollView 已挂旧协调器（SwiftUI 瞬时重建 AnchorView），先停掉旧 timer 再接管
+                if let box = objc_getAssociatedObject(scroll, &Coordinator.assocKey) as? Box, let old = box.coord {
+                    old.timer?.invalidate()
+                    old.timer = nil
+                    old.installedView = nil
+                }
+                let box = Box()
+                box.coord = self
+                objc_setAssociatedObject(scroll, &Coordinator.assocKey, box, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+
+                scroll.alwaysBounceVertical = true
+                self.scrollView = scroll
+                self.installedView = scroll
+                self.baseTopInset = scroll.adjustedContentInset.top
+                let t = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.tick() }
+                }
+                RunLoop.main.add(t, forMode: .common)
+                self.timer = t
+            }
+        }
+
+        func detachIfOwner() {
+            if let sv = scrollView,
+               let box = objc_getAssociatedObject(sv, &Coordinator.assocKey) as? Box,
+               box.coord === self {
+                objc_setAssociatedObject(sv, &Coordinator.assocKey, nil, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            }
+            timer?.invalidate()
+            timer = nil
+            installedView = nil
+            scrollView = nil
+        }
+
+        private func tick() {
+            guard let scroll = scrollView, scroll.window != nil else { return }
+            let sysPan = scroll.panGestureRecognizer
+            let panActive = sysPan.state == .began || sysPan.state == .changed
+
+            if pullOffset <= 0, !panActive {
+                baseTopInset = scroll.adjustedContentInset.top
+            }
+            let y = scroll.contentOffset.y + baseTopInset
+            let t = sysPan.translation(in: scroll)
+            let verticalPull = panActive ? (t.y > 0 && t.y > abs(t.x)) : false
+
+            if panActive {
+                if verticalPull && y < -2 {
+                    fingerWasDown = true
+                    let pull = min(-y, WatchLaterView.PullMetrics.threshold + 44)
+                    if abs(pull - pullOffset) > 0.2 {
+                        pullOffset = pull
+                        pullState.pullOffset = pull
+                    }
+                } else if fingerWasDown {
+                    fingerWasDown = false
+                    pullOffset = 0
+                    pullState.pullOffset = 0
+                }
+            } else if fingerWasDown {
+                // 松手只消费一次：先读旧 pullOffset 判阈值再清零，后续 tick 因 fingerWasDown=false 不会重复触发
+                let shouldRefresh = pullOffset >= WatchLaterView.PullMetrics.threshold
+                fingerWasDown = false
+                pullOffset = 0
+                pullState.pullOffset = 0
+                if shouldRefresh { onRefresh() }
+            }
+        }
+    }
+
+    final class AnchorView: UIView {
+        var onMoveToWindow: ((AnchorView) -> Void)?
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window != nil { onMoveToWindow?(self) }
         }
     }
 }

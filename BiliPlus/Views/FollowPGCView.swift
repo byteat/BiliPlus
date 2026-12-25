@@ -58,7 +58,7 @@ struct FollowPGCView: View {
                 } else {
                     LazyVGrid(columns: columns, spacing: 14) {
                         ForEach(items) { item in
-                            NavigationLink(value: Route.bangumi(item)) {
+                            GatedRouteLink(route: Route.bangumi(item)) {
                                 VStack(alignment: .leading, spacing: 6) {
                                     Color.clear
                                         .aspectRatio(3 / 4, contentMode: .fit)
@@ -74,7 +74,6 @@ struct FollowPGCView: View {
                                         .multilineTextAlignment(.leading)
                                 }
                             }
-                            .buttonStyle(PressableButtonStyle())
                         }
                     }
 

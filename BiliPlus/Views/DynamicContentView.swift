@@ -89,19 +89,7 @@ struct DynamicContentView: View {
     private func videoRow(_ video: Video) -> some View {
         GatedRouteLink(route: Route.video(video), gate: gestureGate, glassCapsule: false) {
             HStack(spacing: 10) {
-                ZStack(alignment: .bottomTrailing) {
-                    CoverImage(url: video.coverURL, cornerRadius: 6, progress: VideoWatchProgress.fraction(for: video))
-                        .frame(width: 112, height: 68)
-                    if video.duration > 0 {
-                        Text(video.durationLabel)
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
-                            .padding(4)
-                    }
-                }
+                DynamicVideoThumb(video: video)
                 // 让标题占满至右侧箭头前的全部可用宽度再换行，不在右侧留大块空闲
                 VStack(alignment: .leading, spacing: 4) {
                     Text(video.title)
@@ -137,6 +125,17 @@ struct DynamicContentView: View {
                     .stroke(Color(uiColor: .separator), lineWidth: 0.5)
             )
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
+        .accessibilityIdentifier("dyn-video-row-\(video.bvid)")
+        .overlay(alignment: .topLeading) {
+            // 纯几何定位标记（不含 CoverImage，供 UI 测试读取严格 112×68 缩略图框 frame）
+            Color.clear
+                .frame(width: 112, height: 68)
+                .padding(8)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("视频缩略图框")
+                .accessibilityIdentifier("dyn-video-thumb-box-\(video.bvid)")
+                .allowsHitTesting(false)
         }
     }
 
@@ -179,8 +178,13 @@ struct DynamicContentView: View {
     private func liveCard(roomID: Int, title: String, coverURL: String?) -> some View {
         HStack(spacing: 10) {
             ZStack(alignment: .topLeading) {
-                CoverImage(url: coverURL ?? "", cornerRadius: 6, tapToZoom: true)
+                Color.clear
                     .frame(width: 112, height: 68)
+                    .overlay {
+                        CoverImage(url: coverURL ?? "", cornerRadius: 6, tapToZoom: true, tapBlocked: { gestureGate?.tapBlocked ?? false })
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 Text("直播中")
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(.white)
@@ -215,8 +219,13 @@ struct DynamicContentView: View {
     private func articleCard(title: String, coverURL: String?) -> some View {
         HStack(spacing: 10) {
             if let coverURL, !coverURL.isEmpty {
-                CoverImage(url: coverURL, cornerRadius: 6, tapToZoom: true)
+                Color.clear
                     .frame(width: 112, height: 68)
+                    .overlay {
+                        CoverImage(url: coverURL, cornerRadius: 6, tapToZoom: true, tapBlocked: { gestureGate?.tapBlocked ?? false })
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
@@ -482,5 +491,150 @@ struct DynamicVoteView: View {
                 await load()
             }
         }
+    }
+}
+
+
+/// 动态内嵌视频缩略图：固定 112×68 外框不变。
+/// 竖屏（height > width）居中 scaledToFit 完整显示，左右留白用封面左右边缘采样色生成的相近 LinearGradient 填充；
+/// 横屏/方图沿用原 CoverImage 铺满；时长角标与观看进度条在最上层 overlay。
+private struct DynamicVideoThumb: View {
+    let video: Video
+
+    private struct EdgeColors {
+        let left: UIColor
+        let mid: UIColor
+        let right: UIColor
+    }
+
+    private final class EdgeBox: NSObject {
+        let colors: EdgeColors
+        init(_ colors: EdgeColors) { self.colors = colors }
+    }
+
+    @MainActor private static let edgeCache = NSCache<NSString, EdgeBox>()
+
+    @State private var image: UIImage? = RemoteImageLoader.shared.cachedImage(for: "")
+    @State private var edges: EdgeColors?
+
+    init(video: Video) {
+        self.video = video
+        _image = State(initialValue: RemoteImageLoader.shared.cachedImage(for: video.coverURL))
+    }
+
+    private var isPortrait: Bool {
+        guard let image else { return false }
+        return image.size.height > image.size.width
+    }
+
+    var body: some View {
+        ZStack {
+            if let image, isPortrait {
+                // 渐变铺满 112×68 底层，中间竖屏封面等比完整居中不裁切
+                LinearGradient(
+                    colors: gradientColors ?? [Color(uiColor: .secondarySystemFill), Color(uiColor: .secondarySystemFill)],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: 112, height: 68)
+                .overlay {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 112, height: 68)
+                }
+            } else {
+                // 横屏/方图与加载占位沿用原 CoverImage；进度条统一由外层 overlay 绘制一次
+                CoverImage(url: video.coverURL, cornerRadius: 6, expand: true)
+                    .frame(width: 112, height: 68)
+            }
+        }
+        .frame(width: 112, height: 68)
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .clipped()
+        .overlay(alignment: .bottom) {
+            if let fraction = VideoWatchProgress.fraction(for: video), fraction > 0.001 {
+                WatchProgressBar(fraction: fraction)
+            }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if video.duration > 0 {
+                Text(video.durationLabel)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 4)
+                    .padding(.vertical, 1)
+                    .background(.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 4))
+                    .padding(4)
+            }
+        }
+        .task(id: video.coverURL) {
+            if let cached = RemoteImageLoader.shared.cachedImage(for: video.coverURL) {
+                if image !== cached { image = cached }
+                await prepareEdges(for: cached)
+            } else {
+                image = nil
+                edges = nil
+                if let loaded = await RemoteImageLoader.shared.image(for: video.coverURL) {
+                    guard !Task.isCancelled else { return }
+                    image = loaded
+                    await prepareEdges(for: loaded)
+                }
+            }
+        }
+    }
+
+    private var gradientColors: [Color]? {
+        guard let edges else { return nil }
+        return [Color(uiColor: edges.left), Color(uiColor: edges.mid), Color(uiColor: edges.right)]
+    }
+
+    @MainActor
+    private func prepareEdges(for uiImage: UIImage) async {
+        guard uiImage.size.height > uiImage.size.width else { edges = nil; return }
+        let key = NSString(string: video.coverURL)
+        if let cached = Self.edgeCache.object(forKey: key) {
+            edges = cached.colors
+            return
+        }
+        let colors = await Task.detached(priority: .userInitiated) {
+            Self.sampleEdgeColors(uiImage)
+        }.value
+        edges = colors
+        Self.edgeCache.setObject(EdgeBox(colors), forKey: key)
+    }
+
+    nonisolated private static func sampleEdgeColors(_ uiImage: UIImage) -> EdgeColors {
+        let w = 24, h = 32
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        if let ctx = CGContext(
+            data: &pixels,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) {
+            if let cg = uiImage.cgImage { ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h)) }
+        }
+        func avg(_ cols: [Int]) -> UIColor {
+            var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, n: CGFloat = 0
+            for y in 0..<h {
+                for x in cols {
+                    let i = (y * w + x) * 4
+                    r += CGFloat(pixels[i]); g += CGFloat(pixels[i + 1]); b += CGFloat(pixels[i + 2]); n += 1
+                }
+            }
+            guard n > 0 else { return .secondarySystemFill }
+            return UIColor(red: r / n / 255, green: g / n / 255, blue: b / n / 255, alpha: 1)
+        }
+        let l = avg([0, 1, 2])
+        let r = avg([w - 3, w - 2, w - 1])
+        var lr: CGFloat = 0, lg: CGFloat = 0, lb: CGFloat = 0, rr: CGFloat = 0, rg: CGFloat = 0, rb: CGFloat = 0
+        l.getRed(&lr, green: &lg, blue: &lb, alpha: nil)
+        r.getRed(&rr, green: &rg, blue: &rb, alpha: nil)
+        let mid = UIColor(red: (lr + rr) * 0.5, green: (lg + rg) * 0.5, blue: (lb + rb) * 0.5, alpha: 1)
+        return EdgeColors(left: l, mid: mid, right: r)
     }
 }
