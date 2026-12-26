@@ -265,7 +265,11 @@ final class DanmakuCanvasView: UIView {
             if let timeObserver, let old = self.player { old.removeTimeObserver(timeObserver) }
             rateObservation?.invalidate()
             self.player = player
-            clockSeconds = 0
+            // 新建画布立即读取当前播放位置作为首帧时钟；暂停时 displayLink 不会启动，
+            // 不能把 renderTime 留在 0（否则切换横竖屏后弹幕消失）
+            let current = player.currentTime().seconds
+            clockSeconds = current.isFinite ? current : 0
+            renderTime = clockSeconds
             clockWall = CFAbsoluteTimeGetCurrent()
             timeObserver = player.addPeriodicTimeObserver(
                 forInterval: CMTime(value: 1, timescale: 15),
@@ -304,6 +308,13 @@ final class DanmakuCanvasView: UIView {
         let shouldRun = isDanmakuVisible && (player?.rate != 0) && window != nil
         if !shouldRun {
             displayLink?.isPaused = true
+            // 暂停状态下新建/重新挂载的画布也要画出当前时间点的弹幕：
+            // 同步一次时钟并主动触发一次绘制，不依赖 displayLink 回调
+            if isDanmakuVisible, window != nil, let player, player.rate == 0 {
+                let current = player.currentTime().seconds
+                if current.isFinite { renderTime = current }
+                setNeedsDisplay()
+            }
             return
         }
         if displayLink == nil {
@@ -445,6 +456,11 @@ final class DanmakuCanvasView: UIView {
             DispatchQueue.main.async {
                 guard let self = weakSelf.value, self.generation == gen else { return }
                 self.currentSnapshot = built
+                if self.player?.rate == 0, self.isDanmakuVisible, self.window != nil {
+                    let current = self.player?.currentTime().seconds ?? self.renderTime
+                    self.renderTime = current.isFinite ? current : self.renderTime
+                    self.setNeedsDisplay()
+                }
 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("--perf-probe") {
                     NSLog("%@", "[DanmakuBuild] backgroundDone key=\(key.width)x\(key.height) entries=\(built.entries.count) buildMs=\(String(format: "%.1f", buildMs))")

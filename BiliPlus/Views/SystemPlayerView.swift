@@ -1,9 +1,10 @@
 import SwiftUI
 import AVFoundation
 import AVKit
+import CoreImage
 
-/// 只负责渲染的播放器视图：AVPlayerLayer 承载画面，画中画由 AVPictureInPictureController 接管；
-/// 交互全部由 PlayerView 的自定义叠层控件提供（参考 ref_6235）。
+/// 只负责渲染的播放器视图：同一个 AVPlayerLayer 在详情页与全屏之间交接，不重复创建图层；
+/// 画中画由 AVPictureInPictureController 接管；交互全部由自定义叠层控件提供（参考 ref_6235）。
 struct SystemPlayerView: UIViewRepresentable {
     let player: AVPlayer
     var allowsPiP: Bool = true
@@ -13,74 +14,204 @@ struct SystemPlayerView: UIViewRepresentable {
     var showsControls: Bool = true
     /// 为 true 时请求进入系统画中画
     var pipRequested: Bool = false
-    /// 全屏 cover 覆盖当前层时摘掉底层 AVPlayerLayer 的 player，
-    /// 避免隐藏的详情页与全屏层同时渲染同一个 AVPlayer（双 AVPlayerLayer 合成拖慢旋转与弹幕帧率）
+    /// 兼容旧调用保留；全屏交接由共享图层宿主完成，不再摘除 AVPlayerLayer.player
     var suspendRendering: Bool = false
+    /// 当前容器角色：全屏容器优先持有共享图层
+    var role: PlayerLayerHost.Role = .detail
 
-    final class Coordinator {
-        var pip: AVPictureInPictureController?
-        var didStartPiP = false
-    }
+    final class Coordinator {}
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> PlayerLayerView {
-        let view = PlayerLayerView()
-        view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspect
+    func makeUIView(context: Context) -> PlayerLayerContainerView {
+        let view = PlayerLayerContainerView()
         view.backgroundColor = .black
-        if allowsPiP, !audioOnly, !PlayerPictureInPictureRef.shared.autoPiPSuppressed,
-           AVPictureInPictureController.isPictureInPictureSupported() {
-            if let controller = AVPictureInPictureController(playerLayer: view.playerLayer) {
-                if PlayerPictureInPictureRef.shared.autoPiPSuppressed {
-                    controller.canStartPictureInPictureAutomaticallyFromInline = false
-                }
-                context.coordinator.pip = controller
-                PlayerPictureInPictureRef.shared.controller = controller
-            }
-        }
+        PlayerLayerHost.shared.register(view, role: role)
         return view
     }
 
-    func updateUIView(_ uiView: PlayerLayerView, context: Context) {
-        let suppressed = audioOnly || PlayerPictureInPictureRef.shared.autoPiPSuppressed
-        let pipActive = context.coordinator.pip?.isPictureInPictureActive ?? false
-        let detached = suppressed || (suspendRendering && !pipActive)
-        if detached {
-            // 听视频 / 全屏覆盖：摘掉底层 AVPlayerLayer 的 player（PiP 进行中则保留）
-            if uiView.playerLayer.player != nil { uiView.playerLayer.player = nil }
-            if suppressed, let controller = context.coordinator.pip {
-                controller.canStartPictureInPictureAutomaticallyFromInline = false
-                if controller.isPictureInPictureActive { controller.stopPictureInPicture() }
-            }
-            context.coordinator.didStartPiP = false
-            return
-        }
-        if uiView.playerLayer.player !== player {
-            uiView.playerLayer.player = player
-        }
-        if suspendRendering { return }
-        if !pipRequested {
-            context.coordinator.didStartPiP = false
-            return
-        }
-        if pipRequested, !context.coordinator.didStartPiP,
-           let controller = context.coordinator.pip,
-           controller.isPictureInPicturePossible,
-           !controller.isPictureInPictureActive {
-            context.coordinator.didStartPiP = true
-            controller.startPictureInPicture()
-        }
+    func updateUIView(_ uiView: PlayerLayerContainerView, context: Context) {
+        PlayerLayerHost.shared.update(
+            container: uiView,
+            role: role,
+            audioOnly: audioOnly,
+            pipRequested: pipRequested,
+            allowsPiP: allowsPiP
+        )
     }
 
-    static func dismantleUIView(_ uiView: PlayerLayerView, coordinator: Coordinator) {
-        if let pip = coordinator.pip, pip.isPictureInPictureActive {
-            pip.stopPictureInPicture()
-        }
-        uiView.playerLayer.player = nil
+    static func dismantleUIView(_ uiView: PlayerLayerContainerView, coordinator: Coordinator) {
+        PlayerLayerHost.shared.unregister(uiView)
     }
 }
 
+/// 单一共享 AVPlayerLayer 的宿主：详情页与全屏 cover 共用同一个播放层实例，
+/// 通过把同一 UIView 移到当前可见容器完成交接，避免新建 AVPlayerLayer 带来的黑帧与约 1s 延迟
+/// （暂停时没有新视频帧可解码，第二层会一直黑到恢复播放）。
+@MainActor
+final class PlayerLayerHost {
+    enum Role {
+        case detail
+        case fullscreen
+    }
+
+    static let shared = PlayerLayerHost()
+
+    let layerView = PlayerLayerView()
+    private var pip: AVPictureInPictureController?
+    private var didStartPiP = false
+    private weak var detailContainer: UIView?
+    private weak var fullscreenContainer: UIView?
+    private var handoffImageView: UIImageView?
+    private var handoffAt: Date = .distantPast
+    private var readyObservation: NSKeyValueObservation?
+    private var rateObservation: NSKeyValueObservation?
+    private var itemObservation: NSKeyValueObservation?
+    private var stillFrameTimer: Timer?
+    private let videoOutput = AVPlayerItemVideoOutput(pixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA
+    ])
+    private let player = PlayerStore.shared.player
+    /// 交接瞬间从 AVPlayerItemVideoOutput 取到的最后一帧，用于覆盖 AVPlayerLayer 重挂载期间的黑帧
+    private var lastStillImage: UIImage?
+
+    private init() {
+        layerView.playerLayer.videoGravity = .resizeAspect
+        layerView.backgroundColor = .black
+        layerView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        layerView.playerLayer.player = player
+        if AVPictureInPictureController.isPictureInPictureSupported(),
+           let controller = AVPictureInPictureController(playerLayer: layerView.playerLayer) {
+            pip = controller
+            PlayerPictureInPictureRef.shared.controller = controller
+        }
+        itemObservation = player.observe(\.currentItem, options: [.initial, .new]) { [weak self] player, _ in
+            Task { @MainActor in
+                guard let self else { return }
+                if let item = player.currentItem, !item.outputs.contains(where: { $0 === self.videoOutput }) {
+                    item.add(self.videoOutput)
+                }
+            }
+        }
+        rateObservation = player.observe(\.rate, options: [.new]) { [weak self] player, _ in
+            guard player.rate != 0 else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(260))
+                guard let self, Date().timeIntervalSince(self.handoffAt) >= 0.25 else { return }
+                self.clearHandoffImage()
+            }
+        }
+        // 播放期间低频缓存真实帧，暂停后交接时无需等待新帧解码即可显示最后一帧
+        stillFrameTimer = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            self.captureStillFrame()
+            if self.player.rate != 0, self.handoffImageView != nil,
+               Date().timeIntervalSince(self.handoffAt) >= 0.25 {
+                self.clearHandoffImage()
+            }
+        }
+    }
+
+    func register(_ container: UIView, role: Role) {
+        switch role {
+        case .detail: detailContainer = container
+        case .fullscreen: fullscreenContainer = container
+        }
+        attachIfNeeded()
+    }
+
+    func unregister(_ container: UIView) {
+        if detailContainer === container { detailContainer = nil }
+        if fullscreenContainer === container {
+            // 全屏 cover 退场动画尚未完成时，共享图层将移回详情页；
+            // 先在退场容器上留一帧静态画面，避免退场期间全屏画面变黑
+            captureStillFrame()
+            if let image = lastStillImage {
+                let overlay = UIImageView(image: image)
+                overlay.contentMode = .scaleAspectFit
+                overlay.backgroundColor = .black
+                overlay.frame = container.bounds
+                overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                container.addSubview(overlay)
+            }
+            fullscreenContainer = nil
+        }
+        attachIfNeeded()
+    }
+
+    func update(container: UIView, role: Role, audioOnly: Bool, pipRequested: Bool, allowsPiP: Bool) {
+        register(container, role: role)
+        let suppressed = audioOnly || PlayerPictureInPictureRef.shared.autoPiPSuppressed
+        let pipActive = pip?.isPictureInPictureActive ?? false
+        if suppressed {
+            layerView.removeFromSuperview()
+            clearHandoffImage()
+            if let pip, pip.isPictureInPictureActive { pip.stopPictureInPicture() }
+            PlayerPictureInPictureRef.shared.controller = pip
+            didStartPiP = false
+            return
+        }
+        PlayerPictureInPictureRef.shared.controller = pip
+        attachIfNeeded()
+        if !pipRequested {
+            didStartPiP = false
+            return
+        }
+        if !didStartPiP, let pip, pip.isPictureInPicturePossible, !pipActive {
+            didStartPiP = true
+            pip.startPictureInPicture()
+        }
+    }
+
+    private func attachIfNeeded() {
+        let target = fullscreenContainer ?? detailContainer
+        guard let target else {
+            layerView.removeFromSuperview()
+            clearHandoffImage()
+            return
+        }
+        if layerView.superview !== target {
+            // 抓取最后一帧作为交接占位，覆盖 AVPlayerLayer 重挂载期间（尤其暂停时）的黑帧
+            captureStillFrame()
+            handoffAt = Date()
+            let frame = target.bounds
+            layerView.removeFromSuperview()
+            target.addSubview(layerView)
+            if let image = lastStillImage {
+                let overlay = UIImageView(image: image)
+                overlay.contentMode = .scaleAspectFit
+                overlay.backgroundColor = .black
+                overlay.frame = frame
+                overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                target.addSubview(overlay)
+                clearHandoffImage()
+                handoffImageView = overlay
+            }
+        }
+        layerView.frame = target.bounds
+    }
+
+    private func captureStillFrame() {
+        guard let item = player.currentItem else { return }
+        let current = player.currentTime()
+        let hostTime = videoOutput.itemTime(forHostTime: CACurrentMediaTime())
+        guard let pixelBuffer = videoOutput.copyPixelBuffer(forItemTime: current, itemTimeForDisplay: nil)
+                ?? videoOutput.copyPixelBuffer(forItemTime: hostTime, itemTimeForDisplay: nil) else { return }
+        let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
+        guard let cgImage = CIContext(options: nil).createCGImage(ciImage, from: ciImage.extent) else { return }
+        lastStillImage = UIImage(cgImage: cgImage, scale: 1, orientation: .up)
+    }
+
+    private func clearHandoffImage() {
+        handoffImageView?.removeFromSuperview()
+        handoffImageView = nil
+    }
+}
+
+/// 共享播放层的容器视图：只承载 PlayerLayerHost.layerView，本身不创建 AVPlayerLayer。
+final class PlayerLayerContainerView: UIView {}
+
+/// 承载视频画面的 UIView，其 backing layer 为 AVPlayerLayer。
 final class PlayerLayerView: UIView {
     override static var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }

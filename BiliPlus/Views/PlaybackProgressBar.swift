@@ -60,8 +60,9 @@ struct PlaybackProgressBar: View {
                     .position(x: width / 2, y: trackCenterY)
                 Capsule()
                     .fill(fillColor)
-                    .frame(width: max(width * progress, 0), height: height)
-                    .position(x: width / 2, y: trackCenterY)
+                    .frame(width: width * progress, height: height)
+                    // 填充从左缘按已播放比例增长，而不是以轨道中心为锚点居中
+                    .position(x: width * progress / 2, y: trackCenterY)
                 if duration > 0 {
                     ForEach(sponsorSegments, id: \.self) { segment in
                         let start = CGFloat(min(max(segment.start / duration, 0), 1)) * width

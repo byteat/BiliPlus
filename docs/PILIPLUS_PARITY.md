@@ -970,3 +970,13 @@
 | 构建 | Debug clean build（iPhone 17 模拟器）59 条 warning 与 0.3 基线持平、改动行 0 warning；Release（iphonesimulator，`CODE_SIGNING_ALLOWED=NO`）BUILD SUCCEEDED，`strings` 中 `--simulate-lock-cycle` 命中 **0**。 |
 | 运行证据（`BV1xx411c7mD` 单 P 34:16，Seek 到 99.4% 自然播完） | `autoPlayNext=false`：进度 `34:06 → 34:15 / 34:15`、`playBtn=true pauseBtn=false`；日志 `[PlaybackEnd] finish isPlaying=true rate=0.0 position=2055.14` → `[IdleTimer] playing=false audioOnly=false foreground=true disabled=false`。`autoPlayNext=true`（该视频无下一 P）：同样 `finish` → `playing=false disabled=false`，`34:15 / 34:16`、恢复显示播放键。 |
 | 未验证 | 多 P 且存在下一 P 时的连播跳转未用真实多 P 视频物理跑通（代码路径在有下一 P 时提前 `return` 调用 `PlayerStore.play(current, pageID:)`，不进入 `finishPlayback()`）。日志与测试输出保存在 `~/.dsh/bot/workspace/verify/r13-evidence/end-fix-*` 与 `end-autoplay-*.log`。 |
+
+## 2026-12-26 播放器横竖屏交接、暂停弹幕与进度条修复（基线 0.3.1，未发版）
+
+| 项 | 根因与修复 |
+|---|---|
+| 1 竖→横全屏黑帧 / 延迟 | 根因：全屏 cover 新建第二个 `AVPlayerLayer`，同时 `PlayerView` 的底层图层被 `suspendRendering` 摘掉 player；暂停时新层没有新帧可解码，会持续黑到恢复播放。修复：`SystemPlayerView.swift` 改为 `PlayerLayerHost` 持有唯一共享 `PlayerLayerView/AVPlayerLayer`，详情页与全屏容器通过挂载/移交同一 UIView 交接，不再新建或摘空图层；播放中每 0.2s 用 `AVPlayerItemVideoOutput` 缓存真实帧，交接时以静态帧覆盖重挂载间隙，播放恢复后约 0.25s 内淡出；全屏退场时在退场容器保留静态帧直到动画结束。`FullscreenPlayerView.swift` 传 `role: .fullscreen`，`PlayerView.swift` 传 `role: .detail`。 |
+| 2 横屏后弹幕消失（含暂停） | 根因：`DanmakuCanvasView` 新建时把 `clockSeconds=0`、`renderTime=0`，且 `syncDisplayLink` 在 `player.rate == 0` 时直接暂停 displayLink；暂停状态下新画布既没有首帧时钟也没有主动重绘，快照就绪后也不会 `setNeedsDisplay`。修复：`DanmakuCanvas.swift` 初始化即读取 `player.currentTime()` 作为首帧时钟；暂停/不可见时同步当前时间并主动 `setNeedsDisplay`；后台排班快照完成后若暂停也刷新一次。 |
+| 3 进度条当前进度不显示 | 根因：`PlaybackProgressBar.swift` 的已播放填充胶囊用 `.position(x: width/2)` 始终居中，填充只会在轨道正中显示成小点/居中段，而不是从左缘按比例增长。修复：填充宽度保持 `width * progress`，位置改为 `x: width * progress / 2`，左对齐增长；详情页与全屏共用同一组件。 |
+| 构建与验收 | Xcode 27.3 / iPhone 17 模拟器 Debug `BUILD SUCCEEDED`；外部 XCUITest `PlayerFixTests` 3 项通过（播放中竖→横→竖、暂停竖→横→竖、进度播放/点击 seek）。`final2-tests.log`：`FS-EXIT-APPEARED 2.352s`、`FS-BACK-APPEARED 1.739s`（`waitForExistence` 含轮询/截图开销）；`PROGRESS-TICK 20:22→20:24`、`PROGRESS-SEEK 17:11 / 34:16`。最终录屏 `final2-transition.mov` 逐帧亮度检测仅有两段暗帧（53.9–59.2s、75.5–77.1s），逐帧核对均为视频内容本身为黑帧，期间全屏控件与弹幕仍可见，不是交接引入的黑屏。证据目录 `~/.dsh/bot/workspace/biliplus-player-evidence/`。 |
+| 未完全验证 / 边界 | ① 系统横屏几何更新仍约 0.6–0.8s，XCUITest 等全屏退出按钮出现约 2.3s（含测试轮询开销），未证明“约 1 秒延迟”已完全消除，黑帧交接已消除；② 仅 iPhone 17 模拟器实测，真机物理旋转/高刷未测；③ 未做 Release/真机 IPA，未发版。 |

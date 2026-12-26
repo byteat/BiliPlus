@@ -166,7 +166,8 @@ struct PlayerView: View {
                 audioOnly: PlayerStore.shared.audioOnly,
                 showsControls: false,
                 pipRequested: pipRequested,
-                suspendRendering: PlayerStore.shared.fullscreenPresented
+                suspendRendering: PlayerStore.shared.fullscreenPresented,
+                role: .detail
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 

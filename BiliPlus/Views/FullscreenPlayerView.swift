@@ -40,7 +40,7 @@ struct FullscreenPlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            SystemPlayerView(player: player, allowsPiP: false)
+            SystemPlayerView(player: player, allowsPiP: false, role: .fullscreen)
                 .ignoresSafeArea()
 
             // 弹幕层与字幕层：与详情页共用 PlayerStore 中的弹幕/字幕数据与 AVPlayer 时钟，
