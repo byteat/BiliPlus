@@ -155,6 +155,9 @@ struct VideoDetailView: View {
                 .allowsHitTesting(false)
         }
         .ignoresSafeArea(.container, edges: [.top, .bottom])
+        // 进入全屏前/旋转期间底层详情页也同步隐藏状态栏，避免竖屏状态栏左侧内容在横屏切换后残留几秒
+        .statusBarHidden(PlayerStore.shared.fullscreenPresented)
+        .persistentSystemOverlays(PlayerStore.shared.fullscreenPresented ? .hidden : .automatic)
         // 左缘向右滑返回上一页由全局 EdgeSwipeBackRegistry（UIScreenEdgePanGestureRecognizer）统一提供
         .toolbar(.hidden, for: .navigationBar)
         .navigationBarBackButtonHidden(true)

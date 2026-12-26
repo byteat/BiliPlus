@@ -4,14 +4,11 @@ import UIKit
 /// 设置主页：按 PiliPlus / iOS 设置分组，所有设置项统一入口。
 struct SettingsView: View {
     @FocusState private var searchFocused: Bool
-    @State private var showLogin = false
     @State private var searchText = ""
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                accountCard
-
                 // 设置内搜索：中文/英文标题与说明匹配，实时过滤
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
@@ -225,9 +222,6 @@ struct SettingsView: View {
         .background(WallpaperBackground())
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(isPresented: $showLogin) {
-            LoginView()
-        }
     }
 
     /// 设置内搜索结果：按关键词过滤 20 个设置入口，点击跳转对应子页
@@ -262,67 +256,4 @@ struct SettingsView: View {
         }
     }
 
-    private var accountCard: some View {
-        Group {
-            if (DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn) {
-                NavigationLink(value: Route.user(Uploader(
-                    id: (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).mid,
-                    name: (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).name,
-                    face: (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).avatar
-                ))) {
-                    accountCardContent
-                }
-                .buttonStyle(PressableButtonStyle())
-                .accessibilityIdentifier("settings-account-card")
-            } else {
-                Button { showLogin = true } label: { accountCardContent }
-                    .buttonStyle(PressableButtonStyle())
-                    .accessibilityIdentifier("settings-account-card")
-            }
-        }
-    }
-
-    private var accountCardContent: some View {
-        GlassCard(cornerRadius: 16) {
-            HStack(spacing: 12) {
-                if (DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn) {
-                    AsyncAvatar(url: (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).avatar, size: 52)
-                } else {
-                    ZStack {
-                        Circle().fill(SettingsStore.shared.accent.color.opacity(0.15))
-                        Image(systemName: "person.crop.circle.fill")
-                            .font(.system(size: 32))
-                            .foregroundStyle(SettingsStore.shared.accent.color)
-                    }
-                    .frame(width: 52, height: 52)
-                }
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text((DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn) ? (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).name : L10n.t("未登录", "Not signed in"))
-                            .font(.headline)
-                            .foregroundStyle(.primary)
-                        if (DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn) {
-                            LevelBadge(level: (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).level, isVip: (DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).isVip)
-                        }
-                    }
-                    Text((DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn)
-                         ? "UID \(String((DemoData.isScreenshotDemoMode ? DemoData.screenshotProfile : AccountStore.shared.profile).mid))"
-                         : "点击扫码登录，同步历史、收藏与动态")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
-                if !(DemoData.isScreenshotDemoMode || AccountStore.shared.isSignedIn) {
-                    Text(L10n.t("登录", "Sign in"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(SettingsStore.shared.accent.color)
-                } else {
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(.tertiary)
-                }
-            }
-            .padding(14)
-        }
-    }
 }

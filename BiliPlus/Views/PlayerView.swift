@@ -939,20 +939,26 @@ struct PlayerView: View {
     }
 
     private func handlePlaybackEnded() {
-        guard SettingsStore.shared.autoPlayNext else { return }
-        if let episode = pgcEpisode {
-            NotificationCenter.default.post(name: .biliPlusNextEpisode, object: episode.id)
-            return
+        if SettingsStore.shared.autoPlayNext {
+            if let episode = pgcEpisode {
+                NotificationCenter.default.post(name: .biliPlusNextEpisode, object: episode.id)
+                return
+            }
+            if let current = PlayerStore.shared.current {
+                let pages = current.pages
+                if pages.count > 1,
+                   let selected = PlayerStore.shared.selectedPageID,
+                   let index = pages.firstIndex(where: { $0.cid == selected }),
+                   index + 1 < pages.count {
+                    let next = pages[index + 1]
+                    PlayerStore.shared.play(current, pageID: next.cid)
+                    showNotice("即将播放 \(next.part)")
+                    return
+                }
+            }
         }
-        guard let current = PlayerStore.shared.current else { return }
-        let pages = current.pages
-        guard pages.count > 1,
-              let selected = PlayerStore.shared.selectedPageID,
-              let index = pages.firstIndex(where: { $0.cid == selected }),
-              index + 1 < pages.count else { return }
-        let next = pages[index + 1]
-        PlayerStore.shared.play(current, pageID: next.cid)
-        showNotice("即将播放 \(next.part)")
+        // 无连播/无下一 P：自然结束，清掉播放状态并同步 idleTimer 为 false
+        PlayerStore.shared.finishPlayback()
     }
 
     // MARK: - 播放器生命周期

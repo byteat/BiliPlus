@@ -36,6 +36,7 @@ final class OrientationManager {
         isReturningToPortrait = false
         orientationTask?.cancel()
         refreshSupportedOrientations()
+        refreshStatusBarAppearance()
         // 调用方在进入全屏前先调用 enterLandscape()，使 AppDelegate 在 cover 呈现阶段就返回支持横屏，
         // 让系统把「呈现全屏」与「横屏旋转」合并到同一次连续过渡；这里 50ms 后即开始请求并 150ms 间隔重试，
         // 重试前刷新 supportedInterfaceOrientations，避免对着未刷新的 portrait 掩码空转请求。
@@ -67,6 +68,7 @@ final class OrientationManager {
         isReturningToPortrait = wasLandscape
         orientationTask?.cancel()
         refreshSupportedOrientations()
+        refreshStatusBarAppearance()
         // 不再只在 0.2s 后请求一次：fullScreenCover 正在关闭时 presentedViewController 尚未让出，
         // 此时 requestGeometryUpdate(.portrait) 容易失败/被忽略。这里在转场期间持续重试并复核
         // effectiveGeometry.interfaceOrientation，直到详情页真正恢复竖屏。
@@ -114,6 +116,22 @@ final class OrientationManager {
         for window in scene.windows {
             updateSupportedOrientations(for: window.rootViewController)
         }
+    }
+
+    /// 立即通知所有视图控制器重新评估 prefersStatusBarHidden：
+    /// 让 SwiftUI 的 `.statusBarHidden(true)` 在旋转开始前生效，避免竖屏状态栏左侧内容在横屏后残留。
+    private func refreshStatusBarAppearance() {
+        guard let scene = windowScene else { return }
+        for window in scene.windows {
+            updateStatusBarAppearance(for: window.rootViewController)
+        }
+    }
+
+    private func updateStatusBarAppearance(for vc: UIViewController?) {
+        guard let vc else { return }
+        vc.setNeedsStatusBarAppearanceUpdate()
+        for child in vc.children { updateStatusBarAppearance(for: child) }
+        updateStatusBarAppearance(for: vc.presentedViewController)
     }
 
     /// 递归通知所有子控制器与 presented 链：fullScreenCover 的宿主往往在子控制器树内，

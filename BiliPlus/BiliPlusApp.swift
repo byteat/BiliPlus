@@ -31,6 +31,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         try? session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
         try? session.setActive(true)
         let args = ProcessInfo.processInfo.arguments
+#if DEBUG
+        // 仅 Debug 走查：模拟熄屏/锁屏触发的后台→前台通知序列，验证播放连续性与 idle timer 状态
+        if args.contains("--simulate-lock-cycle") {
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(6))
+                NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+                try? await Task.sleep(for: .seconds(2))
+                NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+            }
+        }
+#endif
         if args.contains("--probe-backup") {
             Task { @MainActor in
                 let line = BiliBackupService.probeSummary()

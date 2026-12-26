@@ -15,7 +15,6 @@ struct FullscreenPlayerView: View {
     @State private var controlsVisible = true
     @State private var showMore = false
     @State private var showDanmakuSettings = false
-    @State private var showSubtitleSettings = false
     @State private var downloadRequest: DownloadRequest?
     @State private var notice: String?
     /// 上下滑调亮度前的原始亮度，离开全屏时恢复
@@ -246,9 +245,6 @@ struct FullscreenPlayerView: View {
         .sheet(isPresented: $showDanmakuSettings) {
             NavigationStack { DanmakuSettingsView() }
         }
-        .sheet(isPresented: $showSubtitleSettings) {
-            SubtitleSettingsSheet()
-        }
         // 进度条画面预览：全屏单独挂载时也确保当前分 P 的元数据与当前位置雪碧图已预取（与详情页共用缓存）
         .task(id: currentCID) {
             if let context = seekPreviewContext {
@@ -407,16 +403,6 @@ struct FullscreenPlayerView: View {
         .accessibilityIdentifier("fullscreen-more-menu")
     }
 
-    private var subtitleDetail: String {
-        guard SettingsStore.shared.subtitleEnabled else { return "关" }
-        let tracks = PlayerStore.shared.subtitleTracks
-        let wanted = PlayerStore.shared.subtitleTrackID
-        if let track = tracks.first(where: { $0.id == wanted }) ?? tracks.first(where: { $0.lan.hasPrefix("zh") }) ?? tracks.first {
-            return track.label
-        }
-        return "开"
-    }
-
     private var fullscreenMoreMenuContent: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
@@ -453,14 +439,17 @@ struct FullscreenPlayerView: View {
             }
             .buttonStyle(.plain)
 
-            Button {
-                showMore = false
-                showSubtitleSettings = true
-            } label: {
+            Toggle(isOn: Binding(
+                get: { SettingsStore.shared.subtitleEnabled },
+                set: { enabled in
+                    SettingsStore.shared.subtitleEnabled = enabled
+                    NSLog("%@", "[FullscreenSubtitle] toggle=\(enabled)")
+                }
+            )) {
                 fsRow(symbol: SettingsStore.shared.subtitleEnabled ? "captions.bubble.fill" : "captions.bubble",
-                      title: "字幕设置", detail: subtitleDetail, chevron: true)
+                      title: "字幕设置", detail: SettingsStore.shared.subtitleEnabled ? "开" : "关", chevron: false)
             }
-            .buttonStyle(.plain)
+            .tint(SettingsStore.shared.accent.color)
             .accessibilityIdentifier("fullscreen-more-subtitle")
 
             Divider().padding(.vertical, 4)

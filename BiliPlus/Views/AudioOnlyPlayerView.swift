@@ -66,9 +66,12 @@ struct AudioOnlyPlayerView: View {
         .sheet(isPresented: $showPlaylist) { playlistSheet }
         .sheet(isPresented: $showSleep) { sleepSheet }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { _ in
-            guard PlayerStore.shared.sleepAfterCurrent else { return }
-            PlayerStore.shared.close()
-            PlayerStore.shared.audioOnly = false
+            if PlayerStore.shared.sleepAfterCurrent {
+                PlayerStore.shared.close()
+                PlayerStore.shared.audioOnly = false
+            } else {
+                PlayerStore.shared.finishPlayback()
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             // 听视频期间进后台兜底停一次自动画中画，音频由后台音频会话继续播放

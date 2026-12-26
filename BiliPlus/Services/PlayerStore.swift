@@ -42,6 +42,7 @@ final class PlayerStore {
             // 统一在内存态切换竖屏锁与自动 PiP 抑制，覆盖所有退出路径；冷启动默认 false 自动恢复
             OrientationManager.shared.setPortraitLock(audioOnly)
             PlayerPictureInPictureRef.shared.setAutoPiPSuppressed(audioOnly)
+            PlaybackIdleTimer.shared.sync(isPlaying: isPlaying, audioOnly: audioOnly)
             if audioOnly {
                 // 听视频时底层全屏播放器与画中画请求全部关闭，避免重力横屏弹出视频层
                 fullscreenPresented = false
@@ -78,6 +79,22 @@ final class PlayerStore {
     init() {
         setupRemoteCommands()
         setupNowPlayingTimeObserver()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleAudioInterruption(_:)),
+            name: AVAudioSession.interruptionNotification, object: nil
+        )
+    }
+
+    /// 锁屏/其他音频中断结束后恢复后台音频会话与播放速率，保证熄屏不打断播放
+    @objc private func handleAudioInterruption(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        Task { @MainActor in
+            if type == .ended {
+                activateAudioSession()
+                if isPlaying { syncRate() }
+            }
+        }
     }
 
     func scheduleSleep(minutes: Int?) {
@@ -115,6 +132,7 @@ final class PlayerStore {
     /// 把当前 isPlaying / speed 同步到 AVPlayer（Mini 播放器里切换播放/暂停、长按倍速都依赖它）。
     func syncRate() {
         player.rate = isPlaying ? Float(speed) : 0
+        PlaybackIdleTimer.shared.sync(isPlaying: isPlaying, audioOnly: audioOnly)
         if isPlaying {
             activateAudioSession()
         }
@@ -235,6 +253,14 @@ final class PlayerStore {
         syncRate()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         removeRemoteCommands()
+    }
+
+    /// 播放自然结束且无连播/下一 P 时收尾：清掉播放状态并同步 idleTimer（允许屏幕自动熄灭），
+    /// 不 replaceCurrentItem / 不 pause 之外的销毁，保留最后一帧供回看。
+    func finishPlayback() {
+        NSLog("%@", "[PlaybackEnd] finish isPlaying=\(isPlaying) rate=\(player.rate) position=\(String(format: "%.2f", position))")
+        isPlaying = false
+        syncRate()
     }
 
     var currentPage: VideoPage? {

@@ -936,3 +936,37 @@
 | UI 回归截图 | 下载设置画质弹窗、首页推荐来源弹窗、自空间分享按钮、UP 空间信息卡片、详情页与全屏高能波形+预览气泡、全屏弹幕（正向清晰）均已截图核对。 |
 | 证据位置 | `~/.dsh/bot/workspace/verify/r9-evidence/`：`final-debug-build.log`、`final-release-build.log`、`clock-summary.txt`、`clock-testCleanRotationWithoutPolling-logs.txt`、`clock-testCleanRotationWithBeat-logs.txt`、`dual-layer-summary.txt`、`final-rework-ui.log`、`final-wave-rework.log`、`baseline-probe-ticks.txt`、`final-probe-ticks.txt` 及对应截图。 |
 | 未验证/边界 | ① 模拟器 `maxScreenFPS=60`，**真 120Hz ProMotion 帧率与真实滑动力度下的 120Hz 提升未实测**，需 ProMotion 真机验证；② 系统原生 ScrollView 的快滑/静止帧率差未作量化（模拟器上限 60Hz）；③ 旋转窗口弹幕最低 42.1fps 仍低于 60fps，但 `drawMaxMs ≤ 2.71ms` 且主线程心跳无 >33ms 停顿，剩余波动来自系统旋转动画与 XCUITest 注入，真机手指旋转未实测；④ 真实登录态、深色/大字号/Reduce Motion 组合未逐项实测；⑤ 未构建真机 Release/IPA，未发版。 |
+
+
+## 2026-12-26 全屏字幕开关 / 状态栏残留 / 熄屏播放连续性 / 设置页卡片（基线 0.3 (17)，未发版）
+
+基线：`c887f0c`；本轮改动在工作区，不改版本号、不构建 IPA、不 push、不发版。
+
+| 项 | 规格与实现 |
+|---|---|
+| 1 全屏更多面板字幕开关 | `FullscreenPlayerView.swift` 更多面板「字幕设置」由打开 `SubtitleSettingsSheet` 改为直接 `Toggle(isOn: SettingsStore.shared.subtitleEnabled)`：仅显示开关（与设置页/详情更多面板/字幕叠加层共用同一持久化状态），无轨道单选/字号子项；移除 `showSubtitleSettings` 状态与 sheet。详情更多面板的字幕设置入口（`SubtitleSettingsSheet`）保持不变。XCUITest 实测开关值 `1 → 0 → 1`，`[FullscreenSubtitle] toggle=false/true`，无字幕 sheet 弹出；面板在 874×402pt 横屏内不越界。 |
+| 2 横屏切换状态栏残留 | 根因：进全屏前先 `enterLandscape()` 时，底层 `VideoDetailView` 仍按竖屏显示系统状态栏；`requestGeometryUpdate` 多次失败重试期间状态栏内容重排滞后，导致横屏切换完成后左侧残留几秒旧状态栏内容。修复：`VideoDetailView` 增加 `.statusBarHidden(PlayerStore.shared.fullscreenPresented)` + `.persistentSystemOverlays(PlayerStore.shared.fullscreenPresented ? .hidden : .automatic)`；`OrientationManager` 在 `enterLandscape()` / `exitPortrait()` 调 `refreshStatusBarAppearance()` 递归 `setNeedsStatusBarAppearanceUpdate()`，让状态栏在旋转开始前同步隐藏，不靠延迟隐藏掩盖。连续帧证据：修复后 `after-frames/` 自旋转第一帧 `f06` 起横屏左上角始终无状态栏时间/图标（对比 `baseline-frames/`，修复前竖屏 `f01–f06` 持续显示 `15:56`）。模拟器未复现用户描述的多秒残留，真机需补测。 |
+| 3 熄屏与播放连续性 | 新增 `BiliPlus/Services/PlaybackIdleTimer.swift`，由 `PlayerStore.syncRate()` 与 `audioOnly.didSet` 统一调用：播视频（`audioOnly == false`）且 `isPlaying && foreground` → `isIdleTimerDisabled = true`；听视频（`audioOnly == true`）始终 `false`（允许自动熄屏）；暂停、播放自然结束（`PlayerStore.finishPlayback()` 将 `isPlaying=false` 后 `syncRate()`）、离页（`PlayerStore.close()`）、进后台 → `false`。片尾无连播/下一 P 分支（含 `autoPlayNext` 关闭或已到最后一 P，以及听视频非定时退出自然结束）统一调用 `finishPlayback()`；有下一 P 的分支提前 `return` 走 `PlayerStore.play(current, pageID:)` 连播，不受影响。不因熄屏/锁屏 pause/停止播放器：`didEnterBackground` 保持后台音频会话激活，`willEnterForeground` 若 `isPlaying && player.rate == 0` 则恢复 `syncRate()`，`PlayerStore` 监听 `AVAudioSession.interruptionNotification` 结束后恢复会话与速率；全屏期底层 `AVPlayerLayer` 摘除只影响图层合成、不触碰 AVPlayer。Debug `--simulate-lock-cycle` 走查（模拟后台→前台通知）：播视频 `disabled=true`，`rate=1.0`、`position=1960.95→1961.95` 连续；听视频 `disabled=false`，`rate=1.0`、`position=1978.00→1979.98` 连续；暂停 `playing=false disabled=false`，恢复播放 `disabled=true`。 |
+| 4 删除设置页个人信息卡片 | `SettingsView.swift` 删除 `accountCard`、`accountCardContent` 及仅供其使用的 `showLogin`/`LoginView` fullScreenCover；「我的」页用户信息展示与其他设置项/胶囊未动。截图确认搜索框紧接顶部工具栏下方（`searchFrame={{54.33,135},{321.67,22}}`），无多余空白或贴顶。 |
+
+### 验证与边界
+
+| 项 | 结果 |
+|---|---|
+| 构建 | Debug（iPhone 17 模拟器）与 Release（iphonesimulator，`CODE_SIGNING_ALLOWED=NO`）均 **BUILD SUCCEEDED**，新增/改动文件 0 warning（12 条 Swift warning 均为旧行）。 |
+| 字幕开关 | XCUITest：`switch=true value=1` → tap → `0` → tap → `1`，`subtitle-sheet-visible=false`；截图 `r13-fullscreen-subtitle-on/off`。 |
+| 切换连续帧 | `after-frames/f01–f70` 与 `baseline-frames/f01–f20` 对比；`[Orientation] enterLandscape` → `reached landscape` 约 0.735s；连续帧 `f06` 起横屏状态栏区域无内容。 |
+| 熄屏双模式 | `[IdleTimer]` 日志见 `idle-video-logs.txt`、`idle-audio-logs.txt`；两模式均 `rate=1.0` 且位置连续，无停止/重置。 |
+| 设置页 | `settings-account-card` 不存在、`settings-search-field` 存在；截图 `r13-settings-no-account-card`。 |
+| 证据位置 | `~/.dsh/bot/workspace/verify/r13-evidence/`（构建日志、连续帧目录、XCUITest 日志、`verify-app-logs.txt`、`idle-video-logs.txt`、`idle-audio-logs.txt`、三张 UI 截图）。 |
+| 未验证 | ① 真机（尤其带灵动岛设备）手动锁屏/横屏切换的状态栏残留与画面恢复未实测；② 模拟熄屏采用 Debug 通知序列 `--simulate-lock-cycle`，非真实硬件锁屏；③ 深色/大字号/Reduce Motion 组合未逐项截图；④ 未构建真机 IPA、未提交、未发版。 |
+
+
+### 片尾自然结束 idleTimer 边界收尾（校核验收小项）
+
+| 项 | 结果 |
+|---|---|
+| 改动文件 | `BiliPlus/Services/PlayerStore.swift`（新增 `finishPlayback()`）、`BiliPlus/Views/PlayerView.swift`（`handlePlaybackEnded()` 无连播分支调用 `finishPlayback()`，连播分支保持提前 `return`）、`BiliPlus/Views/AudioOnlyPlayerView.swift`（听视频非定时退出自然结束调用 `finishPlayback()`）。 |
+| 构建 | Debug clean build（iPhone 17 模拟器）59 条 warning 与 0.3 基线持平、改动行 0 warning；Release（iphonesimulator，`CODE_SIGNING_ALLOWED=NO`）BUILD SUCCEEDED，`strings` 中 `--simulate-lock-cycle` 命中 **0**。 |
+| 运行证据（`BV1xx411c7mD` 单 P 34:16，Seek 到 99.4% 自然播完） | `autoPlayNext=false`：进度 `34:06 → 34:15 / 34:15`、`playBtn=true pauseBtn=false`；日志 `[PlaybackEnd] finish isPlaying=true rate=0.0 position=2055.14` → `[IdleTimer] playing=false audioOnly=false foreground=true disabled=false`。`autoPlayNext=true`（该视频无下一 P）：同样 `finish` → `playing=false disabled=false`，`34:15 / 34:16`、恢复显示播放键。 |
+| 未验证 | 多 P 且存在下一 P 时的连播跳转未用真实多 P 视频物理跑通（代码路径在有下一 P 时提前 `return` 调用 `PlayerStore.play(current, pageID:)`，不进入 `finishPlayback()`）。日志与测试输出保存在 `~/.dsh/bot/workspace/verify/r13-evidence/end-fix-*` 与 `end-autoplay-*.log`。 |
