@@ -39,8 +39,8 @@ targets:
         # 真机配置保持不变（仍由 Automatic 签名与描述文件管理）
         "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": BiliPlus/BiliPlus.simulator.entitlements
         "CODE_SIGN_IDENTITY[sdk=iphonesimulator*]": "-"
-        MARKETING_VERSION: 0.2.4
-        CURRENT_PROJECT_VERSION: 15
+        MARKETING_VERSION: 0.2.5
+        CURRENT_PROJECT_VERSION: 16
 
 schemes:
   BiliPlus:
