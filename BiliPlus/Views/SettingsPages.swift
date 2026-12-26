@@ -402,6 +402,8 @@ struct PlaybackSettingsView: View {
                 PlainToggleRow(title: L10n.t("自动连播下一个", "Autoplay Next"), isOn: settingsBinding(\.autoPlayNext))
                 RowDivider()
                 PlainToggleRow(title: "显示高能进度条", subtitle: "在进度条上标记视频看点，可打开看点列表跳转", isOn: settingsBinding(\.showViewPoints))
+                RowDivider()
+                PlainToggleRow(title: L10n.t("滑动跳转预览视频缩略图", "Seek Preview Thumbnails"), subtitle: "点击或拖动进度条时显示对应时间点的画面预览（需视频提供预览数据）", isOn: settingsBinding(\.showSeekPreview))
             }
 
             SectionHeader(title: "播放器手势")

@@ -71,7 +71,7 @@
 | P2 | 评论区关键词搜索（`video/reply_search_item`） | `lib/pages/video/reply_search_item/` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：评论区搜索关键词 |
 | P0 | 发送弹幕面板（`video/send_danmaku`） | `lib/pages/video/send_danmaku/view.dart:1-475` | BiliPlus/Views/DanmakuComposerView.swift:5-167 | 部分 | 源码已实现并接入界面；已在模拟器上走查（未逐项单独点测处按源码消费路径标注）；模拟器：视频页→发弹幕→输入/选模式颜色→发送后出现提示 |
 | P2 | 高能进度条/看点（`video/view_point`） | `lib/pages/video/view_point/view.dart` | BiliPlus/Services/BiliService+ViewPoint.swift；BiliPlus/Views/ViewPointWave.swift（细线波峰 Shape）；BiliPlus/Views/PlayerView.swift（贴视频画面底边、更多面板「高能看点」入口、看点列表）；BiliPlus/Views/FullscreenPlayerView.swift（全屏进度条波峰）；BiliPlus/Services/PlayerStore.swift（桥接）；SettingsStore `showViewPoints` | 已实现 | 实测 2026-12-21 iPhone 18 Pro / AdminQR（BV1NDCYz8Euh，`/x/player/wbi/v2` 日志 `[ViewPoint] cid=44406212283 loaded raw=10 keep=10`）：参考 IMG_6251 把高能进度条改为贴在视频画面底边的细线波峰（#FB7299，线宽 1pt），高能区半透明粉色填充，控件隐藏后常驻可见、不拦截手势；全屏进度条同样为波峰；更多面板「高能看点、10 个」→ 看点列表（德劳普纳异常巨浪 00:00–00:52、MaxWave 卫星测量 00:52–01:53 等真实条目）→ 点首条日志 `[ViewPoint] seek content=德劳普纳异常巨浪 from=0.0`；设置关闭「显示高能进度条」后无波峰（`i2-real-video-switch-off.png`）；浅色/深色截图 `p5-detail-glass-100-wave-light.png`、`p8-detail-glass-20-wave-light.png`、`p11-wave-dark.png` |
-| P0 | 播放器控件（画质/进度/手势/全屏）（`video/widgets`） | `lib/pages/video/widgets/header_control.dart:1-1914; lib/pages/video/widgets/header_mixin.dart` | BiliPlus/Views/PlayerView.swift（控件、`PlayerGestureCatcher`、`handleDoubleTap`、`handlePlayerDrag`）；BiliPlus/Views/FullscreenPlayerView.swift（全屏控件与进度条高亮） | 部分 | 播放/暂停/切画质/倍速/全屏/进度拖动/±10s 已实测；本轮新增手势实测见设置表「双击快退/快进」「左右侧滑动调节亮度/音量」两行；其余 PiliPlus 手势项（全屏手势反向等）未实现 |
+| P0 | 播放器控件（画质/进度/手势/全屏）（`video/widgets`） | `lib/pages/video/widgets/header_control.dart:1-1914; lib/pages/video/widgets/header_mixin.dart` | BiliPlus/Views/PlayerView.swift（控件、`PlayerGestureCatcher`、`handleDoubleTap`、`handlePlayerDrag`）；BiliPlus/Views/FullscreenPlayerView.swift（全屏控件与进度条高亮）；BiliPlus/Views/PlaybackProgressBar.swift（进度条 + 画面预览 overlay）；BiliPlus/Services/SeekPreviewStore.swift、BiliPlus/Views/SeekPreviewView.swift（videoshot 预览数据与气泡） | 部分 | 播放/暂停/切画质/倍速/全屏/进度拖动/±10s/进度条画面预览已实测（2026-12-26 详情页与全屏横屏 XCUITest 按住拖动截图 + 松手 seek 日志）；其余 PiliPlus 手势项（全屏手势反向等）未实现 |
 | P0 | 弹幕渲染与播放同步（`danmaku`） | `lib/pages/danmaku/view.dart:171-182; lib/plugin/pl_player/controller.dart:418,1207-1218` | BiliPlus/Views/DanmakuOverlay.swift（AVPlayer 周期时间驱动、排班缓存、不使用 DemoData） | 已实现 | 实测：弹幕三态与随暂停/拖动同步；屏蔽关键词/正则已在渲染前过滤（设置页可配置；同时间点前后对照仍部分验证） |
 | P1 | 弹幕屏蔽规则/关键词（`danmaku_block`） | `lib/pages/danmaku_block/` | BiliPlus/Views/DanmakuOverlay.swift（`DanmakuBlockFilter`）；BiliPlus/Services/SettingsStore.swift（`danmakuBlockKeywords/Regex/Weight/BlockTypes/SyncedRules`）；BiliPlus/Models/Danmaku.swift（field 6/9/24 + CRC32）；BiliPlus/Services/BiliService+Danmaku.swift（`/x/dm/filter/user` 查/增/删）；BiliPlus/Views/SettingsPages.swift | 部分 | 源码已实现：本地关键词+正则、同步屏蔽词（云端规则合并）、智能云屏蔽等级 0–11、按弹幕类型/彩色/发送者 midHash 屏蔽并跳过自己；云端规则增删需账号，未实测 |
 | P2 | DLNA 投屏（`dlna`） | `lib/pages/dlna/view.dart` | 无 | 未实现 | 未实现（本 App 无该页面/服务）；目标：播放页→投屏→发现设备并投屏 |
@@ -227,7 +227,7 @@
 | P2 | 播放器设置·调节系统亮度 | `lib/pages/setting/models/play_settings.dart:118` | 无（Android 限定） | 无消费（未实现） | 不适用 iOS（上游平台限定项，不计入 iOS 验收）：Android 系统亮度，iOS 不适用 |
 | P2 | 播放器设置·中间滑动进入/退出全屏 | `lib/pages/setting/models/play_settings.dart:124` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→中间滑动进入/退出全屏：中部滑动切全屏 |
 | P2 | 播放器设置·提前初始化播放器 | `lib/pages/setting/models/play_settings.dart:130` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→提前初始化播放器：进入详情页前预加载播放器 |
-| P2 | 播放器设置·滑动跳转预览视频缩略图 | `lib/pages/setting/models/play_settings.dart:137` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→滑动跳转预览视频缩略图：拖动进度条显示缩略图 |
+| P2 | 播放器设置·滑动跳转预览视频缩略图 | `lib/pages/setting/models/play_settings.dart:137` | `SettingsStore.swift` `showSeekPreview`（默认 true，持久化并纳入备份键）；`SettingsPages.swift` 播放设置开关；`PlaybackProgressBar.swift` / `SeekPreviewStore.swift` / `SeekPreviewView.swift` | 已实现（接通） | 设置→播放设置→滑动跳转预览视频缩略图（默认开）：关闭后详情页与全屏不再请求 videoshot、不显示预览；开启时点击或拖动进度条显示对应时间点画面。详见文末「2026-12-26 进度条画面预览（seek preview）」小节 |
 | P2 | 播放器设置·显示高能进度条 | `lib/pages/setting/models/play_settings.dart:143` | BiliPlus/Services/SettingsStore.swift `showViewPoints`（默认 true，备份键）；BiliPlus/Views/SettingsPages.swift 播放设置开关；BiliPlus/Views/ViewPointWave.swift；BiliPlus/Views/PlayerView.swift 与 FullscreenPlayerView.swift | 已实现（接通） | 实测 2026-12-21 iPhone 18 Pro：开关默认开，真实视频 BV1NDCYz8Euh 的 `/x/player/wbi/v2` 返回 10 条 type==2 看点，在视频底边显示细线波峰 + 半透明粉色填充（内联/全屏）；设置页关闭后重进视频无波峰（`i2-real-video-switch-off.png`）；恢复开启后波峰重现。PiliPlus 该开关原用于弹幕密度曲线，本 App 改为展示 UP 主看点片段（接口 view_points） |
 | P1 | 播放器设置·启用双指缩小视频 | `lib/pages/setting/models/play_settings.dart:150` | 已移除：SettingsStore 无该属性，设置页无该开关（无行为开关已清理） | 已移除（原只写不读） | 当前 104 个设置键中不存在；不保留无行为开关 |
 | P2 | 播放器设置·启用拖拽字幕调整底部边距 | `lib/pages/setting/models/play_settings.dart:156` | 无 | 无消费（未实现） | 未实现；补后模拟器：设置→播放器设置→启用拖拽字幕调整底部边距：字幕可上下拖动 |
@@ -862,3 +862,47 @@
 | 构建 | Debug（iPhone 17 模拟器）与 Release（iphonesimulator，`CODE_SIGNING_ALLOWED=NO`）均 **BUILD SUCCEEDED**；未改版本号、未构建 IPA、未 push、未发版 | 最终 Debug 构建/安装后 `BiliPlus.debug.dylib` SHA-256 前缀 `6435b913e6d140d2` 一致；证据同步在 `~/.dsh/bot/workspace/verify/r7-evidence/`（含 `followup-evidence.txt`、两次构建日志） |
 
 收尾后仍待登录态/真机补测：#3 真实字幕轨道、#4 真实稍后再看同步、#7 真实私信系统提示与自定义壁纸、#9 真实非会员账号徽标；#10 深色/大字号/增强对比回退未逐项截图。仍不建议直接发版，待校核复核收尾项并补测后再做 Release/发版确认。
+
+## 2026-12-26 进度条画面预览（seek preview，未发版）
+
+基线：`115ca68`（Release 0.2.4 (15)）；本轮改动在工作区，不改版本号、不构建 IPA、不 push、不发版。
+
+| 项 | 规格 |
+|---|---|
+| 接口 | `/x/player/videoshot?bvid=<bvid>&cid=<cid>&index=1`（与 PiliPlus 上游 `lib/http/video.dart` `videoshot` 同源，不签名，带 `Referer: https://www.bilibili.com/video/<bvid>` 与浏览器 UA）。返回 `img_x_len`、`img_y_len`、`img_x_size`、`img_y_size`、`image`（雪碧图 URL 列表，统一转 https）、`index`（每格对应时间点，秒）。实测 `BV1xx411c7mD` / `cid=62131`：`grid=10x10`、`tile=160x90`、`images=2`（1600×900）、`index=150` 项、末项 2054s；第一张雪碧图 100 格、第二张前 50 格有画面，共 150 格。 |
+| 时间 → 格子 | `tileIndex = last i where index[i] <= floor(seconds)`（二分查找；早于首个时间点取 0，超过末项取最后一格）；`sheet = tileIndex / (imgXLen*imgYLen)`，`column = (tileIndex % perSheet) % imgXLen`，`row = (tileIndex % perSheet) / imgXLen`。`tileCount = min(index.count, image.count * imgXLen * imgYLen)`，`index` 截断到 `tileCount`。上游 PiliPlus 用 `count(<=seconds) - 2`，实测其 `index` 首部含两个 0，本实现直接用最后一个 `<= seconds` 的格子，与末格 2054s→第二张雪碧图第 50 格（实际播放 34:16 画面一致）核对通过。 |
+| 无数据/失败降级 | `code != 0`、字段缺失、`imgXLen/imgYLen/imgXSize/imgYSize <= 0`、`image` 或 `index` 为空、解码异常：返回 nil，不构造预览、不伪造封面/占位图；`SeekPreviewStore` 将 cid 标记 `unavailableCIDs`，进度条不显示预览。元数据失败后 30 秒冷却，期间拖动不重复请求。图片下载/解码失败（HTTP 非 2xx、网络错误、解码失败、URL 非法）只显示深色时间胶囊（不显示假画面）；失败 URL 进入 30 秒图片级冷却（`failedSheetsAt`，与元数据冷却一致），冷却期内拖动、预取及相邻图预取均直接返回 nil、不再发请求；冷却到期后再次需要时重试，成功后清除失败记录。 |
+| 缓存与限频 | 元数据按 cid 缓存（`metadataByCID`），同一 cid 只成功请求一次；并发请求合并（`inFlightMetadata`）；进入视频/切分 P 时在后台预取一次元数据，并预取当前播放位置所在雪碧图及前后各一张（最多 3 张），拖动时直接命中缓存。雪碧图内存 `NSCache` 上限 12 张 / 64MB（按像素字节计费），URLSession 磁盘缓存 64MB；同一 URL 并发请求合并。雪碧图的下载与 `UIImage(data:)`/`preparingForDisplay()` 解码在 `Task.detached(priority: .userInitiated)` 后台任务执行，主 actor 只做请求合并、缓存发布、日志与失败冷却记录；日志 `sheet decoded ... main=false decodeMs=` 记录解码线程与耗时。裁剪后的单格画面 `NSCache` 上限 96 格。切 P/切换视频时元数据按 cid 独立，不复用错误 cid 的缓存；本地离线文件（`DownloadManager.localURL != nil`）不请求在线预览。 |
+| UI（详情页） | `PlaybackProgressBar` 内 `previewTime/previewFingerX` 状态在 `DragGesture.onChanged`（`minimumDistance: 0`，点击即触发）更新，`onEnded` 清空并调用 `onCommit(target)` 正常 seek。预览气泡为 `PlaybackProgressBar` 的 overlay（`allowsHitTesting(false)`，不参与命中测试、不拦截进度条手势）：圆角 10pt 缩略图按接口宽高比（`img_x_size/img_y_size`，夹在 0.45–2.6）计算，详情页高度上限 50pt；底部居中深色时间胶囊（black 0.66 + 白字 caption2 semibold monospacedDigit）；加载中只显示带菊花的深色时间胶囊（black 0.62），元数据不可用则不显示。气泡水平中心跟随手指并夹在轨道宽度内（左右各留 4pt），垂直位于进度条上方 18pt（含高能波峰行 13pt，不叠进度条/波峰），在播放器 `.clipped()` 边界内。 |
+| UI（全屏横屏） | `FullscreenPlayerView` 同一 `PlaybackProgressBar` 组件，缩略图高度上限 84pt，水平夹在横屏轨道宽度内；实测 iPhone 17 横屏（874×402pt，轨道 x=132..690、宽 558pt）：拖动到 23:01 时气泡在手指正上方，拖到最右 33:45 时气泡右缘约 685pt < 轨道右缘 690pt，未越界；底部时间胶囊与进度条胶囊不重叠。 |
+| 设置 | `SettingsStore.showSeekPreview` 默认 true（`UserDefaults` 键 `showSeekPreview`，纳入 `backupKeys`）；设置 → 播放设置 → 「滑动跳转预览视频缩略图」开关；关闭时详情页与全屏 `seekPreviewContext` 为 nil，不请求元数据/图片、不显示预览。 |
+| 改动文件 | 新增 `BiliPlus/Services/SeekPreviewStore.swift`（模型、`/x/player/videoshot` 请求、缓存/限频/裁剪）、`BiliPlus/Views/SeekPreviewView.swift`（预览气泡）；修改 `BiliPlus/Views/PlaybackProgressBar.swift`（预览状态/overlay/位置约束）、`BiliPlus/Views/PlayerView.swift`、`BiliPlus/Views/FullscreenPlayerView.swift`（传入上下文 + 预取）、`BiliPlus/Services/SettingsStore.swift`、`BiliPlus/Views/SettingsPages.swift`（设置开关）。 |
+
+### 实测证据（Xcode 27.3，iPhone 17 模拟器 iOS 27.3，未登录，本地 Debug 构建 BUILD SUCCEEDED）
+
+| 项 | 结果 |
+|---|---|
+| 元数据/雪碧图日志 | `[SeekPreview] metadata cid=62131 sheets=2 grid=10x10 tile=160x90 tiles=150 lastIndex=2054`；`sheet loaded file=62131.jpg pixels=1600x900`、`file=62131-1.jpg pixels=1600x900`（进入视频后预取一次，后续拖动无重复请求日志） |
+| 详情页拖动预览 | 外部 `VerifyHarness` XCUITest（仓库外临时，未入库）按住拖动进度条并在按住期间截图：气泡显示真实雪碧图裁剪帧 + 时间「23:53」「31:53」；拖动到末尾后显示「34:16」缩略图；松手后预览消失、进度条位置与时间文本更新 |
+| 详情页点击/拖动 seek | `testDetailTapAndDragCommit`：进度条 accessibilityValue `00:08 / 34:16` → 点击中点后 `17:11 / 34:16` → 普通拖动到 70% 后 `24:01 / 34:16`（含继续播放 2 秒）；按住拖动截图期间 onEnded 也正常提交 |
+| 全屏横屏拖动预览 | `testFullscreenPreview`：`00:50 / 34:16` → 拖动中段松手 `23:02 / 34:16` → 拖到右侧松手 `33:47 / 34:16`；按住期间截图见真实缩略图 + 时间「23:01」「33:45」；最右位置缩略图右缘未超出轨道/屏幕 |
+| 画面与时间对应 | 全屏拖到末尾松手后实际画面（34:16）与预览末格（index 2054s，第二张雪碧图第 50 格）内容一致；详情页 34:16 预览与松手后画面一致 |
+| 未验证/边界 | ① 未在真实登录态/真机验证（接口本身匿名可用，模拟器未登录已实测成功）；② 接口失败/空数据的真实降级路径未物理触发（代码路径：nil → unavailable → 不显示，30 秒冷却）；③ 未验证竖屏视频、番剧 PGC、多 P 切换时的预览（按 cid 请求，切 P 会重新预取）；④ 真机 FPS 与真实弱网未量化；模拟器上解码已确认在后台线程（`main=false`，约 5–10ms），最终包拖动期间只命中预取缓存、无新解码；⑤ 深色/大字号/Reduce Motion 下气泡外观未逐项截图（气泡不参与布局与动画，仅 opacity 过渡未加动画）。 |
+
+说明：本轮只修改代码与文档，`project.yml` 版本仍为 0.2.4 (15)，未构建 IPA、未提交、未推送、未发版。
+
+### 验收后小修（主线程解码 + 图片级冷却）
+
+验收通过后按校核意见修复两处体验遗留，改动集中在 `BiliPlus/Services/SeekPreviewStore.swift`。
+
+| 项 | 规格 |
+|---|---|
+| 后台解码 | `loadSheet` 的网络请求、`UIImage(data:)?.preparingForDisplay()` 解码全部在 `Task.detached(priority: .userInitiated)` 中执行，不继承主 actor；主 actor 只接收结果、写入 `NSCache` 并打印日志。`Thread.isMainThread` 经同步辅助函数 `seekPreviewIsMainThread()` 读取，避免 noasync warning。日志格式：`[SeekPreview] sheet decoded file=<文件名> main=<是否主线程> decodeMs=<解码耗时> bytes=<数据量>`。 |
+| 图片级冷却 | 新增 `failedSheetsAt: [String: Date]` 与 `sheetCooldown = 30` 秒，按规范化 URL 记录。`loadSheet` 失败（HTTP 非 2xx、网络错误、解码失败、URL 非法）后写入时间戳并打印 `sheet failed ... (degrade: time pill only; cooldown 30s)`；冷却期内再次调用直接返回 nil 并打印 `sheet cooldown skip ... remaining=<秒>s`，不发请求。拖动、播放器预取、相邻图预取都经过 `loadSheet`，因此都被冷却拦截；成功后清除失败记录；冷却到期后再次需要时重试一次。元数据冷却保持 30 秒不变。 |
+| 验证（最终 Debug 包，iPhone 17 模拟器，未登录） | 干净构建 **BUILD SUCCEEDED**，warning 总数 59 与 0.2.4 基线持平，`SeekPreviewStore.swift` 0 warning；安装后 `BiliPlus.debug.dylib` SHA-256 前缀 `3e88ab3d04a3c15f` 与构建产物一致；最终包中临时探针标记命中 0。 |
+| 解码线程证据 | 最终包日志：`sheet decoded file=62131.jpg main=false decodeMs=6.6 bytes=287938`、`sheet decoded file=62131-1.jpg main=false decodeMs=5.0 bytes=163285`（多次运行 4.1–10.4ms，均 `main=false`）；整次进程仅 1 次元数据 + 2 次解码/加载，后续 7 次拖动无新请求或解码。 |
+| 主线程心跳（临时探针，已移除） | 独立启动（无 XCUITest 注入）下主 actor 每约 2ms 唤醒：后台解码 10.4ms 的窗口内主线程 3 次采样、最大间隔 5.0ms；解码 4.7ms 的窗口内最大间隔 14.1ms；之后 5 秒桶最大间隔 9.8–14.5ms（接近 60Hz 16.7ms 帧预算），稳态两桶 26.1 / 34.4ms；首桶 119.7ms 为启动+详情页首次渲染。带 XCUITest 注入的心跳含自动化快照/截图开销（31–59ms 尖峰），不代表真机帧率。 |
+| 冷却自测（临时探针，已移除） | 对不存在的雪碧图 URL：call1（0.3s）404、`main=false`、`sheet failed ... cooldown 30s`；call2 立即 `cooldown skip remaining=30.0s`；call3（3.3s）`cooldown skip remaining=27.0s`；call4（31.3s）冷却到期后重新请求一次（再次 404）。 |
+| 最终包拖动回归 | 仓库外 XCUITest 按住拖动截图见真实缩略图 +「18:51」，松手后进度条 `18:51 / 34:16`、预览消失；再连续 6 次拖动全部提交（25:41 → 23:59 → 22:17 → 20:35 → 18:52 → 17:10）。 |
+| 证据位置 | `~/.dsh/bot/workspace/verify/r8-evidence/followup/`：`evidence.txt`、`final-debug-clean-build.log`、`final-run-logs.txt`、`xcuitest-final-detail.log`、`cooldown-logs.txt`、`heartbeat-standalone-clean.txt`、`01-detail-drag-hold-1851.jpg`、`02-detail-after-release-1851.jpg`、`03-detail-after-repeats.jpg`。 |
+| 仍未验证 | 真机与真实弱网下的解码耗时/帧率；模拟器心跳仅作量化参考，未做真机 FPS 测量。 |

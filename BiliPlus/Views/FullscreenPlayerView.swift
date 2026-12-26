@@ -31,6 +31,15 @@ struct FullscreenPlayerView: View {
     private var position: Double { isScrubbing ? scrubValue : (pendingSeekTarget ?? PlayerStore.shared.position) }
     private var currentCID: Int { PlayerStore.shared.selectedPageID ?? (video.cid > 0 ? video.cid : (video.pages.first?.cid ?? 0)) }
 
+    /// 进度条画面预览上下文：横屏空间更大，缩略图高度上限 84pt；本地离线文件不请求在线预览
+    private var seekPreviewContext: SeekPreviewContext? {
+        guard SettingsStore.shared.showSeekPreview else { return nil }
+        let cid = currentCID
+        guard cid > 0, !video.bvid.isEmpty else { return nil }
+        if DownloadManager.shared.localURL(for: video, cid: cid) != nil { return nil }
+        return SeekPreviewContext(bvid: video.bvid, cid: cid, preferredHeight: 84)
+    }
+
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
@@ -154,6 +163,7 @@ struct FullscreenPlayerView: View {
                                 duration: max(PlayerStore.shared.duration, 1),
                                 height: 2.5,
                                 sponsorSegments: PlayerStore.shared.sponsorSegments,
+                                previewContext: seekPreviewContext,
                                 onScrub: { target in
                                     scrubValue = target
                                     isScrubbing = true
@@ -231,6 +241,12 @@ struct FullscreenPlayerView: View {
         }
         .sheet(isPresented: $showSubtitleSettings) {
             SubtitleSettingsSheet()
+        }
+        // 进度条画面预览：全屏单独挂载时也确保当前分 P 的元数据与当前位置雪碧图已预取（与详情页共用缓存）
+        .task(id: currentCID) {
+            if let context = seekPreviewContext {
+                await SeekPreviewStore.shared.prefetchSheet(bvid: context.bvid, cid: context.cid, at: PlayerStore.shared.position)
+            }
         }
         .sheet(item: $downloadRequest) { DownloadQualitySheet(request: $0) }
         .animation(reduceMotion ? nil : MotionToken.menu, value: showMore)

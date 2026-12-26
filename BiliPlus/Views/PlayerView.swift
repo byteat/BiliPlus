@@ -67,6 +67,15 @@ struct PlayerView: View {
         WatchLaterStore.shared.state(aid: video.aid, bvid: video.bvid) ?? false
     }
 
+    /// 进度条画面预览上下文：本地离线文件不请求在线预览；详情页竖屏缩略图高度上限 50pt
+    private var seekPreviewContext: SeekPreviewContext? {
+        guard SettingsStore.shared.showSeekPreview else { return nil }
+        let cid = currentCID
+        guard cid > 0, !video.bvid.isEmpty else { return nil }
+        if DownloadManager.shared.localURL(for: video, cid: cid) != nil { return nil }
+        return SeekPreviewContext(bvid: video.bvid, cid: cid, preferredHeight: 50)
+    }
+
     private var currentQualityLabel: String {
         qualities.first { $0.qn == selectedQuality }?.label ?? "1080P"
     }
@@ -401,6 +410,13 @@ struct PlayerView: View {
         .task(id: "\(video.aid)-\(video.bvid)") {
             await WatchLaterStore.shared.refresh(aid: video.aid, bvid: video.bvid)
         }
+        // 进度条画面预览：进入视频/切分 P 时后台拉一次 videoshot 元数据并预取当前所在雪碧图
+        // （按 cid/URL 缓存，失败 30 秒冷却；本地离线文件 context 为 nil 不请求）
+        .task(id: currentCID) {
+            if let context = seekPreviewContext {
+                await SeekPreviewStore.shared.prefetchSheet(bvid: context.bvid, cid: context.cid, at: PlayerStore.shared.position)
+            }
+        }
         // 字幕：始终拉轨道列表供「字幕设置」选择；关闭字幕时不下载字幕正文，也不显示
         .task(id: subtitleTaskKey) {
             let cid = currentCID
@@ -690,6 +706,7 @@ struct PlayerView: View {
                     position: displayedPosition,
                     duration: max(PlayerStore.shared.duration, 1),
                     sponsorSegments: sponsorSegments,
+                    previewContext: seekPreviewContext,
                     onScrub: { target in
                         scrubValue = target
                         isScrubbing = true

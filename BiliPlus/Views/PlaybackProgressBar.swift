@@ -9,11 +9,17 @@ struct PlaybackProgressBar: View {
     var height: CGFloat = 3
     /// 空降助手片段标记：按类别用不同颜色在轨道上标出时间段
     var sponsorSegments: [SponsorSegment] = []
+    /// 进度条画面预览上下文（详情页/全屏播放器传入；本地离线文件或缺少 id 时为 nil，不请求不显示）
+    var previewContext: SeekPreviewContext? = nil
     let onScrub: (Double) -> Void
     let onCommit: (Double) -> Void
 
     @State private var dragging = false
     @State private var dragValue: Double = 0
+    /// 点击/拖动进度条时的预览时间与手指横坐标（轨道坐标系），松手即清空
+    @State private var previewTime: Double?
+    @State private var previewFingerX: CGFloat = 0
+    private static let previewGap: CGFloat = 18
 
     private var shown: Double { dragging ? dragValue : position }
     private var progress: CGFloat {
@@ -71,15 +77,20 @@ struct PlaybackProgressBar: View {
                         }
                         dragValue = target
                         onScrub(target)
+                        updatePreview(time: target, fingerX: value.location.x, barWidth: width)
                     }
                     .onEnded { value in
                         let ratio = min(max(value.location.x / width, 0), 1)
                         let target = Double(ratio) * max(duration, 0)
                         dragValue = target
                         dragging = false
+                        previewTime = nil
                         onCommit(target)
                     }
             )
+            .overlay(alignment: .topLeading) {
+                previewOverlay(barWidth: width)
+            }
             .accessibilityElement()
             .accessibilityLabel("播放进度")
             .accessibilityValue("\(timeText(Int(shown))) / \(timeText(Int(duration)))")
@@ -93,5 +104,61 @@ struct PlaybackProgressBar: View {
             }
         }
         .frame(height: 30)
+    }
+
+    // MARK: - 画面预览（跟随手指，位于进度条上方，不参与命中测试）
+
+    private func updatePreview(time: Double, fingerX: CGFloat, barWidth: CGFloat) {
+        guard let context = previewContext, duration > 0 else {
+            previewTime = nil
+            return
+        }
+        previewTime = time
+        previewFingerX = min(max(fingerX, 0), barWidth)
+        SeekPreviewStore.shared.requestMetadata(bvid: context.bvid, cid: context.cid)
+    }
+
+    @ViewBuilder
+    private func previewOverlay(barWidth: CGFloat) -> some View {
+        if let previewTime, let context = previewContext {
+            let store = SeekPreviewStore.shared
+            if !store.isUnavailable(cid: context.cid) {
+                let bubbleSize = previewBubbleSize(context: context, barWidth: barWidth, store: store)
+                SeekPreviewBubble(time: previewTime, context: context, size: bubbleSize)
+                    .frame(width: bubbleSize.width, height: bubbleSize.height)
+                    .offset(
+                        x: previewCenterX(bubbleWidth: bubbleSize.width, barWidth: barWidth, fingerX: previewFingerX) - bubbleSize.width / 2,
+                        y: -(bubbleSize.height + Self.previewGap)
+                    )
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    /// 缩略图尺寸：高度取播放器给定的上限，宽度按接口画面宽高比计算；超过轨道可用宽度时等比缩小。
+    /// 元数据未就绪时只给加载时间胶囊一个 92×32pt 的位置，不占位假画面。
+    private func previewBubbleSize(context: SeekPreviewContext, barWidth: CGFloat, store: SeekPreviewStore) -> CGSize {
+        guard let data = store.metadata(for: context.cid) else {
+            return CGSize(width: 92, height: 32)
+        }
+        let aspect = min(max(data.aspect, 0.45), 2.6)
+        var height = max(context.preferredHeight, 32)
+        var width = height * aspect
+        let maxWidth = max(barWidth - 12, 64)
+        if width > maxWidth {
+            width = maxWidth
+            height = width / aspect
+        }
+        return CGSize(width: width, height: height)
+    }
+
+    /// 气泡水平中心跟随手指，并夹在轨道宽度内（左右各留 4pt），避免超出播放器左右边界。
+    private func previewCenterX(bubbleWidth: CGFloat, barWidth: CGFloat, fingerX: CGFloat) -> CGFloat {
+        let margin: CGFloat = 4
+        let half = bubbleWidth / 2
+        let minX = min(margin + half, barWidth / 2)
+        let maxX = max(barWidth - margin - half, barWidth / 2)
+        return min(max(fingerX, minX), maxX)
     }
 }

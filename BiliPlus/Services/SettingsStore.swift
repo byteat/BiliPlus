@@ -312,6 +312,8 @@ final class SettingsStore {
     var doubleTapSeekEnabled: Bool { didSet { save() } }
     /// 显示高能进度条（看点片段高亮）
     var showViewPoints: Bool { didSet { save() } }
+    /// 点击/拖动进度条时显示对应时间点的画面预览（videoshot 缩略图，默认开启）
+    var showSeekPreview: Bool { didSet { save() } }
     var swipeVolumeEnabled: Bool { didSet { save() } }
     var swipeBrightnessEnabled: Bool { didSet { save() } }
     var autoSaveDownloadedProgress: Bool { didSet { save() } }
@@ -474,6 +476,7 @@ final class SettingsStore {
         autoPlayNext = bool("autoPlayNext", true)
         doubleTapSeekEnabled = bool("doubleTapSeekEnabled", true)
         showViewPoints = bool("showViewPoints", true)
+        showSeekPreview = bool("showSeekPreview", true)
         swipeVolumeEnabled = bool("swipeVolumeEnabled", true)
         swipeBrightnessEnabled = bool("swipeBrightnessEnabled", true)
         autoSaveDownloadedProgress = bool("autoSaveDownloadedProgress", true)
@@ -620,6 +623,7 @@ final class SettingsStore {
         defaults.set(autoPlayNext, forKey: "autoPlayNext")
         defaults.set(doubleTapSeekEnabled, forKey: "doubleTapSeekEnabled")
         defaults.set(showViewPoints, forKey: "showViewPoints")
+        defaults.set(showSeekPreview, forKey: "showSeekPreview")
         defaults.set(swipeVolumeEnabled, forKey: "swipeVolumeEnabled")
         defaults.set(swipeBrightnessEnabled, forKey: "swipeBrightnessEnabled")
         defaults.set(autoSaveDownloadedProgress, forKey: "autoSaveDownloadedProgress")
@@ -707,7 +711,7 @@ final class SettingsStore {
         "recommendTitleKeywords", "recommendMinDurationSec", "recommendMaxDurationSec", "recommendMinViews",
         "recommendPartitionKeywords", "recommendExemptFollowed", "recommendKeepRefresh",
         "playerMode", "autoPlayOnEnter", "defaultQuality", "defaultAudioQuality", "defaultCodec", "defaultSpeed", "longPressSpeed",
-        "autoPlayNext", "doubleTapSeekEnabled", "showViewPoints", "swipeVolumeEnabled", "swipeBrightnessEnabled", "autoSaveDownloadedProgress", "rememberPosition", "subtitleEnabled", "subtitleSize", "defaultLaunchTab",
+        "autoPlayNext", "doubleTapSeekEnabled", "showViewPoints", "showSeekPreview", "swipeVolumeEnabled", "swipeBrightnessEnabled", "autoSaveDownloadedProgress", "rememberPosition", "subtitleEnabled", "subtitleSize", "defaultLaunchTab",
         "userProfileDefaultTab", "darkPlayer",
         "danmakuEnabled", "danmakuTapEnabled", "danmakuFontSize", "danmakuOpacity", "danmakuSpeed", "danmakuLineHeight",
         "danmakuArea", "danmakuColorHex", "danmakuMerge", "danmakuBold", "danmakuBlockKeywords", "danmakuBlockRegex",
@@ -881,6 +885,7 @@ final class SettingsStore {
         autoPlayNext = bool("autoPlayNext", true)
         doubleTapSeekEnabled = bool("doubleTapSeekEnabled", true)
         showViewPoints = bool("showViewPoints", true)
+        showSeekPreview = bool("showSeekPreview", true)
         swipeVolumeEnabled = bool("swipeVolumeEnabled", true)
         swipeBrightnessEnabled = bool("swipeBrightnessEnabled", true)
         autoSaveDownloadedProgress = bool("autoSaveDownloadedProgress", true)
