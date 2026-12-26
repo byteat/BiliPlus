@@ -12,7 +12,6 @@ struct PlayerView: View {
 
     private var player: AVPlayer { PlayerStore.shared.player }
     @State private var timeObserver: Any?
-    @State private var danmakuObserver: Any?
     @State private var lastProgressSave: Date = .distantPast
     @State private var selectedQuality = SettingsStore.shared.defaultQuality
     @State private var qualities: [PlayQuality] = [
@@ -166,25 +165,34 @@ struct PlayerView: View {
                 allowsPiP: true,
                 audioOnly: PlayerStore.shared.audioOnly,
                 showsControls: false,
-                pipRequested: pipRequested
+                pipRequested: pipRequested,
+                suspendRendering: PlayerStore.shared.fullscreenPresented
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
             // 3. 弹幕层与字幕层（叠加在系统播放器之上；弹幕仅在首帧真正开始播放后渲染）
             if !streamError {
                 if playbackStarted {
-                    // 弹幕数据与时钟放在 PlayerStore：全屏播放器复用同一份，进入/退出全屏都不丢弹幕
-                    DanmakuOverlay(items: PlayerStore.shared.danmakuItems, time: PlayerStore.shared.danmakuTime)
+                    // 弹幕数据放在 PlayerStore：全屏播放器复用同一份，进入/退出全屏都不丢弹幕；
+                    // 逐帧时钟由 DanmakuCanvas 的 CADisplayLink 读取 AVPlayer，不触发本页 body 重算
+                    DanmakuOverlay(items: PlayerStore.shared.danmakuItems)
                         .allowsHitTesting(SettingsStore.shared.danmakuTapEnabled)
                 }
-                if SettingsStore.shared.subtitleEnabled, !PlayerStore.shared.subtitleLines.isEmpty {
-                    VStack {
-                        Spacer()
-                        SubtitleOverlay(lines: PlayerStore.shared.subtitleLines, position: PlayerStore.shared.position)
-                            .padding(.bottom, 60)
-                            .padding(.horizontal, 20)
+                if SettingsStore.shared.subtitleEnabled {
+                    PlayerPositionReader { current in
+                        if !PlayerStore.shared.subtitleLines.isEmpty {
+                            VStack {
+                                Spacer()
+                                SubtitleOverlay(
+                                    lines: PlayerStore.shared.subtitleLines,
+                                    position: isScrubbing ? scrubValue : (pendingSeekTarget ?? current)
+                                )
+                                .padding(.bottom, 60)
+                                .padding(.horizontal, 20)
+                            }
+                            .allowsHitTesting(false)
+                        }
                     }
-                    .allowsHitTesting(false)
                 }
             }
 
@@ -237,12 +245,11 @@ struct PlayerView: View {
                 .accessibilityLabel(streamErrorText)
             }
 
-            // 4. 自定义叠层控件（参考 ref_6235：左上工具胶囊、右上音量、中间三圆钮、底部进度条）
-            // 加载提示显示期间让出画面，避免「正在获取视频…」与播放控件重叠；加载结束后按原有
-            // controlsVisible 与自动隐藏规则显示。
-            if !streamError, !isLoadingStream {
-                customControls
-            }
+            // 4. 自定义叠层控件：常驻视图树、只改透明度，避免每次显隐控件都整树重建（横竖屏切换更顺滑）
+            customControls
+                .opacity(!streamError && !isLoadingStream && controlsVisible ? 1 : 0)
+                .allowsHitTesting(!streamError && !isLoadingStream && controlsVisible)
+                .animation(reduceMotion ? nil : MotionToken.fade, value: controlsVisible)
 
             if let actionNotice {
                 Text(actionNotice)
@@ -526,88 +533,84 @@ struct PlayerView: View {
     // MARK: - 自定义叠层控件（参考 ref_6235）
 
     private var customControls: some View {
-        ZStack {
-            if controlsVisible {
-                VStack(spacing: 0) {
-                    HStack(alignment: .center) {
-                        HStack(spacing: 0) {
-                            mediaControlButton("arrow.up.left.and.arrow.down.right", label: "全屏") {
-                                PlayerStore.shared.fullscreenPresented = true
-                                revealControls()
-                            }
-                            mediaControlButton("pip.enter", label: "画中画") {
-                                requestPiP()
-                            }
-                            RoutePickerView()
-                                .frame(width: 44, height: 44)
-                                .accessibilityLabel("投屏")
-                        }
-                        .padding(.horizontal, 2)
-                        .frame(height: 46)
-                        .appGlass(.capsule, onMedia: true, insetY: 4)
-
-                        Spacer(minLength: 4)
-
-                        HStack(spacing: 0) {
-                            if showVolumeSlider {
-                                CompactVolumeSlider(value: PlayerStore.shared.volume, onInteract: scheduleVolumeSliderHide) { newValue in
-                                    PlayerStore.shared.volume = newValue
-                                    player.volume = Float(newValue)
-                                }
-                                .padding(.leading, 8)
-                            }
-                            Button {
-                                withAnimation(reduceMotion ? nil : MotionToken.ui) { showVolumeSlider.toggle() }
-                                revealControls()
-                            } label: {
-                                Image(systemName: volumeSymbol)
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                    .frame(width: 44, height: 44)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(PressableButtonStyle())
-                            .accessibilityLabel("音量")
-                        }
-                        .padding(.horizontal, 2)
-                        .frame(height: 46)
-                        .appGlass(.capsule, onMedia: true, insetY: 4)
+        VStack(spacing: 0) {
+            HStack(alignment: .center) {
+                HStack(spacing: 0) {
+                    mediaControlButton("arrow.up.left.and.arrow.down.right", label: "全屏") {
+                        OrientationManager.shared.enterLandscape()
+                        PlayerStore.shared.fullscreenPresented = true
+                        revealControls()
                     }
-                    .padding(.horizontal, 6)
-                    .padding(.top, 4)
-
-                    Spacer(minLength: 0)
-
-                    HStack(spacing: 26) {
-                        circleControl("gobackward.10", label: "后退 10 秒", size: 44) {
-                            seek(by: -10)
-                            revealControls()
-                        }
-                        circleControl(
-                            PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill",
-                            label: PlayerStore.shared.isPlaying ? "暂停" : "播放",
-                            size: 60
-                        ) {
-                            PlayerStore.shared.toggle()
-                            revealControls()
-                        }
-                        .onLongPressGesture(minimumDuration: 0.25, maximumDistance: 30, pressing: { pressing in
-                            PlayerStore.shared.applyLongPressSpeed(pressing)
-                        }, perform: {})
-                        circleControl("goforward.10", label: "前进 10 秒", size: 44) {
-                            seek(by: 10)
-                            revealControls()
-                        }
+                    mediaControlButton("pip.enter", label: "画中画") {
+                        requestPiP()
                     }
-
-                    Spacer(minLength: 0)
-
-                    progressBar
-                        .padding(.horizontal, 8)
-                        .padding(.bottom, 8)
+                    RoutePickerView()
+                        .frame(width: 44, height: 44)
+                        .accessibilityLabel("投屏")
                 }
-                .transition(reduceMotion ? .opacity : .opacity)
+                .padding(.horizontal, 2)
+                .frame(height: 46)
+                .appGlass(.capsule, onMedia: true, insetY: 4)
+
+                Spacer(minLength: 4)
+
+                HStack(spacing: 0) {
+                    if showVolumeSlider {
+                        CompactVolumeSlider(value: PlayerStore.shared.volume, onInteract: scheduleVolumeSliderHide) { newValue in
+                            PlayerStore.shared.volume = newValue
+                            player.volume = Float(newValue)
+                        }
+                        .padding(.leading, 8)
+                    }
+                    Button {
+                        withAnimation(reduceMotion ? nil : MotionToken.ui) { showVolumeSlider.toggle() }
+                        revealControls()
+                    } label: {
+                        Image(systemName: volumeSymbol)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .accessibilityLabel("音量")
+                }
+                .padding(.horizontal, 2)
+                .frame(height: 46)
+                .appGlass(.capsule, onMedia: true, insetY: 4)
             }
+            .padding(.horizontal, 6)
+            .padding(.top, 4)
+
+            Spacer(minLength: 0)
+
+            HStack(spacing: 26) {
+                circleControl("gobackward.10", label: "后退 10 秒", size: 44) {
+                    seek(by: -10)
+                    revealControls()
+                }
+                circleControl(
+                    PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill",
+                    label: PlayerStore.shared.isPlaying ? "暂停" : "播放",
+                    size: 60
+                ) {
+                    PlayerStore.shared.toggle()
+                    revealControls()
+                }
+                .onLongPressGesture(minimumDuration: 0.25, maximumDistance: 30, pressing: { pressing in
+                    PlayerStore.shared.applyLongPressSpeed(pressing)
+                }, perform: {})
+                circleControl("goforward.10", label: "前进 10 秒", size: 44) {
+                    seek(by: 10)
+                    revealControls()
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            progressBar
+                .padding(.horizontal, 8)
+                .padding(.bottom, 8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -688,58 +691,56 @@ struct PlayerView: View {
     }
 
     private var progressBar: some View {
-        HStack(spacing: 5) {
-            Text(timeText(Int(displayedPosition)))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.white)
-                .frame(minWidth: 34, alignment: .leading)
-            VStack(spacing: 0) {
-                // 高能进度条：放在播放进度条正上方一行（与全屏一致），不与轨道交叉、不拦截点击
-                if SettingsStore.shared.showViewPoints, !viewPoints.isEmpty {
-                    ViewPointWave(points: viewPoints, duration: PlayerStore.shared.duration)
-                        .frame(height: 13)
-                        .frame(maxWidth: .infinity)
-                        .allowsHitTesting(false)
-                        .accessibilityIdentifier("viewpoint-wave")
-                }
-                PlaybackProgressBar(
-                    position: displayedPosition,
-                    duration: max(PlayerStore.shared.duration, 1),
-                    sponsorSegments: sponsorSegments,
-                    previewContext: seekPreviewContext,
-                    onScrub: { target in
-                        scrubValue = target
-                        isScrubbing = true
-                        hideControlsTask?.cancel()
-                    },
-                    onCommit: { target in
-                        seekTo(target)
-                        revealControls()
-                    }
-                )
-            }
-            Text("-" + timeText(Int(max(PlayerStore.shared.duration - displayedPosition, 0))))
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.white)
-                .frame(minWidth: 40, alignment: .trailing)
-            // 倍速按钮已收纳到「…」更多菜单（topTools 的 Menu 与 VideoDetailView 更多面板均含「播放速度」）
-            Button {
-                PlayerStore.shared.moreMenuPresented = true
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 12, weight: .bold))
+        PlayerPositionReader { current in
+            let shownPosition = isScrubbing ? scrubValue : (pendingSeekTarget ?? current)
+            return HStack(spacing: 5) {
+                Text(timeText(Int(shownPosition)))
+                    .font(.caption2.monospacedDigit())
                     .foregroundStyle(.white)
-                    .frame(width: 30, height: 30)
-                    .contentShape(Circle())
-            }
-            .buttonStyle(PressableButtonStyle())
-            .hitArea44()
-            .accessibilityLabel("更多")
+                    .frame(minWidth: 34, alignment: .leading)
+                VStack(spacing: 0) {
+                    PlaybackProgressBar(
+                        position: shownPosition,
+                        duration: max(PlayerStore.shared.duration, 1),
+                        sponsorSegments: sponsorSegments,
+                        viewPoints: SettingsStore.shared.showViewPoints ? viewPoints : [],
+                        waveIdentifier: "viewpoint-wave",
+                        previewContext: seekPreviewContext,
+                        onScrub: { target in
+                            scrubValue = target
+                            isScrubbing = true
+                            hideControlsTask?.cancel()
+                            DanmakuFrameRate.shared.boost()
+                        },
+                        onCommit: { target in
+                            seekTo(target)
+                            revealControls()
+                        }
+                    )
+                }
+                Text("-" + timeText(Int(max(PlayerStore.shared.duration - shownPosition, 0))))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.white)
+                    .frame(minWidth: 40, alignment: .trailing)
+                // 倍速按钮已收纳到「…」更多菜单（topTools 的 Menu 与 VideoDetailView 更多面板均含「播放速度」）
+                Button {
+                    PlayerStore.shared.moreMenuPresented = true
+                } label: {
+                    Image(systemName: "ellipsis")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 30, height: 30)
+                        .contentShape(Circle())
+                }
+                .buttonStyle(PressableButtonStyle())
+                .hitArea44()
+                .accessibilityLabel("更多")
+                }
+            // 进度条行紧凑排布；有高能波峰时胶囊自适应增高，避免裁切
+            .padding(.horizontal, 6)
+            .frame(minHeight: 38)
+            .appGlass(.capsule, onMedia: true)
         }
-        // 进度条行紧凑排布；有高能波峰时胶囊自适应增高，避免裁切
-        .padding(.horizontal, 6)
-        .frame(minHeight: 38)
-        .appGlass(.capsule, onMedia: true)
     }
 
     private func syncMenuBridge() {
@@ -1284,9 +1285,10 @@ struct PlayerView: View {
         PlayerStore.shared.playerViewPoints = points
     }
 
-    /// 解析 `--inject-viewpoints "from,to,标题;..."`（仅测试参数），写入缓存并同步到更多面板
+    /// 解析 `--inject-viewpoints "from,to,标题;..."`（仅 Debug 测试参数），写入缓存并同步到更多面板
     @discardableResult
     private func applyInjectedViewPointsIfNeeded() -> Bool {
+        #if DEBUG
         guard let idx = ProcessInfo.processInfo.arguments.firstIndex(of: "--inject-viewpoints"),
               idx + 1 < ProcessInfo.processInfo.arguments.count else { return false }
         let raw = ProcessInfo.processInfo.arguments[idx + 1]
@@ -1310,6 +1312,9 @@ struct PlayerView: View {
         PlayerStore.shared.playerViewPoints = points
         NSLog("%@", "[ViewPoint] injected count=\(points.count) cid=\(currentCID)")
         return true
+        #else
+        return false
+        #endif
     }
 
     private func restoreBrightnessIfNeeded() {
@@ -1321,6 +1326,7 @@ struct PlayerView: View {
     }
 
     private func handlePlayerDrag(_ translation: CGSize) {
+        DanmakuFrameRate.shared.boost()
         let dx = translation.width
         let dy = translation.height
         if abs(dx) > abs(dy), SettingsStore.shared.swipeVolumeEnabled {
@@ -1627,16 +1633,6 @@ struct PlayerView: View {
             }
         }
 
-        // 弹幕时钟：30Hz 周期回调，直接取 AVPlayer 时间；暂停时 timebase 停止，弹幕随之静止
-        let danmakuInterval = CMTime(value: 1, timescale: 30)
-        danmakuObserver = player.addPeriodicTimeObserver(forInterval: danmakuInterval, queue: .main) { time in
-            let seconds = time.seconds
-            guard seconds.isFinite, seconds >= 0 else { return }
-            Task { @MainActor in
-                PlayerStore.shared.danmakuTime = seconds
-            }
-        }
-
         // 画中画由系统播放器 AVPlayerViewController 自动管理
     }
 
@@ -1650,10 +1646,7 @@ struct PlayerView: View {
             player.removeTimeObserver(token)
         }
         timeObserver = nil
-        if let token = danmakuObserver {
-            player.removeTimeObserver(token)
-        }
-        danmakuObserver = nil
+        DanmakuFrameRate.shared.reset()
     }
 }
 

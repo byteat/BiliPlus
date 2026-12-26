@@ -305,6 +305,7 @@ struct RootTabView: View {
         }
         .preferredColorScheme(ProcessInfo.processInfo.arguments.contains("--screenshot-dark") ? .dark : SettingsStore.shared.appearance.colorScheme)
         .tint(SettingsStore.shared.accent.color)
+        .overlay { PickerOverlay() }
         .sensoryFeedback(.selection, trigger: selection) { _, _ in
             SettingsStore.shared.vibrationFeedback
         }
@@ -1033,13 +1034,12 @@ struct UserProfileView: View {
                         Button {
                             shareUploader()
                         } label: {
-                            // SF Symbol square.and.arrow.up 的字形墨迹重心偏上（箭头在右上、方框在左下）：
-                            // 实测 16pt semibold 在 36pt 圆形玻璃内墨迹中心比圆心高约 0.8pt、偏右约 0.3pt，
-                            // 这里做光学补偿（左下微移），让图标在圆内视觉居中。
+                            // SF Symbol square.and.arrow.up 的方框墨迹压在下半部：
+                            // 3x 截图像素量测外接框与墨迹重心综合微调，取 offset(x: -0.1, y: -1.0)。
                             Image(systemName: "square.and.arrow.up")
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundStyle(Color.primary)
-                                .offset(x: -0.5, y: 1)
+                                .offset(x: -0.1, y: -1.0)
                                 .frame(width: 44, height: 44)
                                 .contentShape(Circle())
                         }
@@ -1115,7 +1115,6 @@ struct UserProfileView: View {
                     .accessibilityLabel("充电 \(compactNumber(p.chargeCount)) 人，点击查看充电详情")
                 }
             }
-            Divider().opacity(0.35)
             if !p.ipLocation.isEmpty {
                 infoRow("IP 属地", p.ipLocation, symbol: "location.fill")
             }

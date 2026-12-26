@@ -906,3 +906,33 @@
 | 最终包拖动回归 | 仓库外 XCUITest 按住拖动截图见真实缩略图 +「18:51」，松手后进度条 `18:51 / 34:16`、预览消失；再连续 6 次拖动全部提交（25:41 → 23:59 → 22:17 → 20:35 → 18:52 → 17:10）。 |
 | 证据位置 | `~/.dsh/bot/workspace/verify/r8-evidence/followup/`：`evidence.txt`、`final-debug-clean-build.log`、`final-run-logs.txt`、`xcuitest-final-detail.log`、`cooldown-logs.txt`、`heartbeat-standalone-clean.txt`、`01-detail-drag-hold-1851.jpg`、`02-detail-after-release-1851.jpg`、`03-detail-after-repeats.jpg`。 |
 | 仍未验证 | 真机与真实弱网下的解码耗时/帧率；模拟器心跳仅作量化参考，未做真机 FPS 测量。 |
+
+## 2026-12-26 交互与性能专项（6 项 + ProMotion 自适应，基线 0.2.5 (16)，未发版）
+
+基线：`19f872e`；本轮改动在工作区，不改版本号、不构建 IPA、不 push、不发版。
+
+| 项 | 规格与实现 |
+|---|---|
+| 1 输入胶囊高度 | `SettingsPages.swift` 9 处 `.glassField(.capsule)` 文本框纵向内边距 7pt → 5pt，外层补 `.frame(minHeight: 44)` 保留命中区；视觉高 32pt，与选择胶囊 30pt 协调（原 34–36pt）。CDN/WebDAV 输入框本来无胶囊底，不涉及。 |
+| 2 用户主页分享图标 | `RootTabView.swift` `UserProfileView` 本人空间分享按钮 `square.and.arrow.up` 取 `offset(x: -0.1, y: -1.0)`。3x 截图像素量测（44×44pt 按钮，圆心 `(66,66)px`）：墨迹外接框中心偏差 `(-0.33, -0.17)pt`（≤0.5pt），质量加权重心偏差 `(-0.34, +0.82)pt`；上一轮 `offset(-0.5,1)` 外接框偏下 1.97pt、`offset(0.7,-2.3)` 偏上 1.33pt 均已修正。 |
+| 3 设置项选择弹窗 | `BiliPlus/Views/PickerOverlay.swift` 新增 `PickerOverlayStore` + `PickerOverlay`：根视图 `.overlay` 承载，锚定胶囊通过 `PickerAnchorKey` preference 上报窗口坐标；无系统箭头、固定 14pt 圆角 `GlassCardSurface` + `appSurfaceBorder`、行高 38pt、宽度按最长选项文字收紧（含对勾/会员徽标位）、下方空间不足自动翻到上方、左右夹在屏幕 12pt 内；对勾在文字/徽标之后。下载设置画质弹窗实测 6 行、宽 159pt、行高 38pt；首页「推荐来源」、详情页弹窗同样规整。 |
+| 4 UP 空间信息卡片 | `RootTabView.swift` `spaceInfoSection` 删除统计行下方 `Divider().opacity(0.35)`；其他位置分隔线未动。 |
+| 5 横竖屏切换 / 弹幕 / 更多面板 | 见下文「性能与动画」条目；`OrientationManager.enterLandscape()` 在 `fullScreenCover` 呈现前调用（`PlayerView` 全屏按钮、`VideoDetailView` 重力横屏与 Debug 参数），`requestGeometryUpdate` 失败由 `drive` 统一 150ms 重试，不再叠加 `request` 内二次重试空转；`FullscreenPlayerView` 更多面板以 `fixedSize + maxHeight` 测量，去掉 Preference 回写 `@State` 的布局反馈循环。 |
+| 6 高能进度条紧贴进度条 | `PlaybackProgressBar.swift` 吸收 `ViewPointWave`：`waveBottom = trackTop`（0pt 间隙）；有波峰时顶部只补 `max(0, 13+2 - (controlHeight/2 - height/2))` 容纳空间；预览气泡整体上移到波峰顶部上方（`previewGap=10pt`，无波峰维持 18pt）。详情页 `controlHeight=30`、全屏 `controlHeight=22`，两处一致；无看点数据时 `viewPoints` 为空、不绘制波形也不补空间，静默不伪造。 |
+| A 弹幕 ≥60Hz / 必要时 120Hz | `BiliPlus/Views/DanmakuCanvas.swift` 单视图 `DanmakuCanvasView` + `CADisplayLink`：不触发 SwiftUI body 重算；`15Hz AVPlayer.addPeriodicTimeObserver` 缓存时钟，displayLink 内按 `player.rate` 插值，`draw()` 只读取缓存值（旋转瞬间 `player.currentTime()` 曾阻塞 58.2ms）；排班与 `NSAttributedString` 在 `DanmakuScheduleWorker` 后台串行队列构建，60ms 防抖后原子替换不可变 `Snapshot`，`draw()` / `layoutSubviews()` 零排班重建；整层一次阴影 + `NSAttributedString.draw`。`BiliPlus/Services/DanmakuFrameRate.swift` 只对弹幕画布的 displayLink 设 `preferredFrameRateRange`：稳态 60..120 pref 60，拖动/滑动/进出全屏时 boost 0.6s 到 pref 120；非 ProMotion 设备由系统自动钳到硬件上限。 |
+| B 全 App ProMotion 自适应（方案 a） | 采用系统原生 ProMotion：`UIScrollView` / SwiftUI `ScrollView`（首页、动态、详情、评论、设置等）由 iOS 自身按滚动速度在 120Hz 与 60Hz/更低间自适应，App 不重复造控帧层、不全局钉死 120Hz；不再保留空转的 `interactionRange` / `adaptiveProMotionScroll` / `noteScrollOffset` 挂钩。本 App 仅对弹幕画布的 `CADisplayLink.preferredFrameRateRange` 做显式控制，并让进度条拖动与播放器手势触发 120Hz boost。 |
+| 探针收口 | `--perf-probe`、`--main-beat`、`--inject-viewpoints`、`BiliService.injectViewPointsForTesting` 均包在 `#if DEBUG`；Release 模拟器二进制 `strings` 检查 `perf-probe/inject-viewpoints/main-beat/DanmakuBuild/DanmakuFPS` 命中 **0**。 |
+
+### 量化验证（Xcode 27.3，iPhone 17 模拟器 iOS 27.3，`maxScreenFPS=60`，未登录，真实视频 `BV1xx411c7mD / cid=62131`）
+
+| 项 | 结果 |
+|---|---|
+| 构建 | Debug（iPhone 17 模拟器 clean build）与 Release（iphonesimulator，`CODE_SIGNING_ALLOWED=NO`）均 **BUILD SUCCEEDED**；源码 warning 0（与基线 59 条归一化差异为 0，新增文件 0 warning）。 |
+| 分享图标量测 | 3x 截图 `offset(x:-0.1,y:-1.0)` 外接框中心偏差 `(-0.33,-0.17)pt`、重心偏差 `(-0.34,+0.82)pt`，视觉居中。 |
+| 弹幕稳态与旋转帧率（仓库外同探针独立测试） | 详情页与全屏稳态 `fps=60.0`（模拟上限 60Hz）；旋转窗口最低 **42.1fps**（校核上轮基线 28–48fps、返工前 25–30fps），旋转期 `drawAvgMs ≤ 0.64ms`、`drawMaxMs ≤ 2.71ms`（上轮 41.8–46.9ms、首次 98–107ms）；`DanmakuBuild` 后台构建 42.8–60.8ms（首次）/ 0.8–1.4ms（尺寸稳定后），主线程零重建。 |
+| 主线程心跳（2ms 采样，含完整进出横屏） | 稳态 `maxGapMs` 中位 7.1–8.0ms、最大 17.2ms，`>33ms` 次数 0；全屏期间 `PlayerView`/`FullscreenPlayerView`/`DanmakuOverlay` body 重算 0 次/秒（上轮 64/128/120 次/2s）。 |
+| 横竖屏切换 | `enterLandscape` → `reached landscape` 约 **0.735–0.835s**（原 0.84–1.117s），`exitPortrait` → `reached portrait` 约 0.009–0.126s；底层详情页 `AVPlayerLayer` 在全屏覆盖期摘掉 player，只保留一个活跃渲染层。 |
+| 更多面板 | 全屏横屏实测面板在 874×402pt 屏内不越界，弹出/滚动流畅，Preference 反馈循环已移除。 |
+| UI 回归截图 | 下载设置画质弹窗、首页推荐来源弹窗、自空间分享按钮、UP 空间信息卡片、详情页与全屏高能波形+预览气泡、全屏弹幕（正向清晰）均已截图核对。 |
+| 证据位置 | `~/.dsh/bot/workspace/verify/r9-evidence/`：`final-debug-build.log`、`final-release-build.log`、`clock-summary.txt`、`clock-testCleanRotationWithoutPolling-logs.txt`、`clock-testCleanRotationWithBeat-logs.txt`、`dual-layer-summary.txt`、`final-rework-ui.log`、`final-wave-rework.log`、`baseline-probe-ticks.txt`、`final-probe-ticks.txt` 及对应截图。 |
+| 未验证/边界 | ① 模拟器 `maxScreenFPS=60`，**真 120Hz ProMotion 帧率与真实滑动力度下的 120Hz 提升未实测**，需 ProMotion 真机验证；② 系统原生 ScrollView 的快滑/静止帧率差未作量化（模拟器上限 60Hz）；③ 旋转窗口弹幕最低 42.1fps 仍低于 60fps，但 `drawMaxMs ≤ 2.71ms` 且主线程心跳无 >33ms 停顿，剩余波动来自系统旋转动画与 XCUITest 注入，真机手指旋转未实测；④ 真实登录态、深色/大字号/Reduce Motion 组合未逐项实测；⑤ 未构建真机 Release/IPA，未发版。 |

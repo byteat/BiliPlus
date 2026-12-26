@@ -72,10 +72,12 @@ extension BiliService {
         }
     }
 
+    #if DEBUG
     /// 仅供 UI 预览/测试注入（XCUITest 用启动参数注入 mock 看点验证渲染，不写入真实数据缓存）
     static func injectViewPointsForTesting(_ points: [ViewPoint], cid: Int) {
         viewPointsCache["\(cid)"] = points
     }
+    #endif
 
     @MainActor private static var viewPointsCache: [String: [ViewPoint]] = [:]
 }

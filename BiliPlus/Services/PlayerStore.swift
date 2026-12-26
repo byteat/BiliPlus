@@ -20,9 +20,8 @@ final class PlayerStore {
     var position: Double = 0
     var duration: Double = 0
     var showDanmaku = true
-    /// 弹幕数据与播放时钟：详情页周期观察者写入，全屏播放器直接复用（退出/进入全屏不中断弹幕）
+    /// 弹幕数据：详情页加载，全屏播放器直接复用（退出/进入全屏不中断弹幕）；逐帧时钟由 DanmakuCanvas 的 CADisplayLink 读取 AVPlayer
     var danmakuItems: [DanmakuItem] = []
-    var danmakuTime: Double = 0
     /// 字幕轨道、当前字幕行与用户选中的轨道（nil = 自动，优先中文）：详情页与全屏共用
     var subtitleTracks: [SubtitleTrack] = []
     var subtitleLines: [SubtitleLine] = []
@@ -134,14 +133,12 @@ final class PlayerStore {
             loadedStreamKey = nil
             streamAspectRatio = nil
             danmakuItems = []
-            danmakuTime = 0
             subtitleTracks = []
             subtitleLines = []
             subtitleTrackID = nil
         } else if let pageID, pageID != selectedPageID {
             loadedStreamKey = nil
             danmakuItems = []
-            danmakuTime = 0
             subtitleLines = []
         }
         if current?.id == video.id, let pageID { selectedPageID = pageID }
@@ -226,7 +223,6 @@ final class PlayerStore {
         duration = 0
         loadedStreamKey = nil
         danmakuItems = []
-        danmakuTime = 0
         subtitleTracks = []
         subtitleLines = []
         subtitleTrackID = nil

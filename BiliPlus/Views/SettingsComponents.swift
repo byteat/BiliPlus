@@ -181,9 +181,9 @@ struct PlainPickerRow<Value: Hashable>: View {
     let selection: Binding<Value>
     var badgeFor: ((Value) -> Bool)? = nil
 
-    /// 自绘选择弹窗：系统 Menu 会把对勾画在文字前面、宽度固定偏宽且右侧大片留白，
-    /// 无法满足「对勾在文字之后、弹窗按文字收紧」的要求，这里改用锚定在选择胶囊上的 popover。
-    @State private var showOptions = false
+    /// 由根视图 `PickerOverlay` 锚定胶囊绘制规整玻璃列表；系统 Menu / `.popover` 会把对勾画在文字前面、
+    /// 宽度偏宽或把长列表拉成带大箭头的窄长气泡，这里统一走自绘承载层。
+    @State private var anchor: CGRect = .zero
 
     private var selectedOption: (label: String, value: Value)? {
         options.first { $0.value == selection.wrappedValue }
@@ -206,7 +206,18 @@ struct PlainPickerRow<Value: Hashable>: View {
             }
             Spacer(minLength: 8)
             Button {
-                showOptions = true
+                let items = options.enumerated().map { index, option in
+                    PickerOverlayStore.Option(
+                        id: index,
+                        label: option.label,
+                        badge: badgeFor?(option.value) ?? false,
+                        selected: option.value == selection.wrappedValue
+                    )
+                }
+                PickerOverlayStore.shared.present(options: items, anchor: anchor) { index in
+                    guard options.indices.contains(index) else { return }
+                    selection.wrappedValue = options[index].value
+                }
             } label: {
                 // 选择胶囊：视觉高度约 30pt（字号 15 + 上下 6pt + 微高光描边），外层保留 44pt 命中区；
                 // 文字左侧 18pt、右侧 11pt：文字略向右移，展开提示符靠近文字且不贴右缘，长文案单行缩放不溢出。
@@ -234,54 +245,27 @@ struct PlainPickerRow<Value: Hashable>: View {
             // 按钮会继承根部 .tint(accent)，这里锁回主色保证胶囊文字清晰可读
             .tint(.primary)
             .layoutPriority(1)
+            .overlay(alignment: .center) {
+                GeometryReader { proxy in
+                    Color.clear
+                        .preference(key: PickerAnchorKey.self, value: proxy.frame(in: .global))
+                }
+                .allowsHitTesting(false)
+            }
+            .onPreferenceChange(PickerAnchorKey.self) { anchor = $0 }
             .accessibilityLabel(title)
             .accessibilityValue(selectedLabel)
             .accessibilityIdentifier("picker-\(title)")
-            .popover(isPresented: $showOptions, attachmentAnchor: .point(.bottomTrailing), arrowEdge: .top) {
-                optionList
-                    .presentationCompactAdaptation(.popover)
-            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
     }
+}
 
-    /// 弹窗内容：宽度按最长选项文字收紧（含选中对勾），对勾放在文字之后，选中行只变强调色不加底色。
-    private var optionList: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-                let isSelected = option.value == selection.wrappedValue
-                Button {
-                    selection.wrappedValue = option.value
-                    showOptions = false
-                } label: {
-                    HStack(spacing: 6) {
-                        Text(option.label)
-                            .font(.subheadline)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                        if let badgeFor, badgeFor(option.value) {
-                            VipBigBadge(size: 14)
-                        }
-                        if isSelected {
-                            Image(systemName: "checkmark")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(SettingsStore.shared.accent.color)
-                        }
-                    }
-                    .padding(.horizontal, 14)
-                    .frame(minHeight: 38)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(option.label)
-                .accessibilityAddTraits(isSelected ? .isSelected : [])
-                .accessibilityIdentifier("picker-option-\(option.label)")
-            }
-        }
-        .padding(.vertical, 6)
-        .fixedSize(horizontal: true, vertical: false)
+private struct PickerAnchorKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) {
+        value = nextValue()
     }
 }
 

@@ -26,8 +26,6 @@ struct FullscreenPlayerView: View {
     @State private var enteredLandscape = false
 
     private var player: AVPlayer { PlayerStore.shared.player }
-    /// 全屏更多面板内容实测高度：只在内容超过可用高度时滚动，内容少时保持贴合内容
-    @State private var moreMenuContentHeight: CGFloat = 0
     private var position: Double { isScrubbing ? scrubValue : (pendingSeekTarget ?? PlayerStore.shared.position) }
     private var currentCID: Int { PlayerStore.shared.selectedPageID ?? (video.cid > 0 ? video.cid : (video.pages.first?.cid ?? 0)) }
 
@@ -48,16 +46,21 @@ struct FullscreenPlayerView: View {
 
             // 弹幕层与字幕层：与详情页共用 PlayerStore 中的弹幕/字幕数据与 AVPlayer 时钟，
             // 进入全屏不重建、不丢弹幕；关闭弹幕/字幕时对应层不渲染。
-            DanmakuOverlay(items: PlayerStore.shared.danmakuItems, time: PlayerStore.shared.danmakuTime)
+            DanmakuOverlay(items: PlayerStore.shared.danmakuItems)
                 .allowsHitTesting(SettingsStore.shared.danmakuTapEnabled)
-            if SettingsStore.shared.subtitleEnabled, !PlayerStore.shared.subtitleLines.isEmpty {
-                VStack {
-                    Spacer()
-                    SubtitleOverlay(lines: PlayerStore.shared.subtitleLines, position: position)
-                        .padding(.bottom, 60)
-                        .padding(.horizontal, 20)
+            if SettingsStore.shared.subtitleEnabled {
+                PlayerPositionReader { current in
+                    let subPosition = isScrubbing ? scrubValue : (pendingSeekTarget ?? current)
+                    if !PlayerStore.shared.subtitleLines.isEmpty {
+                        VStack {
+                            Spacer()
+                            SubtitleOverlay(lines: PlayerStore.shared.subtitleLines, position: subPosition)
+                                .padding(.bottom, 60)
+                                .padding(.horizontal, 20)
+                        }
+                        .allowsHitTesting(false)
+                    }
                 }
-                .allowsHitTesting(false)
             }
 
             // 手势层放在控件层之下：与详情页 PlayerView 共用 PlayerGestureCatcher，
@@ -90,92 +93,86 @@ struct FullscreenPlayerView: View {
                 }
             }
 
-            if controlsVisible {
-                VStack(spacing: 0) {
-                    // 顶部：退出按钮在左，标题紧邻其右并靠左对齐
-                    HStack(spacing: 10) {
-                        Button {
-                            dismiss()
-                        } label: {
-                            Image(systemName: "xmark")
-                                .font(.system(size: 16, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 46, height: 46)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(PressableButtonStyle())
-                        .appGlass(.circle, onMedia: true)
-                        .accessibilityLabel("退出全屏")
-
-                        Text(video.title)
-                            .font(.subheadline.weight(.semibold))
+            VStack(spacing: 0) {
+                // 顶部：退出按钮在左，标题紧邻其右并靠左对齐
+                HStack(spacing: 10) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Image(systemName: "xmark")
+                            .font(.system(size: 16, weight: .bold))
                             .foregroundStyle(.white)
-                            .lineLimit(nil)
-                            .multilineTextAlignment(.leading)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("fullscreen-title")
-
-                        Spacer(minLength: 0)
+                            .frame(width: 46, height: 46)
+                            .contentShape(Circle())
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
+                    .buttonStyle(PressableButtonStyle())
+                    .appGlass(.circle, onMedia: true)
+                    .accessibilityLabel("退出全屏")
 
-                    Spacer()
+                    Text(video.title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(nil)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityIdentifier("fullscreen-title")
 
-                    HStack(spacing: 30) {
-                        circleButton("gobackward.10", label: "后退 10 秒", size: 50) {
-                            seek(by: -10)
-                        }
-                        Button {
-                            PlayerStore.shared.toggle()
-                        } label: {
-                            Image(systemName: PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.system(size: 29, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 78, height: 78)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(PressableButtonStyle())
-                        .appGlass(.circle, onMedia: true)
-                        .accessibilityLabel(PlayerStore.shared.isPlaying ? "暂停" : "播放")
-                        circleButton("goforward.10", label: "前进 10 秒", size: 50) {
-                            seek(by: 10)
-                        }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+
+                Spacer()
+
+                HStack(spacing: 30) {
+                    circleButton("gobackward.10", label: "后退 10 秒", size: 50) {
+                        seek(by: -10)
                     }
+                    Button {
+                        PlayerStore.shared.toggle()
+                    } label: {
+                        Image(systemName: PlayerStore.shared.isPlaying ? "pause.fill" : "play.fill")
+                            .font(.system(size: 29, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 78, height: 78)
+                            .contentShape(Circle())
+                    }
+                    .buttonStyle(PressableButtonStyle())
+                    .appGlass(.circle, onMedia: true)
+                    .accessibilityLabel(PlayerStore.shared.isPlaying ? "暂停" : "播放")
+                    circleButton("goforward.10", label: "前进 10 秒", size: 50) {
+                        seek(by: 10)
+                    }
+                }
 
-                    Spacer()
+                Spacer()
 
-                    HStack(spacing: 8) {
-                        Text(timeText(Int(position)))
+                PlayerPositionReader { current in
+                    let rowPosition = isScrubbing ? scrubValue : (pendingSeekTarget ?? current)
+                    return HStack(spacing: 8) {
+                        Text(timeText(Int(rowPosition)))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.white)
-                        // 高能波峰单独放在进度条上方一行，与进度条轨道不交叉、不重叠
-                        VStack(spacing: 0) {
-                            if SettingsStore.shared.showViewPoints, !PlayerStore.shared.playerViewPoints.isEmpty {
-                                ViewPointWave(points: PlayerStore.shared.playerViewPoints, duration: PlayerStore.shared.duration)
-                                    .frame(height: 13)
-                                    .allowsHitTesting(false)
-                                    .accessibilityIdentifier("viewpoint-wave-fullscreen")
+                        PlaybackProgressBar(
+                            position: rowPosition,
+                            duration: max(PlayerStore.shared.duration, 1),
+                            height: 2.5,
+                            sponsorSegments: PlayerStore.shared.sponsorSegments,
+                            viewPoints: SettingsStore.shared.showViewPoints ? PlayerStore.shared.playerViewPoints : [],
+                            waveIdentifier: "viewpoint-wave-fullscreen",
+                            controlHeight: 22,
+                            previewContext: seekPreviewContext,
+                            onScrub: { target in
+                                scrubValue = target
+                                isScrubbing = true
+                                DanmakuFrameRate.shared.boost()
+                            },
+                            onCommit: { target in
+                                seekTo(target)
                             }
-                            PlaybackProgressBar(
-                                position: position,
-                                duration: max(PlayerStore.shared.duration, 1),
-                                height: 2.5,
-                                sponsorSegments: PlayerStore.shared.sponsorSegments,
-                                previewContext: seekPreviewContext,
-                                onScrub: { target in
-                                    scrubValue = target
-                                    isScrubbing = true
-                                },
-                                onCommit: { target in
-                                    seekTo(target)
-                                }
-                            )
-                            .frame(height: 22)
-                        }
-                        .frame(height: 36, alignment: .center)
-                        Text(timeText(Int(max(PlayerStore.shared.duration - position, 0))))
+                        )
+                        Text(timeText(Int(max(PlayerStore.shared.duration - rowPosition, 0))))
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.white)
                         Button {
@@ -195,10 +192,19 @@ struct FullscreenPlayerView: View {
                     .padding(.horizontal, 12)
                     .frame(height: 46)
                     .appGlass(.capsule, onMedia: true)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
+                    .onChange(of: rowPosition) { _, newPosition in
+                        if let pending = pendingSeekTarget, abs(newPosition - pending) <= 0.6 {
+                            clearPendingSeek()
+                        }
+                    }
                 }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
             }
+            .opacity(controlsVisible ? 1 : 0)
+            .allowsHitTesting(controlsVisible)
+            .animation(reduceMotion ? nil : MotionToken.fade, value: controlsVisible)
+
 
             if showMore {
                 // 菜单只覆盖自身区域：打开时顶部退出、中间播放/快进按钮仍可直接点击。
@@ -216,6 +222,7 @@ struct FullscreenPlayerView: View {
                     .padding(.bottom, 66)
                 }
                 .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.90, anchor: .bottomTrailing)))
+                .animation(reduceMotion ? nil : MotionToken.menu, value: showMore)
             }
 
             if let notice {
@@ -249,11 +256,11 @@ struct FullscreenPlayerView: View {
             }
         }
         .sheet(item: $downloadRequest) { DownloadQualitySheet(request: $0) }
-        .animation(reduceMotion ? nil : MotionToken.menu, value: showMore)
         .onAppear {
             if ProcessInfo.processInfo.arguments.contains("--screenshot-fullscreen-more") {
                 showMore = true
             }
+            DanmakuFrameRate.shared.boost()
             OrientationManager.shared.enterLandscape()
         }
         // 设备物理旋转兜底：除了监测布局尺寸变化，也直接监听 UIDevice 方向；
@@ -274,11 +281,6 @@ struct FullscreenPlayerView: View {
             guard !Task.isCancelled else { return }
             handleViewportChange(CGSize(width: 402, height: 874))
         }
-        .onChange(of: PlayerStore.shared.position) { _, newPosition in
-            if let pending = pendingSeekTarget, abs(newPosition - pending) <= 0.6 {
-                clearPendingSeek()
-            }
-        }
         .onDisappear {
             clearPendingSeek()
             if longPressActive {
@@ -287,6 +289,7 @@ struct FullscreenPlayerView: View {
             }
             restoreBrightnessIfNeeded()
             OrientationManager.shared.exitPortrait()
+            DanmakuFrameRate.shared.reset()
         }
     }
 
@@ -324,6 +327,7 @@ struct FullscreenPlayerView: View {
 
     /// 横向滑动按屏幕宽度比例跳转进度；纵向滑动调亮度；开关与 PlayerView 同源
     private func handleDrag(_ translation: CGSize, in size: CGSize) {
+        DanmakuFrameRate.shared.boost()
         let dx = translation.width
         let dy = translation.height
         if abs(dx) > abs(dy), SettingsStore.shared.swipeVolumeEnabled {
@@ -377,6 +381,7 @@ struct FullscreenPlayerView: View {
 
     private func exitFullscreenForPortrait() {
         guard PlayerStore.shared.fullscreenPresented else { return }
+        DanmakuFrameRate.shared.boost()
         NSLog("%@", "[FullscreenPlayer] portrait detected -> dismiss fullscreen keep playback isPlaying=\(PlayerStore.shared.isPlaying) rate=\(player.rate)")
         // 先立即锁回竖屏并启动带重试的几何更新（可跨过 fullScreenCover 关闭动画），再关闭覆盖层；
         // 只关覆盖层，不 pause / replaceCurrentItem / close，底层 PlayerView 继续播放。
@@ -388,24 +393,18 @@ struct FullscreenPlayerView: View {
 
     // MARK: - 全屏更多菜单
 
-    /// 更多面板：内容高度小于可用高度时保持内容高度；超过时固定为可用高度并在面板内滚动
+    /// 更多面板：内容高度小于可用高度时贴合内容；超过时固定为可用高度并在面板内滚动。
+    /// 用 fixedSize + maxHeight 让 SwiftUI 直接测量，避免 Preference 回写 @State 引起的布局反馈与卡顿。
     private func fullscreenMoreMenu(maxHeight: CGFloat) -> some View {
         ScrollView(.vertical, showsIndicators: false) {
             fullscreenMoreMenuContent
-                .background(
-                    GeometryReader { proxy in
-                        Color.clear.preference(key: FullscreenMoreMenuHeightKey.self, value: proxy.size.height)
-                    }
-                )
+                .fixedSize(horizontal: false, vertical: true)
         }
         .scrollBounceBehavior(.basedOnSize)
         .frame(width: 248)
-        .frame(height: min(max(moreMenuContentHeight > 0 ? moreMenuContentHeight : maxHeight, 1), maxHeight))
+        .frame(maxHeight: maxHeight)
         .appGlass(.card)
         .accessibilityIdentifier("fullscreen-more-menu")
-        .onPreferenceChange(FullscreenMoreMenuHeightKey.self) { height in
-            if abs(height - moreMenuContentHeight) > 0.5 { moreMenuContentHeight = height }
-        }
     }
 
     private var subtitleDetail: String {
@@ -631,14 +630,5 @@ struct FullscreenPlayerView: View {
             try? await Task.sleep(for: .seconds(1.6))
             if notice == text { notice = nil }
         }
-    }
-}
-
-
-/// 全屏更多面板内容高度测量
-private struct FullscreenMoreMenuHeightKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
     }
 }

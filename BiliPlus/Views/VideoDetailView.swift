@@ -393,6 +393,7 @@ struct VideoDetailView: View {
                 if (o == .landscapeLeft || o == .landscapeRight), isHorizontalVideo {
                     if !PlayerStore.shared.fullscreenPresented,
                        !OrientationManager.shared.isReturningToPortrait {
+                        OrientationManager.shared.enterLandscape()
                         PlayerStore.shared.fullscreenPresented = true
                     }
                 } else if o.isPortrait {
@@ -415,6 +416,7 @@ struct VideoDetailView: View {
             if o == .landscapeLeft || o == .landscapeRight {
                 guard isHorizontalVideo, !PlayerStore.shared.fullscreenPresented,
                       !OrientationManager.shared.isReturningToPortrait else { return }
+                OrientationManager.shared.enterLandscape()
                 PlayerStore.shared.fullscreenPresented = true
             } else if o.isPortrait {
                 guard PlayerStore.shared.fullscreenPresented else { return }

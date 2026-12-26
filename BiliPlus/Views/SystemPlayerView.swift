@@ -13,6 +13,9 @@ struct SystemPlayerView: UIViewRepresentable {
     var showsControls: Bool = true
     /// 为 true 时请求进入系统画中画
     var pipRequested: Bool = false
+    /// 全屏 cover 覆盖当前层时摘掉底层 AVPlayerLayer 的 player，
+    /// 避免隐藏的详情页与全屏层同时渲染同一个 AVPlayer（双 AVPlayerLayer 合成拖慢旋转与弹幕帧率）
+    var suspendRendering: Bool = false
 
     final class Coordinator {
         var pip: AVPictureInPictureController?
@@ -41,10 +44,12 @@ struct SystemPlayerView: UIViewRepresentable {
 
     func updateUIView(_ uiView: PlayerLayerView, context: Context) {
         let suppressed = audioOnly || PlayerPictureInPictureRef.shared.autoPiPSuppressed
-        if suppressed {
-            // 听视频：摘掉底层 AVPlayerLayer 的 player 并停止/禁用 PiP，杜绝后台自动画中画
+        let pipActive = context.coordinator.pip?.isPictureInPictureActive ?? false
+        let detached = suppressed || (suspendRendering && !pipActive)
+        if detached {
+            // 听视频 / 全屏覆盖：摘掉底层 AVPlayerLayer 的 player（PiP 进行中则保留）
             if uiView.playerLayer.player != nil { uiView.playerLayer.player = nil }
-            if let controller = context.coordinator.pip {
+            if suppressed, let controller = context.coordinator.pip {
                 controller.canStartPictureInPictureAutomaticallyFromInline = false
                 if controller.isPictureInPictureActive { controller.stopPictureInPicture() }
             }
@@ -54,6 +59,7 @@ struct SystemPlayerView: UIViewRepresentable {
         if uiView.playerLayer.player !== player {
             uiView.playerLayer.player = player
         }
+        if suspendRendering { return }
         if !pipRequested {
             context.coordinator.didStartPiP = false
             return

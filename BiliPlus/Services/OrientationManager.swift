@@ -26,17 +26,24 @@ final class OrientationManager {
 
     func enterLandscape() {
         guard !portraitLock else { return }
+        if allowLandscape {
+            refreshSupportedOrientations()
+            // 已在允许横屏且任务运行中：不重置计时，只补一次刷新
+            if orientationTask != nil { return }
+        }
         NSLog("%@", "[Orientation] enterLandscape")
         allowLandscape = true
         isReturningToPortrait = false
         orientationTask?.cancel()
         refreshSupportedOrientations()
-        // 等 UIKit 重新向 AppDelegate 查询 supportedInterfaceOrientations 后再请求旋转；
-        // 并持续检查界面方向，未生效则重试，直到真正横屏或超时。
+        // 调用方在进入全屏前先调用 enterLandscape()，使 AppDelegate 在 cover 呈现阶段就返回支持横屏，
+        // 让系统把「呈现全屏」与「横屏旋转」合并到同一次连续过渡；这里 50ms 后即开始请求并 150ms 间隔重试，
+        // 重试前刷新 supportedInterfaceOrientations，避免对着未刷新的 portrait 掩码空转请求。
         orientationTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 800_000_000)
+            try? await Task.sleep(nanoseconds: 50_000_000)
             guard let self, !Task.isCancelled, self.allowLandscape else { return }
-            await self.drive(toLandscape: true, mask: .landscapeRight, maxAttempts: 4, interval: 300_000_000)
+            await self.drive(toLandscape: true, mask: .landscapeRight, maxAttempts: 12, interval: 150_000_000)
+            self.orientationTask = nil
         }
     }
 
@@ -124,14 +131,8 @@ final class OrientationManager {
         guard let scene = windowScene else { return }
         scene.requestGeometryUpdate(.iOS(interfaceOrientations: mask)) { [weak self] error in
             guard let self else { return }
+            guard retry else { return }
             NSLog("%@", "[Orientation] request failed allow=\(self.allowLandscape): \(error.localizedDescription)")
-            let wantsLandscape = mask.contains(.landscape)
-            if retry, self.allowLandscape == wantsLandscape {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                    guard let self, self.allowLandscape == wantsLandscape else { return }
-                    self.request(mask, retry: false)
-                }
-            }
         }
     }
 }

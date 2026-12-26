@@ -9,6 +9,10 @@ struct PlaybackProgressBar: View {
     var height: CGFloat = 3
     /// 空降助手片段标记：按类别用不同颜色在轨道上标出时间段
     var sponsorSegments: [SponsorSegment] = []
+    /// 高能进度条看点片段：无数据时为空，波形底部紧贴轨道上沿，不伪造数据
+    var viewPoints: [ViewPoint] = []
+    var waveIdentifier: String = "viewpoint-wave"
+    var controlHeight: CGFloat = 30
     /// 进度条画面预览上下文（详情页/全屏播放器传入；本地离线文件或缺少 id 时为 nil，不请求不显示）
     var previewContext: SeekPreviewContext? = nil
     let onScrub: (Double) -> Void
@@ -20,6 +24,8 @@ struct PlaybackProgressBar: View {
     @State private var previewTime: Double?
     @State private var previewFingerX: CGFloat = 0
     private static let previewGap: CGFloat = 18
+    private let waveHeight: CGFloat = 13
+    private static let wavePreviewGap: CGFloat = 10
 
     private var shown: Double { dragging ? dragValue : position }
     private var progress: CGFloat {
@@ -43,13 +49,19 @@ struct PlaybackProgressBar: View {
     var body: some View {
         GeometryReader { geo in
             let width = max(geo.size.width, 1)
+            let hasWave = !viewPoints.isEmpty
+            let trackCenterY = extraTop + controlHeight / 2
+            let trackTop = trackCenterY - height / 2
+            let waveBottom = trackTop
             ZStack(alignment: .leading) {
                 Capsule()
                     .fill(trackColor)
                     .frame(height: height)
+                    .position(x: width / 2, y: trackCenterY)
                 Capsule()
                     .fill(fillColor)
                     .frame(width: max(width * progress, 0), height: height)
+                    .position(x: width / 2, y: trackCenterY)
                 if duration > 0 {
                     ForEach(sponsorSegments, id: \.self) { segment in
                         let start = CGFloat(min(max(segment.start / duration, 0), 1)) * width
@@ -58,8 +70,15 @@ struct PlaybackProgressBar: View {
                         Capsule()
                             .fill(Self.sponsorColor(for: segment.category))
                             .frame(width: segmentWidth, height: height + 1.5)
-                            .offset(x: start)
+                            .position(x: start + segmentWidth / 2, y: trackCenterY)
                     }
+                }
+                if hasWave {
+                    ViewPointWave(points: viewPoints, duration: duration)
+                        .frame(width: width, height: waveHeight)
+                        .position(x: width / 2, y: waveBottom - waveHeight / 2)
+                        .allowsHitTesting(false)
+                        .accessibilityIdentifier(waveIdentifier)
                 }
             }
             // 文章规范：滑块按住时放大成透镜；这里整条进度轨道在拖动时纵向放大，松手弹回
@@ -89,7 +108,7 @@ struct PlaybackProgressBar: View {
                     }
             )
             .overlay(alignment: .topLeading) {
-                previewOverlay(barWidth: width)
+                previewOverlay(barWidth: width, waveTop: hasWave ? waveBottom - waveHeight : 0)
             }
             .accessibilityElement()
             .accessibilityLabel("播放进度")
@@ -103,7 +122,13 @@ struct PlaybackProgressBar: View {
                 }
             }
         }
-        .frame(height: 30)
+        .frame(height: controlHeight + extraTop)
+    }
+
+    /// 有高能波峰时只在顶部补足容纳空间，让波峰底部紧贴轨道上沿而不需要父级额外留空。
+    private var extraTop: CGFloat {
+        guard !viewPoints.isEmpty else { return 0 }
+        return max(0, waveHeight + 2 - (controlHeight / 2 - height / 2))
     }
 
     // MARK: - 画面预览（跟随手指，位于进度条上方，不参与命中测试）
@@ -119,16 +144,18 @@ struct PlaybackProgressBar: View {
     }
 
     @ViewBuilder
-    private func previewOverlay(barWidth: CGFloat) -> some View {
+    private func previewOverlay(barWidth: CGFloat, waveTop: CGFloat) -> some View {
         if let previewTime, let context = previewContext {
             let store = SeekPreviewStore.shared
             if !store.isUnavailable(cid: context.cid) {
                 let bubbleSize = previewBubbleSize(context: context, barWidth: barWidth, store: store)
+                // 有高能波峰时气泡整体上移到波峰上方，不与波形重叠；无波峰维持原间距
+                let gap = waveTop > 0 ? Self.wavePreviewGap : Self.previewGap
                 SeekPreviewBubble(time: previewTime, context: context, size: bubbleSize)
                     .frame(width: bubbleSize.width, height: bubbleSize.height)
                     .offset(
                         x: previewCenterX(bubbleWidth: bubbleSize.width, barWidth: barWidth, fingerX: previewFingerX) - bubbleSize.width / 2,
-                        y: -(bubbleSize.height + Self.previewGap)
+                        y: waveTop - bubbleSize.height - gap
                     )
                     .allowsHitTesting(false)
                     .transition(.opacity)

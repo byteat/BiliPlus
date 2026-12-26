@@ -76,3 +76,15 @@ enum AppVersion {
     }
     static var display: String { "\(short) (\(build))" }
 }
+
+/// 把对 PlayerStore.position（4Hz 更新）的 Observation 依赖隔离在子视图内部，
+/// 避免播放器整页 body（ZStack/手势/AVPlayerLayer/玻璃控件）随播放时钟每秒重算 4 次。
+struct PlayerPositionReader<Content: View>: View {
+    let content: (Double) -> Content
+    init(@ViewBuilder content: @escaping (Double) -> Content) {
+        self.content = content
+    }
+    var body: some View {
+        content(PlayerStore.shared.position)
+    }
+}
