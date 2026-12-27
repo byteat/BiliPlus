@@ -94,6 +94,54 @@ final class OrientationManager {
         }
     }
 
+    // MARK: - PiliPlus 方向模式 helper（utils/fullscreen.dart 原生等价）
+
+    /// portraitUpMode：只允许竖屏并请求回到竖屏
+    func portraitUpMode() {
+        allowLandscape = false
+        isReturningToPortrait = isInterfacePortrait == false
+        orientationTask?.cancel()
+        refreshSupportedOrientations()
+        refreshStatusBarAppearance()
+        request(.portrait)
+    }
+
+    /// portraitDownMode：倒置竖屏（BiliPlus 常规流程不触达，保底等价实现）
+    func portraitDownMode() {
+        allowLandscape = false
+        orientationTask?.cancel()
+        refreshSupportedOrientations()
+        request(.portrait)
+    }
+
+    /// landscapeMode：按设备方向锁横屏（PiliPlus landscapeLeftMode/landscapeRightMode）
+    func landscapeMode(_ orientation: UIDeviceOrientation) {
+        allowLandscape = true
+        isReturningToPortrait = false
+        orientationTask?.cancel()
+        refreshSupportedOrientations()
+        refreshStatusBarAppearance()
+        let mask: UIInterfaceOrientationMask = orientation == .landscapeLeft ? .landscapeLeft : .landscapeRight
+        orientationTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 50_000_000)
+            guard let self, !Task.isCancelled, self.allowLandscape else { return }
+            await self.drive(toLandscape: true, mask: mask, maxAttempts: 12, interval: 150_000_000)
+            self.orientationTask = nil
+        }
+    }
+
+    /// fullMode：放开全部方向跟随设备
+    func fullMode() {
+        allowLandscape = true
+        orientationTask?.cancel()
+        refreshSupportedOrientations()
+    }
+
+    /// PiliPlus resetScreenRotation：horizontalScreen ? fullMode : portraitUpMode
+    func resetScreenRotation(horizontalScreen: Bool) {
+        if horizontalScreen { fullMode() } else { portraitUpMode() }
+    }
+
     private func drive(toLandscape: Bool, mask: UIInterfaceOrientationMask, maxAttempts: Int, interval: UInt64) async {
         for attempt in 1...maxAttempts {
             if Task.isCancelled { return }

@@ -27,12 +27,12 @@ struct PlayerView: View {
     @State private var loadWatchdog: Task<Void, Never>?
     @State private var loadGeneration = 0
     @State private var actionNotice: String?
+    /// PiliPlus 手势状态机（view.dart 895–1090 原生等价）
+    @StateObject private var panModel = PlayerPanGestureModel()
     /// 手势调节期间的实时轻量提示：松手即清，不与自动播放控件重叠
     @State private var gestureHint: String?
-    /// 横向滑动调进度的实时预览位置（松手才真正 seek，避免拖动中反复 seek 卡顿）
-    @State private var dragSeekPreview: Double?
-    /// 横向滑动调进度的起点（手势开始时的播放位置）
-    @State private var dragSeekBase: Double?
+    /// 本轮 pan 是否已喂过 panBegan（struct 不可变，状态进 @State）
+    @State private var panStarted = false
     @State private var danmakuRefreshing = false
     @State private var downloadRequest: DownloadRequest?
     @State private var sponsorSegments: [SponsorSegment] = []
@@ -159,7 +159,7 @@ struct PlayerView: View {
     }
 
     private var displayedPosition: Double {
-        isScrubbing ? scrubValue : (dragSeekPreview ?? pendingSeekTarget ?? PlayerStore.shared.position)
+        isScrubbing ? scrubValue : (panModel.seekPreviewSeconds ?? pendingSeekTarget ?? PlayerStore.shared.position)
     }
 
     private var volumeSymbol: String {
@@ -221,13 +221,18 @@ struct PlayerView: View {
             GeometryReader { stageGeo in
                 PlayerGestureCatcher(
                     onDragChanged: { translation, location, startLocation in
-                        handlePlayerDragChanged(translation, location: location, startLocation: startLocation, in: stageGeo.size)
+                        panBeganIfNeeded(location: location)
+                        applyPanEffect(panModel.panChanged(
+                            translation: translation,
+                            location: location,
+                            snapshot: panSnapshot(in: stageGeo.size)
+                        ))
                     },
                     onDragEnd: { translation, location, startLocation in
-                        handlePlayerDragEnded(translation, location: location, startLocation: startLocation, in: stageGeo.size)
+                        applyPanEffect(panModel.panEnded(snapshot: panSnapshot(in: stageGeo.size)))
                     },
                     onDragCancelled: {
-                        clearGestureHint()
+                        applyPanEffect(panModel.panCancelled())
                     },
                     onLongPress: { pressing in
                         handleLongPress(pressing)
@@ -279,7 +284,7 @@ struct PlayerView: View {
                 .allowsHitTesting(!streamError && !isLoadingStream && controlsVisible)
                 .animation(reduceMotion ? nil : MotionToken.fade, value: controlsVisible)
 
-            // 手势调节提示：实时跟手、松手即消失；位于画面上部，不与底部自动控件重叠。
+            // 手势提示：实时跟手、松手即消失；居中（PiliPlus 样式）。
             if let gestureHint {
                 Text(gestureHint)
                     .font(.caption.weight(.semibold))
@@ -319,7 +324,7 @@ struct PlayerView: View {
             get: { PlayerStore.shared.fullscreenPresented },
             set: { PlayerStore.shared.fullscreenPresented = $0 }
         )) {
-            FullscreenPlayerView(video: video, allowsLandscape: isHorizontalSource)
+            FullscreenPlayerView(video: video)
         }
         .modifier(DownloadSheetModifier(request: $downloadRequest))
         .sheet(isPresented: $showReport) { reportSheet }
@@ -365,10 +370,12 @@ struct PlayerView: View {
             if ProcessInfo.processInfo.arguments.contains("--probe-gesture-hint") {
                 Task { @MainActor in
                     try? await Task.sleep(for: .seconds(4))
-                    // 左半屏竖向亮度手势探针：提示居中实时显示，控件临时隐藏，松手即清
-                    handlePlayerDragChanged(CGSize(width: 0, height: -120), location: CGPoint(x: 60, y: 200), startLocation: CGPoint(x: 60, y: 200), in: CGSize(width: 400, height: 300))
+                    // 左区竖向亮度手势探针：提示居中实时显示，控件临时隐藏，松手即清
+                    let size = CGSize(width: 400, height: 300)
+                    panBeganIfNeeded(location: CGPoint(x: 60, y: 200))
+                    _ = panModel.panChanged(translation: CGSize(width: 0, height: -120), location: CGPoint(x: 60, y: 200), snapshot: panSnapshot(in: size))
                     try? await Task.sleep(for: .seconds(8))
-                    clearGestureHint()
+                    applyPanEffect(panModel.panCancelled())
                     revealControls()
                 }
             }
@@ -521,6 +528,7 @@ struct PlayerView: View {
         }
         .onDisappear {
             hideControlsTask?.cancel()
+            applyPanEffect(panModel.panCancelled())
             PlayerStore.shared.playerSelectQuality = nil
             PlayerStore.shared.playerSelectAudioQuality = nil
             PlayerStore.shared.playerViewPoints = []
@@ -593,12 +601,8 @@ struct PlayerView: View {
             HStack(alignment: .center) {
                 HStack(spacing: 0) {
                     mediaControlButton("arrow.up.left.and.arrow.down.right", label: "全屏") {
-                        // 竖屏视频保持竖屏全屏，不请求横屏旋转：横置竖屏视频会导致
-                        // 画面仍竖直、布局错乱，且转回竖屏时退出路径与重力路径打架。
-                        if isHorizontalSource {
-                            OrientationManager.shared.enterLandscape()
-                        }
-                        PlayerStore.shared.fullscreenPresented = true
+                        // PiliPlus triggerFullScreen：横屏视频转横屏，竖屏视频锁竖屏不旋转
+                        PlayerOrientationCoordinator.shared.triggerFullScreen(status: true, isManualFS: true)
                         revealControls()
                     }
                     mediaControlButton("pip.enter", label: "画中画") {
@@ -752,7 +756,7 @@ struct PlayerView: View {
 
     private var progressBar: some View {
         PlayerPositionReader { current in
-            let shownPosition = isScrubbing ? scrubValue : (dragSeekPreview ?? pendingSeekTarget ?? current)
+            let shownPosition = isScrubbing ? scrubValue : (panModel.seekPreviewSeconds ?? pendingSeekTarget ?? current)
             return HStack(spacing: 5) {
                 Text(timeText(Int(shownPosition)))
                     .font(.caption2.monospacedDigit())
@@ -1391,78 +1395,69 @@ struct PlayerView: View {
         }
     }
 
-    /// 进度条在播放器内的纵向锚点：customControls 底部进度行中心（行高 38 + 底距 8）
-    private func progressBarAnchorY(in size: CGSize) -> CGFloat { size.height - 28 }
+    // MARK: - PiliPlus 手势状态机接线（view.dart 895–1090）
 
-    /// 横向滑动调进度的精细系数：实时触摸点离进度条的垂直距离越远，步进越小（0.15x–1.0x）
-    private func seekStepScale(locationY: CGFloat, in size: CGSize) -> CGFloat {
-        guard size.height > 0 else { return 1 }
-        let distance = abs(locationY - progressBarAnchorY(in: size))
-        let ratio = min(distance / size.height, 1)
-        return max(0.15, 1 - 0.85 * ratio)
+    /// 手势定型前先喂 panBegan（PiliPlus _onPanStart 每次 pan 开始重置状态）
+    private func panBeganIfNeeded(location: CGPoint) {
+        guard !panStarted else { return }
+        panStarted = true
+        panModel.panBegan(location: location)
     }
 
-    /// 横向滑动调进度（按视频时长自动定步进）、左半屏竖向调亮度、右半屏竖向调音量。
-    /// 调节期间临时隐藏自动控件，提示居中实时显示，松手即清。
-    private func handlePlayerDragChanged(_ translation: CGSize, location: CGPoint, startLocation: CGPoint, in size: CGSize) {
-        DanmakuFrameRate.shared.boost()
-        let dx = translation.width
-        let dy = translation.height
-        hideControlsTask?.cancel()
-        if controlsVisible { controlsVisible = false }
-        if abs(dx) > abs(dy), abs(dx) >= 8, SettingsStore.shared.swipeVolumeEnabled {
-            // 横向滑动 = 调节进度；满屏滑动的秒数随视频时长自动缩放，再乘以离进度条的距离精细系数
-            let duration = max(PlayerStore.shared.duration, 1)
-            let fullStep = min(max(duration * 0.12, 8), 240)
-            let scale = seekStepScale(locationY: location.y, in: size)
-            let delta = Double(dx / max(size.width, 1)) * fullStep * scale
-            if dragSeekBase == nil {
-                let current = player.currentTime().seconds
-                dragSeekBase = current.isFinite && current > 0 ? current : PlayerStore.shared.position
-            }
-            let target = min(max((dragSeekBase ?? PlayerStore.shared.position) + delta, 0), duration)
-            dragSeekPreview = target
-            let label = delta >= 0 ? "快进" : "快退"
-            let fine = scale < 0.5 ? " · 精细" : ""
-            gestureHint = "\(label) \(Int(abs(delta).rounded())) 秒 · \(timeText(Int(target)))\(fine)"
-            NSLog("%@", "[GestureSeek] dx=\(Int(dx)) scale=\(String(format: "%.2f", scale)) delta=\(String(format: "%.1f", delta)) target=\(timeText(Int(target)))")
-        } else if abs(dy) > abs(dx), abs(dy) >= 8, SettingsStore.shared.swipeBrightnessEnabled {
-            let rightHalf = startLocation.x >= size.width / 2
-            if rightHalf {
-                // 右半屏竖向滑动调音量；幅度比上一版稍小（500pt 满程）
-                let delta = Float(-dy / 500)
-                let volume = min(1, max(0, Float(PlayerStore.shared.volume) + delta))
-                PlayerStore.shared.volume = Double(volume)
-                player.volume = volume
-                gestureHint = "音量 \(Int((volume * 100).rounded()))%"
-                NSLog("%@", "[GestureHint] 音量 \(Int((volume * 100).rounded()))%")
-            } else if !rightHalf {
-                // 左半屏竖向滑动调亮度；幅度比上一版稍小（500pt 满程）
-                if brightnessBeforeGesture == nil { brightnessBeforeGesture = UIScreen.main.brightness }
-                let delta = CGFloat(-dy / 500)
-                let newBrightness = min(1, max(0.05, UIScreen.main.brightness + delta))
-                UIScreen.main.brightness = newBrightness
-                gestureHint = "亮度 \(Int(newBrightness * 100))%"
-                NSLog("%@", "[GestureHint] 亮度 \(Int(newBrightness * 100))%")
-            }
-        }
+    /// 手势快照：把当前播放器状态喂给状态机
+    private func panSnapshot(in size: CGSize) -> PlayerPanGestureModel.Snapshot {
+        let currentMs = player.currentTime().seconds
+        let positionMs = (currentMs.isFinite && currentMs > 0 ? currentMs : PlayerStore.shared.position) * 1000
+        return PlayerPanGestureModel.Snapshot(
+            size: size,
+            durationMs: max(PlayerStore.shared.duration, 1) * 1000,
+            currentPositionMs: positionMs,
+            volume: Float(PlayerStore.shared.volume),
+            brightness: UIScreen.main.brightness,
+            isFullScreen: PlayerStore.shared.fullscreenPresented,
+            volumeGestureEnabled: SettingsStore.shared.swipeBrightnessEnabled,
+            brightnessGestureEnabled: SettingsStore.shared.swipeBrightnessEnabled
+        )
     }
 
-    /// 松手提交预览的 seek 并清除提示，再按正常计时恢复自动控件
-    private func handlePlayerDragEnded(_ translation: CGSize, location: CGPoint, startLocation: CGPoint, in size: CGSize) {
-        if let target = dragSeekPreview {
-            dragSeekPreview = nil
-            dragSeekBase = nil
-            gestureHint = nil
-            seekTo(target)
-        } else {
-            clearGestureHint()
+    /// 消费状态机输出
+    private func applyPanEffect(_ effect: PlayerPanGestureModel.Effect) {
+        switch effect {
+        case .none:
+            break
+        case .hint(let text):
+            gestureHint = text
+            if text != nil { hideControlsTask?.cancel(); if controlsVisible { controlsVisible = false } }
+        case .seekPreview(let seconds):
+            gestureHint = PlayerPanGestureModel.seekHint(previewSeconds: seconds, cancel: false)
+            hideControlsTask?.cancel()
+            if controlsVisible { controlsVisible = false }
+        case .seekCommit(let seconds):
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            seekTo(seconds)
+        case .haptic:
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        case .brightness(let value):
+            UIScreen.main.brightness = value
+            gestureHint = PlayerPanGestureModel.brightnessHint(value)
+            hideControlsTask?.cancel()
+            if controlsVisible { controlsVisible = false }
+            if brightnessBeforeGesture == nil { brightnessBeforeGesture = value }
+        case .volume(let value):
+            PlayerStore.shared.volume = Double(value)
+            player.volume = value
+            gestureHint = PlayerPanGestureModel.volumeHint(value)
+            hideControlsTask?.cancel()
+            if controlsVisible { controlsVisible = false }
+        case .fullscreen(let status):
+            PlayerOrientationCoordinator.shared.triggerFullScreen(status: status, isManualFS: true)
         }
+        if effect != .none { revealControlsLaterAfterPan() }
+    }
+
+    /// 手势结束后恢复自动控件计时（拖动中保持隐藏）
+    private func revealControlsLaterAfterPan() {
         revealControls()
-    }
-
-    private func clearGestureHint() {
-        gestureHint = nil
     }
 
     private func seek(by delta: Double, notify: Bool = true) {
@@ -1865,6 +1860,7 @@ struct PlayerGestureCatcher: UIViewRepresentable {
 
         @objc func handlePan(_ gesture: UIPanGestureRecognizer) {
             guard let view = gesture.view, !isLongPressing else { return }
+            NSLog("%@", "[PanProbe] state=\(gesture.state.rawValue) t=\(gesture.translation(in: view))")
             let t = gesture.translation(in: view)
             switch gesture.state {
             case .began:

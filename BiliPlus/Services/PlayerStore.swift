@@ -41,6 +41,8 @@ final class PlayerStore {
         didSet {
             // 统一在内存态切换竖屏锁与自动 PiP 抑制，覆盖所有退出路径；冷启动默认 false 自动恢复
             OrientationManager.shared.setPortraitLock(audioOnly)
+            // 听视频屏蔽重力全屏状态机（PiliPlus iOS !visible 守卫）
+            PlayerOrientationCoordinator.shared.setSuppressed(audioOnly)
             PlayerPictureInPictureRef.shared.setAutoPiPSuppressed(audioOnly)
             PlaybackIdleTimer.shared.sync(isPlaying: isPlaying, audioOnly: audioOnly)
             if audioOnly {

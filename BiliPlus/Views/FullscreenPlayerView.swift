@@ -5,8 +5,6 @@ import AVFoundation
 /// 顶部左侧返回与标题；中间后退/播放/前进；底部无滑块进度条，最右「…」收纳弹幕、下载、字幕、倍速等设置。
 struct FullscreenPlayerView: View {
     let video: Video
-    /// 横屏源才请求系统横屏与重力回竖退出；竖屏视频保持竖屏全屏
-    let allowsLandscape: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isScrubbing = false
@@ -20,21 +18,17 @@ struct FullscreenPlayerView: View {
     @State private var showDanmakuSettings = false
     @State private var downloadRequest: DownloadRequest?
     @State private var notice: String?
+    /// PiliPlus 手势状态机（view.dart 895–1090 原生等价）
+    @StateObject private var panModel = PlayerPanGestureModel()
     /// 手势调节期间的实时提示，松手即消失
     @State private var gestureHint: String?
-    /// 横向滑动调进度的实时预览位置（松手才真正 seek，避免拖动中反复 seek 卡顿）
-    @State private var dragSeekPreview: Double?
-    /// 横向滑动调进度的起点（手势开始时的播放位置）
-    @State private var dragSeekBase: Double?
+    @State private var panStarted = false
     /// 上下滑调亮度前的原始亮度，离开全屏时恢复
     @State private var brightnessBeforeGesture: CGFloat?
     /// 当前是否正处于长按倍速，退出全屏时兜底恢复原速
     @State private var longPressActive = false
-    /// 已经进入过横屏才响应「转回竖屏自动退出」，避免首次旋转请求发出前误判
-    @State private var enteredLandscape = false
-
     private var player: AVPlayer { PlayerStore.shared.player }
-    private var position: Double { isScrubbing ? scrubValue : (dragSeekPreview ?? pendingSeekTarget ?? PlayerStore.shared.position) }
+    private var position: Double { isScrubbing ? scrubValue : (panModel.seekPreviewSeconds ?? pendingSeekTarget ?? PlayerStore.shared.position) }
     private var currentCID: Int { PlayerStore.shared.selectedPageID ?? (video.cid > 0 ? video.cid : (video.pages.first?.cid ?? 0)) }
 
     /// 进度条画面预览上下文：横屏空间更大，缩略图高度上限 84pt；本地离线文件不请求在线预览
@@ -76,15 +70,18 @@ struct FullscreenPlayerView: View {
             GeometryReader { geo in
                 PlayerGestureCatcher(
                     onDragChanged: { translation, location, startLocation in
-                        handleDragChanged(translation, location: location, startLocation: startLocation, in: geo.size)
+                        panBeganIfNeeded(location: location)
+                        applyPanEffect(panModel.panChanged(
+                            translation: translation,
+                            location: location,
+                            snapshot: panSnapshot(in: geo.size)
+                        ))
                     },
-                    onDragEnd: { translation, location, startLocation in
-                        handleDragEnded(translation, location: location, startLocation: startLocation, in: geo.size)
+                    onDragEnd: { _, _, _ in
+                        applyPanEffect(panModel.panEnded(snapshot: panSnapshot(in: geo.size)))
                     },
                     onDragCancelled: {
-                        dragSeekPreview = nil
-                        dragSeekBase = nil
-                        gestureHint = nil
+                        applyPanEffect(panModel.panCancelled())
                     },
                     onLongPress: { pressing in
                         handleLongPress(pressing)
@@ -101,12 +98,6 @@ struct FullscreenPlayerView: View {
                         .exclusively(before: SpatialTapGesture(count: 1)
                             .onEnded { _ in handleSingleTap() })
                 )
-                .onAppear {
-                    if geo.size.width > geo.size.height { enteredLandscape = true }
-                }
-                .onChange(of: geo.size) { _, newSize in
-                    handleViewportChange(newSize)
-                }
             }
 
             // 手势调节实时提示：位于顶部，不与自动播放控件重叠，松手即消失
@@ -126,7 +117,8 @@ struct FullscreenPlayerView: View {
                 // 顶部：退出按钮在左，标题紧邻其右并靠左对齐
                 HStack(spacing: 10) {
                     Button {
-                        dismiss()
+                        // PiliPlus triggerFullScreen(false)：退出走状态机（恢复竖屏/状态栏）
+                        PlayerOrientationCoordinator.shared.triggerFullScreen(status: false, isManualFS: true)
                     } label: {
                         Image(systemName: "xmark")
                             .font(.system(size: 16, weight: .bold))
@@ -287,35 +279,24 @@ struct FullscreenPlayerView: View {
                 showMore = true
             }
             DanmakuFrameRate.shared.boost()
-            if allowsLandscape { OrientationManager.shared.enterLandscape() }
         }
-        // 设备物理旋转兜底：除了监测布局尺寸变化，也直接监听 UIDevice 方向；
-        // 已进入横屏全屏后设备转到竖屏 → 关闭全屏覆盖层回到详情页，保持 AVPlayer 继续播放。
-        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-            let deviceOrientation = UIDevice.current.orientation
-            if deviceOrientation.isLandscape {
-                enteredLandscape = true
-            } else if allowsLandscape, deviceOrientation.isPortrait, enteredLandscape, OrientationManager.shared.isInterfacePortrait {
-                // 仅在界面方向也已回到竖屏时退出；按钮触发的程序化横屏期间物理设备可能仍竖置
-                exitFullscreenForPortrait()
-            }
-        }
-        // UI 自动化测试用：模拟「横屏全屏后设备转回竖屏」走同一退出路径（仅带该参数时触发）
-        .task(id: enteredLandscape) {
-            guard enteredLandscape, ProcessInfo.processInfo.arguments.contains("--simulate-portrait-return") else { return }
+        // UI 自动化测试用：模拟「重力回竖退出」走 triggerFullScreen(false, isManualFS: false)
+        // 同一退出路径（仅带该参数时触发；真实重力由 PlayerOrientationCoordinator 分派）
+        .task(id: "simulate-portrait-return") {
+            guard ProcessInfo.processInfo.arguments.contains("--simulate-portrait-return") else { return }
             try? await Task.sleep(for: .seconds(2))
             guard !Task.isCancelled else { return }
-            handleViewportChange(CGSize(width: 402, height: 874))
+            PlayerOrientationCoordinator.shared.triggerFullScreen(status: false, isManualFS: false)
         }
         .onDisappear {
             hideControlsTask?.cancel()
+            applyPanEffect(panModel.panCancelled())
             clearPendingSeek()
             if longPressActive {
                 PlayerStore.shared.applyLongPressSpeed(false)
                 longPressActive = false
             }
             restoreBrightnessIfNeeded()
-            if allowsLandscape { OrientationManager.shared.exitPortrait() }
             DanmakuFrameRate.shared.reset()
         }
     }
@@ -352,72 +333,65 @@ struct FullscreenPlayerView: View {
         }
     }
 
-    /// 拖动中实时更新进度/亮度/音量提示并临时隐藏控件，松手即清
-    private func handleDragChanged(_ translation: CGSize, location: CGPoint, startLocation: CGPoint, in size: CGSize) {
-        DanmakuFrameRate.shared.boost()
-        let dx = translation.width
-        let dy = translation.height
-        hideControlsTask?.cancel()
-        if controlsVisible { controlsVisible = false }
-        if abs(dx) > abs(dy), abs(dx) >= 8, SettingsStore.shared.swipeVolumeEnabled {
-            // 横向滑动 = 调节进度；满屏滑动的秒数随视频时长自动缩放，再乘以离进度条的距离精细系数
-            let duration = max(PlayerStore.shared.duration, 1)
-            let fullStep = min(max(duration * 0.12, 8), 240)
-            let scale = seekStepScale(locationY: location.y, in: size)
-            let delta = Double(dx / max(size.width, 1)) * fullStep * scale
-            if dragSeekBase == nil {
-                let current = player.currentTime().seconds
-                dragSeekBase = current.isFinite && current > 0 ? current : PlayerStore.shared.position
-            }
-            let target = min(max((dragSeekBase ?? PlayerStore.shared.position) + delta, 0), duration)
-            dragSeekPreview = target
-            let label = delta >= 0 ? "快进" : "快退"
-            let fine = scale < 0.5 ? " · 精细" : ""
-            gestureHint = "\(label) \(Int(abs(delta).rounded())) 秒 · \(timeText(Int(target)))\(fine)"
-            NSLog("%@", "[GestureSeek] dx=\(Int(dx)) scale=\(String(format: "%.2f", scale)) delta=\(String(format: "%.1f", delta)) target=\(timeText(Int(target)))")
-        } else if abs(dy) > abs(dx), abs(dy) >= 8, SettingsStore.shared.swipeBrightnessEnabled {
-            let rightHalf = startLocation.x >= size.width / 2
-            if rightHalf {
-                // 右半屏竖向滑动调音量；幅度比上一版稍小（500pt 满程）
-                let delta = Float(-dy / 500)
-                let volume = min(1, max(0, Float(PlayerStore.shared.volume) + delta))
-                PlayerStore.shared.volume = Double(volume)
-                player.volume = volume
-                gestureHint = "音量 \(Int((volume * 100).rounded()))%"
-                NSLog("%@", "[GestureHint] 音量 \(Int((volume * 100).rounded()))%")
-            } else if !rightHalf {
-                // 左半屏竖向滑动调亮度；幅度比上一版稍小（500pt 满程）
-                if brightnessBeforeGesture == nil { brightnessBeforeGesture = UIScreen.main.brightness }
-                let delta = CGFloat(-dy / 500)
-                let newBrightness = min(1, max(0.05, UIScreen.main.brightness + delta))
-                UIScreen.main.brightness = newBrightness
-                gestureHint = "亮度 \(Int(newBrightness * 100))%"
-                NSLog("%@", "[GestureHint] 亮度 \(Int(newBrightness * 100))%")
-            }
-        }
+    // MARK: - PiliPlus 手势状态机接线（view.dart 895–1090）
+
+    /// 手势定型前先喂 panBegan（PiliPlus _onPanStart 每次 pan 开始重置状态）
+    private func panBeganIfNeeded(location: CGPoint) {
+        guard !panStarted else { return }
+        panStarted = true
+        panModel.panBegan(location: location)
     }
 
-    /// 全屏进度条锚点：底部进度行中心
-    private func progressBarAnchorY(in size: CGSize) -> CGFloat { size.height - 56 }
-
-    /// 横向滑动调进度的精细系数：实时触摸点离进度条的垂直距离越远，步进越小（0.15x–1.0x）
-    private func seekStepScale(locationY: CGFloat, in size: CGSize) -> CGFloat {
-        guard size.height > 0 else { return 1 }
-        let distance = abs(locationY - progressBarAnchorY(in: size))
-        let ratio = min(distance / size.height, 1)
-        return max(0.15, 1 - 0.85 * ratio)
+    /// 手势快照：把当前播放器状态喂给状态机
+    private func panSnapshot(in size: CGSize) -> PlayerPanGestureModel.Snapshot {
+        let currentMs = player.currentTime().seconds
+        let positionMs = (currentMs.isFinite && currentMs > 0 ? currentMs : PlayerStore.shared.position) * 1000
+        return PlayerPanGestureModel.Snapshot(
+            size: size,
+            durationMs: max(PlayerStore.shared.duration, 1) * 1000,
+            currentPositionMs: positionMs,
+            volume: Float(PlayerStore.shared.volume),
+            brightness: UIScreen.main.brightness,
+            isFullScreen: PlayerStore.shared.fullscreenPresented,
+            volumeGestureEnabled: SettingsStore.shared.swipeBrightnessEnabled,
+            brightnessGestureEnabled: SettingsStore.shared.swipeBrightnessEnabled
+        )
     }
 
-    private func handleDragEnded(_ translation: CGSize, location: CGPoint, startLocation: CGPoint, in size: CGSize) {
-        if let target = dragSeekPreview {
-            dragSeekPreview = nil
-            dragSeekBase = nil
-            gestureHint = nil
-            seekTo(target)
-        } else {
-            gestureHint = nil
+    /// 消费状态机输出
+    private func applyPanEffect(_ effect: PlayerPanGestureModel.Effect) {
+        switch effect {
+        case .none:
+            break
+        case .hint(let text):
+            gestureHint = text
+            if text != nil { hideControlsTask?.cancel(); if controlsVisible { controlsVisible = false } }
+        case .seekPreview(let seconds):
+            gestureHint = PlayerPanGestureModel.seekHint(previewSeconds: seconds, cancel: false)
+            hideControlsTask?.cancel()
+            if controlsVisible { controlsVisible = false }
+        case .seekCommit(let seconds):
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            seekTo(seconds)
+        case .haptic:
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        case .brightness(let value):
+            UIScreen.main.brightness = value
+            gestureHint = PlayerPanGestureModel.brightnessHint(value)
+            hideControlsTask?.cancel()
+            if controlsVisible { controlsVisible = false }
+            if brightnessBeforeGesture == nil { brightnessBeforeGesture = value }
+        case .volume(let value):
+            PlayerStore.shared.volume = Double(value)
+            player.volume = value
+            gestureHint = PlayerPanGestureModel.volumeHint(value)
+            hideControlsTask?.cancel()
+            if controlsVisible { controlsVisible = false }
+        case .fullscreen(let status):
+            // 中区竖滑：上滑进入 / 下滑退出全屏（PiliPlus fullScreenTrigger，manual 语义）
+            PlayerOrientationCoordinator.shared.triggerFullScreen(status: status, isManualFS: true)
         }
-        revealControls()
+        if effect != .none { revealControls() }
     }
 
     private func revealControls() {
@@ -442,28 +416,6 @@ struct FullscreenPlayerView: View {
             brightnessBeforeGesture = nil
             NSLog("%@", "[FullscreenPlayer] brightness restored to \(Int(original * 100))%")
         }
-    }
-
-    /// 界面方向变化：进入过横屏后转回竖屏则退出全屏回详情页；只关全屏覆盖层，不暂停/不重建播放器
-    private func handleViewportChange(_ size: CGSize) {
-        let isLandscape = size.width > size.height
-        if isLandscape {
-            enteredLandscape = true
-        } else if allowsLandscape, enteredLandscape {
-            exitFullscreenForPortrait()
-        }
-    }
-
-    private func exitFullscreenForPortrait() {
-        guard PlayerStore.shared.fullscreenPresented else { return }
-        DanmakuFrameRate.shared.boost()
-        NSLog("%@", "[FullscreenPlayer] portrait detected -> dismiss fullscreen keep playback isPlaying=\(PlayerStore.shared.isPlaying) rate=\(player.rate)")
-        // 先立即锁回竖屏并启动带重试的几何更新（可跨过 fullScreenCover 关闭动画），再关闭覆盖层；
-        // 只关覆盖层，不 pause / replaceCurrentItem / close，底层 PlayerView 继续播放。
-        OrientationManager.shared.exitPortrait()
-        PlayerStore.shared.fullscreenPresented = false
-        // 同时走 SwiftUI 环境的 dismiss：fullScreenCover 的 isPresented 绑定由系统关闭，确保只关闭覆盖层、不触碰 AVPlayer
-        dismiss()
     }
 
     // MARK: - 全屏更多菜单

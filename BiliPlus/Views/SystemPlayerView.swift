@@ -167,6 +167,28 @@ final class PlayerLayerHost {
         }
     }
 
+    /// 退出全屏时先把共享播放层从全屏容器移回详情页容器（两侧静帧覆盖）。
+    ///
+    /// 为什么需要：全屏 cover 的渐隐退场动画期间，cover 自身仍持有共享层，
+    /// 其下方详情页的播放器容器是黑底——渐隐一旦开始，透过 cover 看到的就是
+    /// 详情页的黑底而不是画面（横→竖重力退出「黑一下」的根因之一）。
+    /// PiliPlus 没有独立全屏视图、共享层从不换容器，故无此问题；这里在退出
+    /// 状态切换的同一拍主动完成移交，两侧都用静帧覆盖。
+    func eagerlyDetachFullscreen() {
+        guard let container = fullscreenContainer else { return }
+        captureStillFrame()
+        if let image = lastStillImage {
+            let overlay = UIImageView(image: image)
+            overlay.contentMode = .scaleAspectFit
+            overlay.backgroundColor = .black
+            overlay.frame = container.bounds
+            overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            container.addSubview(overlay)
+        }
+        fullscreenContainer = nil
+        attachIfNeeded()
+    }
+
     private func attachIfNeeded() {
         let target = fullscreenContainer ?? detailContainer
         // 横→竖交接时旧 cover 先注销、新详情页容器随后才注册：这段时间不要摘除

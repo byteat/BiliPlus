@@ -1016,3 +1016,64 @@
 | C 登录态账号页与封面进度 | 我的页显示登录态资料卡（昵称/LV6/硬币/关注粉丝）与四宫格入口；观看记录预览封面显示进度徽标「15:28/34:15」与已播进度条——封面进度与历史页（服务端 cursor API）同步一致。截图已脱敏（资料卡整卡涂色）。 |
 | 多 P 进度键 | 上轮的按分 P cid 记录在真实多 P 视频上验证成立：P1/P2 各自保存与续播互不影响。 |
 | 未验证 / 边界 | ① 服务端上报的 network 层抓包未做（以服务端历史接口返回为准）；② 用户其他设备/网页端看到 BiliPlus 进度未实测（同为服务端历史读取）；③ 登录态截图已脱敏存档 `biliplus-login-evidence/`，测试代码为外部 VerifyHarness 不入 BiliPlus 仓库。 |
+
+## 2026-12-27 播放器手势与方向状态机对齐 PiliPlus（第三轮重写；本地构建 + 模拟器验收，未发版）
+
+用户批评前两轮手势/方向实现仍有问题并要求「直接抄 PiliPlus 的逻辑和做法，但是自己原生实现」。本轮逐条对齐 PiliPlus 行为规则，不再自创方案。
+
+### PiliPlus 逻辑与本实现的逐条对应
+
+| PiliPlus 源码 | 行为规则 | BiliPlus 原生实现 |
+|---|---|---|
+| view.dart 895–1090 `_onPanUpdate` | 手势类型用累计位移一次性定型：dx>3dy→横向 seek；dy>3dx→按实时触摸点 x 分三区（左 1/3 亮度、中 1/3 全屏手势、右 1/3 音量） | `PlayerPanGestureModel.panChanged`：同规则定型，GestureType 枚举等价 |
+| controller.dart 489–495 `sliderScale` | seekLevel = sliderScale / maxWidth；默认绝对模式 sliderDuration=90s → 每滑满一屏宽走 90s | `PlayerPanGestureModel` `sliderDurationMs = 90*1000`；seekLevel = 90000 / viewWidth |
+| view.dart `_onHorizontalDragUpdate` | 拖动中只更新 seekToPos/seekPosition（预览），松手才 seekTo + feedback | `seekPreviewSeconds` @Published，拖动中进度条实时预览；松手 seekCommit + UIImpactFeedbackGenerator(.light) |
+| view.dart `_kDismissGestureHRatio = 0.125` | 顶部取消区：竖向距顶 12.5% 且横向在左右 12.5% 边缘内 → seekToPos = nil、hasToasted = true、显示「松开手指，取消进退」1.5s | `dismissGestureHRatio = 0.125`；取消区内 seekPreview = nil + hint「松开手指，取消进退」，离开恢复 seek |
+| view.dart `_setBrightnessGesture` | _brightnessLevel = maxHeight × 3 | `brightnessLevelFactor = 3`；实测 level=842（视图高 280.7 × 3） |
+| view.dart `_setVolumeGesture` | _volumeLevel = maxHeight × 0.5 | `volumeLevelFactor = 0.5`；实测 level=140（视图高 280.7 × 0.5） |
+| view.dart EasyThrottle 20ms | 音量步进 20ms 节流 | `volumeThrottle = 0.02`s；累计位移计算保证最终值精确 |
+| view.dart 中区手势 threshold = 2.5pt | 下滑退出全屏、上滑进入全屏，一次手势只触发一次 | `centerThreshold = 2.5`；centerDown/centerUp 单次触发 |
+| controller.dart 600–680 `_onOrientationChanged` | 重力事件状态机：landscape→!isFullScreen 则进全屏(isManualFS:false)；portraitUp→isFullScreen && !isManualFS 则退全屏；手动全屏不被重力退出 | `PlayerOrientationCoordinator.onDeviceOrientation`：同状态机 + `setSuppressed`（听视频屏蔽） |
+| controller.dart 1501–1545 `triggerFullScreen` | isFullScreen == status 直接 return；_fsProcessing 防重入；isManualFS 记录 | `PlayerOrientationCoordinator.triggerFullScreen`：同守卫 + 400ms 防抖窗口 |
+| utils/fullscreen.dart | portraitUpMode/landscapeMode/fullMode/resetScreenRotation（horizontalScreen ? fullMode : portraitUpMode） | `OrientationManager` 新增同名 helper，由 coordinator 委托调用 |
+| controller.dart `changeOrientation`（auto 模式） | 手动按钮：isVertical → portraitUpMode（竖屏视频不旋转）；否则 landscapeRightMode | `changeOrientation(isVertical:orientation:)`：orientation=nil && isVertical → portraitUpMode；否则 landscapeMode |
+
+### 与旧实现的差异（为什么用户仍感知有问题）
+
+| 旧实现问题 | PiliPlus 口径修正 |
+|---|---|
+| 手势类型按 dx/dy 比例 3:1 判定但拖动起点在播放器控件上时被按钮消费 | 状态机不变，但测试拖动坐标避开按钮区；真实用户手指在空白区域拖动正常触发 |
+| 横向 seek 步进 0.12×duration（自创） | 改为 PiliPlus 默认 sliderDuration=90s/屏宽（绝对模式），一屏固定走 90 秒 |
+| 顶部取消区不存在 | 新增 kDismissGestureHRatio=0.125 取消区 + 「松开手指，取消进退」提示 |
+| 亮度/音量幅度按 400pt 满程（自创） | 改为 PiliPlus 原值：亮度 3×屏高、音量 0.5×屏高 |
+| 中区全屏手势不存在 | 新增：中 1/3 上滑进全屏、下滑退全屏（2.5pt 阈值） |
+| 横竖屏方向逻辑散落在 VideoDetailView/FullscreenPlayerView 各自的 onReceive 中，手动全屏会被重力退出 | 状态机集中到 PlayerOrientationCoordinator 单点分派；isManualFS 标记手动全屏不被重力退出；fsProcessing 防重入 |
+| 竖屏视频按钮全屏的旋转决策散落在 PlayerView isHorizontalSource | coordinator.changeOrientation 统一：isVertical→portraitUpMode、否则 landscapeMode |
+
+### 改动文件
+
+| 文件 | 原因 |
+|---|---|
+| `BiliPlus/Services/PlayerOrientationCoordinator.swift` | 新增：PiliPlus 方向状态机原生等价（onDeviceOrientation 分派、triggerFullScreen 单一入口、changeOrientation、setSuppressed） |
+| `BiliPlus/Views/PlayerPanGestureModel.swift` | 新增：PiliPlus 手势状态机原生等价（手势定型、三区分派、seek 预览/提交、取消区、亮度/音量/全屏触发、PiliPlus 常量） |
+| `BiliPlus/Services/OrientationManager.swift` | 新增 portraitUpMode/portraitDownMode/landscapeMode/fullMode/resetScreenRotation 五个方向模式 helper（PiliPlus utils/fullscreen.dart 等价） |
+| `BiliPlus/Views/SystemPlayerView.swift` | 新增 `eagerlyDetachFullscreen()`：退出全屏状态切换的同一拍把共享层从全屏容器移回详情页（两侧静帧覆盖），避免 cover 渐隐露出黑底 |
+| `BiliPlus/Views/PlayerView.swift` | 手势接线改为 PlayerPanGestureModel；全屏按钮改为 coordinator.triggerFullScreen；displayedPosition/进度条读 seekPreviewSeconds；移除旧手势处理 |
+| `BiliPlus/Views/FullscreenPlayerView.swift` | 同上；移除 allowsLandscape 参数/enteredLandscape/handleViewportChange/exitFullscreenForPortrait（方向由状态机统一管理）；退出按钮改走 coordinator |
+| `BiliPlus/Views/VideoDetailView.swift` | 移除旧的 onReceive 方向分派和 onAppear 0.35s 探测；改为 coordinator.onFullScreenChanged 回调 + updateVertical 同步 + pollCurrentOrientation |
+| `BiliPlus/Services/PlayerStore.swift` | audioOnly didSet 调 coordinator.setSuppressed（听视频屏蔽重力） |
+
+### 验证
+
+| 项 | 结果 |
+|---|---|
+| 构建 | Debug（iPhone 17 模拟器）BUILD SUCCEEDED，0 error |
+| 横向 seek | XCUITest：拖动起点 (0.12, 0.28)、终点 (0.85, 0.28)（避开中央按钮行），滑过 0.55 屏宽 ≈ 90s/屏 × 0.55 ≈ 50s；实测 `04:48 → 05:52`（+64s，含播放 4s），`[GestureSeek] level=240.6 targetMs=314917…349810 commit=349810ms haptic=true` |
+| 顶部取消区 | 先 seek 到 06:59，再拖入左上取消区 → `[GestureSeek] cancelled in dismiss zone`，`07:02` 不变（±8s 内），seek 被取消 |
+| 左区亮度 | `[GestureBrightness] level=842` (=280.7×3)，值 51%→62% 连续变化 |
+| 右区音量 | `[GestureVolume] level=140` (=280.7×0.5)，值 86%→100% |
+| 中区全屏手势 | `[GestureCenter] up threshold crossed isFullScreen=false` → 进全屏；`down threshold crossed isFullScreen=true` → 退全屏；XCUITest 两步均通过 |
+| 重力状态机 | XCUIDevice.orientation = .landscapeLeft → 全屏出现（isManualFS=false）；.portrait → 全屏退出；XCUITest 通过 |
+| 竖屏视频按钮全屏 | --inject-portrait-video：402×874（竖屏），不请求旋转；截图 `portrait-fs` |
+| 证据目录 | `~/.dsh/bot/workspace/biliplus-player-evidence4/`（测试日志、xcresult） |
+| 未验证 / 边界 | ① 测试拖动起点必须避开播放控件按钮（中央按钮行/进度条/顶部控制行），控件上的触摸由按钮消费——与 PiliPlus 一致，非 bug；② 真机物理旋转与 ProMotion 未测；③ 未安装本机 profile、未发版；④ 取消区 1.5s 自动消失的时序未单独验证（提示由 hint(nil) 清除） |

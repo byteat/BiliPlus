@@ -74,6 +74,8 @@ struct VideoDetailView: View {
     private var displayed: Video { fetched ?? video }
     /// 详情页滚动偏移：驱动播放器收起（60% → 30% 屏高），跟随滚动连续变化
     @State private var detailScrollState = DetailScrollState()
+    /// PiliPlus 方向状态机（单例，gravity 事件由其自订阅分派）
+    private let coordinator = PlayerOrientationCoordinator.shared
     #if DEBUG
     /// UI 自动化探针：把视频宽高比覆写为竖屏 9:16，验证 60% 高度上限与竖屏全屏路径
     private var debugPortraitOverride: Bool {
@@ -406,57 +408,31 @@ struct VideoDetailView: View {
             guard !Task.isCancelled, toast == message else { return }
             withAnimation(reduceMotion ? nil : MotionToken.ui) { toast = nil }
         }
+        // PiliPlus 方向状态机（controller.dart 600–680）：重力/初始方向都由
+        // PlayerOrientationCoordinator 单点分派，详情页只接收全屏状态回调
         .onAppear {
             #if DEBUG
             if debugPortraitOverride { PlayerStore.shared.streamAspectRatio = 9 / 16 }
             #endif
             VideoTintSampler.shared.start()
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-            // 进入页面时按设备当前物理方向决定全屏状态：横屏且常规横屏视频→全屏横屏；
-            // 竖屏→确保退出全屏、恢复正常竖屏播放器（不依赖界面方向，避免详情页未允许横屏时误判）
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                guard !PlayerStore.shared.audioOnly else { return }
-                let o = UIDevice.current.orientation
-                if (o == .landscapeLeft || o == .landscapeRight), isHorizontalVideo {
-                    if !PlayerStore.shared.fullscreenPresented,
-                       !OrientationManager.shared.isReturningToPortrait {
-                        OrientationManager.shared.enterLandscape()
-                        PlayerStore.shared.fullscreenPresented = true
-                    }
-                } else if o.isPortrait {
-                    if PlayerStore.shared.fullscreenPresented {
-                        // 已请求横屏（allowLandscape=true）时不要打断全屏旋转；
-                        // 仅界面仍竖屏且未请求横屏时才退回普通播放器
-                        // 只有确实处于横屏全屏时才因重力回竖而退出；竖屏视频的竖屏全屏不受影响
-                        if OrientationManager.shared.allowLandscape {
-                            PlayerStore.shared.fullscreenPresented = false
-                            OrientationManager.shared.exitPortrait()
-                        }
-                    } else {
-                        OrientationManager.shared.exitPortrait()
-                    }
-                }
+            coordinator.updateVertical(!isHorizontalVideo)
+            coordinator.onFullScreenChanged = { status in
+                PlayerStore.shared.fullscreenPresented = status
             }
+            // 进入页面先喂一次当前物理方向：横持打开横屏视频直接进全屏（等价旧 0.35s 探测）
+            coordinator.pollCurrentOrientation()
         }
-        .onReceive(NotificationCenter.default.publisher(for: UIDevice.orientationDidChangeNotification)) { _ in
-            guard !PlayerStore.shared.audioOnly else { return }
-            let o = UIDevice.current.orientation
-            if o == .landscapeLeft || o == .landscapeRight {
-                guard isHorizontalVideo, !PlayerStore.shared.fullscreenPresented,
-                      !OrientationManager.shared.isReturningToPortrait else { return }
-                OrientationManager.shared.enterLandscape()
-                PlayerStore.shared.fullscreenPresented = true
-            } else if o.isPortrait {
-                guard PlayerStore.shared.fullscreenPresented, OrientationManager.shared.allowLandscape else { return }
-                PlayerStore.shared.fullscreenPresented = false
-                OrientationManager.shared.exitPortrait()
-            }
+        // 视频宽高比就绪/变化时同步给状态机（PiliPlus _isVertical）
+        .onChange(of: playerAspectRatio) { _, ratio in
+            coordinator.updateVertical(ratio < 1)
         }
         .onReceive(NotificationCenter.default.publisher(for: .biliPlusOpenComments)) { _ in
             tab = .comments
             PlayerStore.shared.pendingOpenComments = false
         }
         .onDisappear {
+            coordinator.onFullScreenChanged = nil
             VideoTintSampler.shared.stop()
             // 退出视频详情页立即停止当前播放并释放资源；进入下一个视频不会续播上一个视频
             if PlayerStore.shared.current?.id == video.id {

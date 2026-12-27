@@ -1,0 +1,154 @@
+import UIKit
+
+/// PiliPlus 播放器方向状态机的原生等价实现。
+///
+/// 参考源码（只读参考，未复制代码）：
+/// - `lib/plugin/pl_player/controller.dart` 600–680 行 `_onOrientationChanged` 状态机
+/// - `lib/plugin/pl_player/controller.dart` 1501–1545 行 `triggerFullScreen`
+/// - `lib/plugin/pl_player/utils/fullscreen.dart` 方向 helper（portraitUpMode / landscapeMode / fullMode）
+///
+/// 行为规则（与 PiliPlus 一致）：
+/// - 单一入口 `triggerFullScreen(status:isManualFS:orientation:)`：`isFullScreen == status` 直接返回；
+///   `_fsProcessing` 防重入；`isManualFS` 记录本次是否手动触发。
+/// - 重力事件按当前状态分派：横屏方向且未全屏 → 进入全屏（gravity 触发，isManualFS=false）；
+///   竖屏方向且处于「重力进入的全屏」（!isManualFS）→ 退出全屏；手动全屏不被重力退出；
+///   其余情况只校正方向模式（portraitUpMode / landscapeMode）。
+/// - 手动按钮：横屏视频请求横屏旋转（PiliPlus auto 模式 changeOrientation else 分支），
+///   竖屏视频不请求旋转、锁竖屏（PiliPlus auto 模式 isVertical 分支 → portraitUpMode）。
+/// - `horizontalScreen` 全局设置 BiliPlus 未提供，固定 false（与 PiliPlus 默认「竖屏锁回」一致）。
+@MainActor
+final class PlayerOrientationCoordinator {
+    static let shared = PlayerOrientationCoordinator()
+
+    /// 全屏状态唯一事实来源是 PlayerStore.fullscreenPresented（PiliPlus isFullScreen）
+    private var isFullScreen: Bool { PlayerStore.shared.fullscreenPresented }
+    /// 本次全屏是否手动触发（PiliPlus isManualFS）：手动全屏不被重力退出
+    private(set) var isManualFS = true
+    /// 当前视频是否竖屏（PiliPlus _isVertical，由视频宽高比写入）
+    private(set) var isVertical = false
+    /// PiliPlus GlobalData().horizontalScreen；BiliPlus 无该设置，固定 false
+    private let horizontalScreen = false
+    /// PiliPlus _fsProcessing：方向切换防重入
+    private var fsProcessing = false
+    /// 听视频模式屏蔽重力（PiliPlus iOS `!visible` 守卫的等价口径）
+    private var suppressed = false
+
+    /// 全屏状态变化回调：详情页据此 present/dismiss 全屏 cover
+    var onFullScreenChanged: ((Bool) -> Void)?
+
+    private init() {
+        // PiliPlus 在控制器构造时订阅系统方向流；这里订阅等价的 UIDevice 通知
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleDeviceOrientationChange),
+            name: UIDevice.orientationDidChangeNotification, object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    /// 听视频/其他场景屏蔽重力全屏（进入时顺带退回竖屏）
+    func setSuppressed(_ value: Bool) {
+        guard suppressed != value else { return }
+        suppressed = value
+        if value {
+            portraitUpMode()
+        }
+    }
+
+    /// 视频宽高比就绪后写入（PiliPlus videoDetailController 写入 _isVertical）
+    func updateVertical(_ vertical: Bool) {
+        isVertical = vertical
+    }
+
+    /// 订阅后主动喂一次当前物理方向（PiliPlus 的方向流订阅即携带当前值）
+    func pollCurrentOrientation() {
+        guard !suppressed, !PlayerStore.shared.audioOnly else { return }
+        apply(UIDevice.current.orientation)
+    }
+
+    @objc private func handleDeviceOrientationChange() {
+        guard !suppressed, !PlayerStore.shared.audioOnly else { return }
+        apply(UIDevice.current.orientation)
+    }
+
+    /// PiliPlus `_onOrientationChanged` 状态机
+    private func apply(_ orientation: UIDeviceOrientation) {
+        switch orientation {
+        case .portrait:
+            if !horizontalScreen && isFullScreen {
+                // 仅重力进入的全屏（!isManualFS）被重力回竖退出；手动全屏保持
+                if !isManualFS {
+                    triggerFullScreen(status: false, isManualFS: false)
+                }
+            } else {
+                portraitUpMode()
+            }
+        case .portraitUpsideDown:
+            // PiliPlus: if (!horizontalScreen) return; portraitDownMode();
+            guard horizontalScreen else { return }
+            portraitDownMode()
+        case .landscapeLeft, .landscapeRight:
+            if !horizontalScreen && !isFullScreen {
+                triggerFullScreen(status: true, isManualFS: false, orientation: orientation)
+            } else {
+                landscapeMode(orientation)
+            }
+        default:
+            break
+        }
+    }
+
+    // MARK: - 全屏开关（PiliPlus triggerFullScreen）
+
+    /// 单一入口。`orientation` 为重力事件携带的方向；手动按钮传 nil。
+    func triggerFullScreen(status: Bool, isManualFS: Bool, orientation: UIDeviceOrientation? = nil) {
+        if isFullScreen == status { return }
+        if fsProcessing { return }
+        fsProcessing = true
+        self.isManualFS = isManualFS
+        defer {
+            // PiliPlus finally: _setFullScreen(status); _fsProcessing = false
+            if onFullScreenChanged == nil { PlayerStore.shared.fullscreenPresented = status }
+            // 防抖窗口：吞掉旋转期间连发的方向事件风暴
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                self.fsProcessing = false
+            }
+        }
+        if status {
+            // hideSystemBar：BiliPlus 由 statusBarHidden(fullscreenPresented) 承担
+            changeOrientation(isVertical: isVertical, orientation: orientation)
+            onFullScreenChanged?(true)
+        } else {
+            // showSystemBar：状态栏随 fullscreenPresented 恢复
+            // 退出先把共享播放层移回详情页容器（静帧覆盖两侧），避免 cover 渐隐露出黑底
+            PlayerLayerHost.shared.eagerlyDetachFullscreen()
+            resetScreenRotation()
+            onFullScreenChanged?(false)
+        }
+    }
+
+    /// PiliPlus `changeOrientation`（auto/gravity 等价口径）：
+    /// - 重力事件（orientation != nil）：强制与设备方向匹配的横屏；
+    /// - 手动按钮（orientation == nil）：竖屏视频锁竖屏不旋转，横屏视频转横屏。
+    private func changeOrientation(isVertical: Bool, orientation: UIDeviceOrientation?) {
+        if let orientation {
+            landscapeMode(orientation)
+        } else if isVertical {
+            portraitUpMode()
+        } else {
+            landscapeMode(.landscapeRight)
+        }
+    }
+
+    // MARK: - 方向模式（PiliPlus utils/fullscreen.dart 的原生等价，委托 OrientationManager）
+
+    func portraitUpMode() { OrientationManager.shared.portraitUpMode() }
+    func portraitDownMode() { OrientationManager.shared.portraitDownMode() }
+    func landscapeMode(_ orientation: UIDeviceOrientation) { OrientationManager.shared.landscapeMode(orientation) }
+    func fullMode() { OrientationManager.shared.fullMode() }
+    /// PiliPlus resetScreenRotation：horizontalScreen ? fullMode : portraitUpMode
+    func resetScreenRotation() { OrientationManager.shared.resetScreenRotation(horizontalScreen: horizontalScreen) }
+}
