@@ -981,7 +981,7 @@
 | 构建与验收 | Xcode 27.3 / iPhone 17 模拟器 Debug `BUILD SUCCEEDED`；外部 XCUITest `PlayerFixTests` 3 项通过（播放中竖→横→竖、暂停竖→横→竖、进度播放/点击 seek）。`final2-tests.log`：`FS-EXIT-APPEARED 2.352s`、`FS-BACK-APPEARED 1.739s`（`waitForExistence` 含轮询/截图开销）；`PROGRESS-TICK 20:22→20:24`、`PROGRESS-SEEK 17:11 / 34:16`。最终录屏 `final2-transition.mov` 逐帧亮度检测仅有两段暗帧（53.9–59.2s、75.5–77.1s），逐帧核对均为视频内容本身为黑帧，期间全屏控件与弹幕仍可见，不是交接引入的黑屏。证据目录 `~/.dsh/bot/workspace/biliplus-player-evidence/`。 |
 | 未完全验证 / 边界 | ① 系统横屏几何更新仍约 0.6–0.8s，XCUITest 等全屏退出按钮出现约 2.3s（含测试轮询开销），未证明“约 1 秒延迟”已完全消除，黑帧交接已消除；② 仅 iPhone 17 模拟器实测，真机物理旋转/高刷未测；③ 发版仅本地构建未签名真机 arm64 IPA，真机安装运行未实测。 |
 
-## 2026-12-27 播放器七项修复与界面调整（基线 0.3.2 (19)，本地构建 + 模拟器验收，未发版）
+## 2026-12-27 播放器七项修复与界面调整（随 0.3.3 (20) 发版，本地构建 + 模拟器验收）
 
 | 项 | 根因与修复（文件） |
 |---|---|
@@ -993,4 +993,4 @@
 | 6 竖屏视频高度遮挡点赞投币行 | `VideoDetailView.swift`：`playerSection` 计算 `height = min(contentWidth / playerAspectRatio, screen.height * 0.6)`、按真实宽高比等比收缩宽度，不破坏横屏贴边与自适应。 |
 | 7 竖屏视频按钮全屏布局错乱 | `PlayerView.swift` 新增 `isHorizontalSource`（真实流宽高比优先，其次接口 dimension），竖屏视频点全屏不请求 `enterLandscape()`；`FullscreenPlayerView.swift` 新增 `allowsLandscape`，竖屏全屏跳过横屏旋转与重力回竖退出；`VideoDetailView.swift` 重力回竖退出仅对 `allowLandscape == true` 生效，退出后完整回到详情页布局。 |
 | 构建与验收 | Xcode 27.3 / iPhone 17 模拟器 Debug `BUILD SUCCEEDED`（0 error）。外部 XCUITest `PlayerFixTests` 3 项回归通过；`PlayerSevenFixTests` 5 项中 4 项通过：横→竖交接逐帧截图 `portrait-return-00..11`、弹幕 `[DanmakuFPS] fps≈60 stepMs=16.7 drawAvgMs≈0.3–0.6`（`danmaku-top-lane`）、进度 `PROGRESS-INITIAL 25:57 → BEFORE 26:07 → AFTER 26:10`、`PORTRAIT-PLAYER-FRAME height=524.33 ≤ 524.4 (60%×874)`、`PORTRAIT-FULLSCREEN-SIZE 402.0x874.0` 且退出后 `全屏` 按钮恢复。手势提示以 `gesture-hint-center.png` / `gesture-hint-center-dismissed.png` 实图核对：居中「亮度 80%」、控件临时隐藏、松手消失；XCUITest 的 identifier 断言因 SwiftUI `.allowsHitTesting(false)` 未进 AX 树失败，已以截图与 `[GestureHint]` 日志核对，未作为自动化测试通过项。证据目录 `~/.dsh/bot/workspace/biliplus-player-evidence2/`。 |
-| 未验证 / 边界 | ① 真机物理旋转与 ProMotion 120Hz 弹幕未实测（模拟器 60Hz）；② 用户后续要求「重新构建即可、不用实测」，最终居中提示版本仅重构建 + 截图核对，未重跑全套 XCUITest；③ 无 tag、无 Release、未构建 IPA。 |
+| 未验证 / 边界 | ① 真机物理旋转与 ProMotion 120Hz 弹幕未实测（模拟器 60Hz）；② 用户后续要求「重新构建即可、不用实测」，最终居中提示版本仅重构建 + 截图核对，未重跑全套 XCUITest；③ 仅本地构建未签名真机 arm64 IPA，真机安装运行未实测。 |
