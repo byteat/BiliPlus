@@ -63,10 +63,17 @@ enum PlaybackProgressStore {
 @MainActor
 enum VideoWatchProgress {
     static func fraction(for video: Video) -> Double? {
-        if let entry = AccountStore.shared.history.first(where: { $0.id == video.id }) {
-            return min(max(entry.progress, 0), 1)
+        // 服务端/内存历史可能保留旧的 0 进度，和本地真实落盘进度取较大值，
+        // 避免「实际能续播、封面进度条却显示未看过」。
+        let history = AccountStore.shared.history.first(where: { $0.id == video.id })
+            .map { min(max($0.progress, 0), 1) }
+        let local = PlaybackProgressStore.displayFraction(for: video)
+        switch (history, local) {
+        case let (h?, l?): return max(h, l)
+        case let (h?, nil): return h
+        case let (nil, l?): return l
+        case (nil, nil): return nil
         }
-        return PlaybackProgressStore.displayFraction(for: video)
     }
 
     /// 历史条目自带进度（历史页直接用，避免重复查找）。

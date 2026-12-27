@@ -5,6 +5,8 @@ import AVFoundation
 /// 顶部左侧返回与标题；中间后退/播放/前进；底部无滑块进度条，最右「…」收纳弹幕、下载、字幕、倍速等设置。
 struct FullscreenPlayerView: View {
     let video: Video
+    /// 横屏源才请求系统横屏与重力回竖退出；竖屏视频保持竖屏全屏
+    let allowsLandscape: Bool
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isScrubbing = false
@@ -13,10 +15,13 @@ struct FullscreenPlayerView: View {
     @State private var pendingSeekTarget: Double?
     @State private var pendingSeekWatchdog: Task<Void, Never>?
     @State private var controlsVisible = true
+    @State private var hideControlsTask: Task<Void, Never>?
     @State private var showMore = false
     @State private var showDanmakuSettings = false
     @State private var downloadRequest: DownloadRequest?
     @State private var notice: String?
+    /// 手势调节期间的实时提示，松手即消失
+    @State private var gestureHint: String?
     /// 上下滑调亮度前的原始亮度，离开全屏时恢复
     @State private var brightnessBeforeGesture: CGFloat?
     /// 当前是否正处于长按倍速，退出全屏时兜底恢复原速
@@ -66,8 +71,14 @@ struct FullscreenPlayerView: View {
             // 按钮/进度条/菜单在上方优先接收触摸；横竖屏都用当前布局尺寸换算坐标。
             GeometryReader { geo in
                 PlayerGestureCatcher(
+                    onDragChanged: { translation in
+                        handleDragChanged(translation, in: geo.size)
+                    },
                     onDragEnd: { translation in
-                        handleDrag(translation, in: geo.size)
+                        handleDragEnded(translation, in: geo.size)
+                    },
+                    onDragCancelled: {
+                        gestureHint = nil
                     },
                     onLongPress: { pressing in
                         handleLongPress(pressing)
@@ -90,6 +101,19 @@ struct FullscreenPlayerView: View {
                 .onChange(of: geo.size) { _, newSize in
                     handleViewportChange(newSize)
                 }
+            }
+
+            // 手势调节实时提示：位于顶部，不与自动播放控件重叠，松手即消失
+            if let gestureHint {
+                Text(gestureHint)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .glassBadge(.capsule, onMedia: true)
+                    .allowsHitTesting(false)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .accessibilityIdentifier("fullscreen-gesture-hint")
             }
 
             VStack(spacing: 0) {
@@ -257,7 +281,7 @@ struct FullscreenPlayerView: View {
                 showMore = true
             }
             DanmakuFrameRate.shared.boost()
-            OrientationManager.shared.enterLandscape()
+            if allowsLandscape { OrientationManager.shared.enterLandscape() }
         }
         // 设备物理旋转兜底：除了监测布局尺寸变化，也直接监听 UIDevice 方向；
         // 已进入横屏全屏后设备转到竖屏 → 关闭全屏覆盖层回到详情页，保持 AVPlayer 继续播放。
@@ -265,7 +289,7 @@ struct FullscreenPlayerView: View {
             let deviceOrientation = UIDevice.current.orientation
             if deviceOrientation.isLandscape {
                 enteredLandscape = true
-            } else if deviceOrientation.isPortrait, enteredLandscape, OrientationManager.shared.isInterfacePortrait {
+            } else if allowsLandscape, deviceOrientation.isPortrait, enteredLandscape, OrientationManager.shared.isInterfacePortrait {
                 // 仅在界面方向也已回到竖屏时退出；按钮触发的程序化横屏期间物理设备可能仍竖置
                 exitFullscreenForPortrait()
             }
@@ -278,13 +302,14 @@ struct FullscreenPlayerView: View {
             handleViewportChange(CGSize(width: 402, height: 874))
         }
         .onDisappear {
+            hideControlsTask?.cancel()
             clearPendingSeek()
             if longPressActive {
                 PlayerStore.shared.applyLongPressSpeed(false)
                 longPressActive = false
             }
             restoreBrightnessIfNeeded()
-            OrientationManager.shared.exitPortrait()
+            if allowsLandscape { OrientationManager.shared.exitPortrait() }
             DanmakuFrameRate.shared.reset()
         }
     }
@@ -321,39 +346,48 @@ struct FullscreenPlayerView: View {
         }
     }
 
-    /// 横向滑动按屏幕宽度比例跳转进度；纵向滑动调亮度；开关与 PlayerView 同源
-    private func handleDrag(_ translation: CGSize, in size: CGSize) {
+    /// 拖动中实时更新亮度/音量提示并临时隐藏控件，松手即清
+    private func handleDragChanged(_ translation: CGSize, in size: CGSize) {
         DanmakuFrameRate.shared.boost()
         let dx = translation.width
         let dy = translation.height
+        hideControlsTask?.cancel()
+        if controlsVisible { controlsVisible = false }
         if abs(dx) > abs(dy), SettingsStore.shared.swipeVolumeEnabled {
-            // 右滑快进 / 左滑快退：满屏宽度滑动幅度随时长增加，10 分钟视频约 90 秒、上限 300 秒
-            let duration = max(PlayerStore.shared.duration, 1)
-            let fullSwipe = min(300, max(15, duration * 0.15))
-            let delta = Double(dx / max(size.width, 1)) * fullSwipe
-            guard abs(delta) >= 1 else { revealControls(); return }
-            NSLog("%@", "[FullscreenPlayer] swipe-seek dx=\(Int(dx)) width=\(Int(size.width)) duration=\(Int(duration)) delta=\(String(format: "%.1f", delta))")
-            seek(by: delta)
+            let delta = Float(dx / 400)
+            let volume = min(1, max(0, Float(PlayerStore.shared.volume) + delta))
+            PlayerStore.shared.volume = Double(volume)
+            player.volume = volume
+            gestureHint = "音量 \(Int((volume * 100).rounded()))%"
+            NSLog("%@", "[GestureHint] 音量 \(Int((volume * 100).rounded()))%")
         } else if abs(dy) > abs(dx), SettingsStore.shared.swipeBrightnessEnabled {
-            // 下滑降亮度 / 上滑升亮度；首次手势前记录原始亮度，离开全屏时恢复
             if brightnessBeforeGesture == nil { brightnessBeforeGesture = UIScreen.main.brightness }
             let delta = CGFloat(-dy / 400)
-            let old = UIScreen.main.brightness
-            let newBrightness = min(1, max(0.05, old + delta))
+            let newBrightness = min(1, max(0.05, UIScreen.main.brightness + delta))
             UIScreen.main.brightness = newBrightness
-            NSLog("%@", "[FullscreenPlayer] swipe-brightness dy=\(Int(dy)) \(Int(old * 100))%->\(Int(newBrightness * 100))%")
-            flash("亮度 \(Int(newBrightness * 100))%")
-        } else if abs(dx) > abs(dy), !SettingsStore.shared.swipeVolumeEnabled {
-            NSLog("%@", "[FullscreenPlayer] swipe-seek disabled")
-        } else if abs(dy) > abs(dx), !SettingsStore.shared.swipeBrightnessEnabled {
-            NSLog("%@", "[FullscreenPlayer] swipe-brightness disabled")
+            gestureHint = "亮度 \(Int(newBrightness * 100))%"
+            NSLog("%@", "[GestureHint] 亮度 \(Int(newBrightness * 100))%")
         }
+    }
+
+    private func handleDragEnded(_ translation: CGSize, in size: CGSize) {
+        gestureHint = nil
         revealControls()
     }
 
     private func revealControls() {
         if !controlsVisible {
             withAnimation(reduceMotion ? nil : MotionToken.fade) { controlsVisible = true }
+        }
+        hideControlsLater()
+    }
+
+    private func hideControlsLater() {
+        hideControlsTask?.cancel()
+        hideControlsTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, PlayerStore.shared.isPlaying else { return }
+            withAnimation(reduceMotion ? nil : MotionToken.fade) { controlsVisible = false }
         }
     }
 
@@ -370,7 +404,7 @@ struct FullscreenPlayerView: View {
         let isLandscape = size.width > size.height
         if isLandscape {
             enteredLandscape = true
-        } else if enteredLandscape {
+        } else if allowsLandscape, enteredLandscape {
             exitFullscreenForPortrait()
         }
     }

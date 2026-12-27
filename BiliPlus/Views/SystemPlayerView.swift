@@ -74,6 +74,10 @@ final class PlayerLayerHost {
     private let player = PlayerStore.shared.player
     /// 交接瞬间从 AVPlayerItemVideoOutput 取到的最后一帧，用于覆盖 AVPlayerLayer 重挂载期间的黑帧
     private var lastStillImage: UIImage?
+    private let ciContext = CIContext(options: nil)
+    /// 最近一次承载共享图层的容器：交接瞬间新容器可能尚未注册，先留在旧容器上显示静帧而不摘除图层
+    private var lastContainer: UIView?
+    private var handoffClearTask: Task<Void, Never>?
 
     private init() {
         layerView.playerLayer.videoGravity = .resizeAspect
@@ -96,8 +100,8 @@ final class PlayerLayerHost {
         rateObservation = player.observe(\.rate, options: [.new]) { [weak self] player, _ in
             guard player.rate != 0 else { return }
             Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(260))
-                guard let self, Date().timeIntervalSince(self.handoffAt) >= 0.25 else { return }
+                try? await Task.sleep(for: .milliseconds(650))
+                guard let self, Date().timeIntervalSince(self.handoffAt) >= 0.6 else { return }
                 self.clearHandoffImage()
             }
         }
@@ -106,7 +110,7 @@ final class PlayerLayerHost {
             guard let self else { return }
             self.captureStillFrame()
             if self.player.rate != 0, self.handoffImageView != nil,
-               Date().timeIntervalSince(self.handoffAt) >= 0.25 {
+               Date().timeIntervalSince(self.handoffAt) >= 0.6 {
                 self.clearHandoffImage()
             }
         }
@@ -165,18 +169,29 @@ final class PlayerLayerHost {
 
     private func attachIfNeeded() {
         let target = fullscreenContainer ?? detailContainer
+        // 横→竖交接时旧 cover 先注销、新详情页容器随后才注册：这段时间不要摘除
+        // AVPlayerLayer，否则图层从窗口树消失会直接黑一帧；留在旧容器并用静帧覆盖。
         guard let target else {
-            layerView.removeFromSuperview()
-            clearHandoffImage()
+            if let lastContainer, handoffImageView == nil, let image = lastStillImage {
+                let overlay = UIImageView(image: image)
+                overlay.contentMode = .scaleAspectFit
+                overlay.backgroundColor = .black
+                overlay.frame = lastContainer.bounds
+                overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                lastContainer.addSubview(overlay)
+                handoffImageView = overlay
+            }
             return
         }
         if layerView.superview !== target {
             // 抓取最后一帧作为交接占位，覆盖 AVPlayerLayer 重挂载期间（尤其暂停时）的黑帧
             captureStillFrame()
             handoffAt = Date()
+            target.layoutIfNeeded()
             let frame = target.bounds
             layerView.removeFromSuperview()
             target.addSubview(layerView)
+            layerView.frame = frame
             if let image = lastStillImage {
                 let overlay = UIImageView(image: image)
                 overlay.contentMode = .scaleAspectFit
@@ -184,28 +199,46 @@ final class PlayerLayerHost {
                 overlay.frame = frame
                 overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
                 target.addSubview(overlay)
-                clearHandoffImage()
                 handoffImageView = overlay
+                scheduleHandoffClear()
+            }
+        } else {
+            layerView.frame = target.bounds
+        }
+        lastContainer = target
+    }
+
+    private func scheduleHandoffClear() {
+        handoffClearTask?.cancel()
+        handoffClearTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(650))
+            guard let self, !Task.isCancelled, Date().timeIntervalSince(self.handoffAt) >= 0.6 else { return }
+            UIView.animate(withDuration: 0.18, delay: 0, options: [.beginFromCurrentState]) {
+                self.handoffImageView?.alpha = 0
+            } completion: { [weak self] _ in
+                self?.clearHandoffImage()
             }
         }
-        layerView.frame = target.bounds
     }
 
     private func captureStillFrame() {
-        guard let item = player.currentItem else { return }
+        guard player.currentItem != nil else { return }
         let current = player.currentTime()
         let hostTime = videoOutput.itemTime(forHostTime: CACurrentMediaTime())
         guard let pixelBuffer = videoOutput.copyPixelBuffer(forItemTime: current, itemTimeForDisplay: nil)
                 ?? videoOutput.copyPixelBuffer(forItemTime: hostTime, itemTimeForDisplay: nil) else { return }
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
-        guard let cgImage = CIContext(options: nil).createCGImage(ciImage, from: ciImage.extent) else { return }
+        guard let cgImage = ciContext.createCGImage(ciImage, from: ciImage.extent) else { return }
         lastStillImage = UIImage(cgImage: cgImage, scale: 1, orientation: .up)
     }
 
     private func clearHandoffImage() {
+        handoffClearTask?.cancel()
+        handoffClearTask = nil
         handoffImageView?.removeFromSuperview()
         handoffImageView = nil
     }
+
 }
 
 /// 共享播放层的容器视图：只承载 PlayerLayerHost.layerView，本身不创建 AVPlayerLayer。

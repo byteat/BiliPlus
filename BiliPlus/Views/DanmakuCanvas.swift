@@ -272,7 +272,7 @@ final class DanmakuCanvasView: UIView {
             renderTime = clockSeconds
             clockWall = CFAbsoluteTimeGetCurrent()
             timeObserver = player.addPeriodicTimeObserver(
-                forInterval: CMTime(value: 1, timescale: 15),
+                forInterval: CMTime(value: 1, timescale: 4),
                 queue: .main
             ) { [weak self] time in
                 guard let self, time.seconds.isFinite, time.seconds >= 0 else { return }
@@ -360,9 +360,19 @@ final class DanmakuCanvasView: UIView {
 
     @objc private func tick(_ link: CADisplayLink) {
         applyFrameRatePolicy()
-        if let player, clockWall > 0 {
-            let rate = max(Double(player.rate), 0)
-            renderTime = clockSeconds + (CFAbsoluteTimeGetCurrent() - clockWall) * rate
+        // 直接读取 AVPlayer 的帧级时间：此前每 66.7ms 一次的 periodic observer 会把
+        // clockSeconds 台阶式重置，插值在采样点之间反复微跳，肉眼看到弹幕一顿一顿。
+        // 在 displayLink 回调（非 CoreAnimation display 提交期）读取 currentTime 不会阻塞旋转合成。
+        if let player {
+            let exact = player.currentTime().seconds
+            if exact.isFinite, exact >= 0 {
+                clockSeconds = exact
+                clockWall = CFAbsoluteTimeGetCurrent()
+                renderTime = exact
+            } else if clockWall > 0 {
+                let rate = max(Double(player.rate), 0)
+                renderTime = clockSeconds + (CFAbsoluteTimeGetCurrent() - clockWall) * rate
+            }
         }
         setNeedsDisplay()
 #if DEBUG
@@ -394,9 +404,10 @@ final class DanmakuCanvasView: UIView {
     private func metrics(for size: CGSize, fontSize: CGFloat) -> (topInset: CGFloat, lineHeight: CGFloat, scrollingTop: CGFloat, lanes: Int, bottomCenterY: CGFloat) {
         let s = SettingsStore.shared
         let lineHeight = fontSize * CGFloat(s.danmakuLineHeight)
-        let topInset: CGFloat = 52
+        // 横向滚动弹幕从画面顶部附近开始，弹幕很少时也不落在中部
+        let topInset: CGFloat = 10
         let bottomCenterY = size.height - 6 - lineHeight / 2
-        let scrollingTop = topInset + lineHeight + 2
+        let scrollingTop = topInset + 4
         let areaLanes: Int
         switch s.danmakuArea {
         case .full: areaLanes = 5

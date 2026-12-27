@@ -66,6 +66,12 @@ struct VideoDetailView: View {
 
     private var isAX: Bool { dynamicTypeSize.isAccessibilitySize }
     private var displayed: Video { fetched ?? video }
+    #if DEBUG
+    /// UI 自动化探针：把视频宽高比覆写为竖屏 9:16，验证 60% 高度上限与竖屏全屏路径
+    private var debugPortraitOverride: Bool {
+        ProcessInfo.processInfo.arguments.contains("--inject-portrait-video")
+    }
+    #endif
     /// 稍后再看真实状态：由 WatchLaterStore 统一查询/更新，详情页、播放器菜单与列表共用
     private var inWatchLater: Bool {
         WatchLaterStore.shared.state(aid: displayed.aid, bvid: displayed.bvid) ?? false
@@ -386,6 +392,9 @@ struct VideoDetailView: View {
             withAnimation(reduceMotion ? nil : MotionToken.ui) { toast = nil }
         }
         .onAppear {
+            #if DEBUG
+            if debugPortraitOverride { PlayerStore.shared.streamAspectRatio = 9 / 16 }
+            #endif
             VideoTintSampler.shared.start()
             UIDevice.current.beginGeneratingDeviceOrientationNotifications()
             // 进入页面时按设备当前物理方向决定全屏状态：横屏且常规横屏视频→全屏横屏；
@@ -403,7 +412,8 @@ struct VideoDetailView: View {
                     if PlayerStore.shared.fullscreenPresented {
                         // 已请求横屏（allowLandscape=true）时不要打断全屏旋转；
                         // 仅界面仍竖屏且未请求横屏时才退回普通播放器
-                        if !OrientationManager.shared.allowLandscape {
+                        // 只有确实处于横屏全屏时才因重力回竖而退出；竖屏视频的竖屏全屏不受影响
+                        if OrientationManager.shared.allowLandscape {
                             PlayerStore.shared.fullscreenPresented = false
                             OrientationManager.shared.exitPortrait()
                         }
@@ -422,7 +432,7 @@ struct VideoDetailView: View {
                 OrientationManager.shared.enterLandscape()
                 PlayerStore.shared.fullscreenPresented = true
             } else if o.isPortrait {
-                guard PlayerStore.shared.fullscreenPresented else { return }
+                guard PlayerStore.shared.fullscreenPresented, OrientationManager.shared.allowLandscape else { return }
                 PlayerStore.shared.fullscreenPresented = false
                 OrientationManager.shared.exitPortrait()
             }
@@ -513,6 +523,9 @@ struct VideoDetailView: View {
 
     /// 播放器宽高比跟随视频真实尺寸（/x/web-interface/view 的 dimension）；未知时回退 16:9。
     private var playerAspectRatio: CGFloat {
+        #if DEBUG
+        if debugPortraitOverride { return 9 / 16 }
+        #endif
         let w = displayed.dimensionWidth
         let h = displayed.dimensionHeight
         guard w > 0, h > 0 else { return PlayerStore.shared.streamAspectRatio ?? (16 / 9) }
@@ -521,6 +534,9 @@ struct VideoDetailView: View {
 
     /// 常规横屏视频（或尺寸未知按 16:9 处理）；竖屏视频横置设备时不自动全屏。
     private var isHorizontalVideo: Bool {
+        #if DEBUG
+        if debugPortraitOverride { return false }
+        #endif
         let w = displayed.dimensionWidth
         let h = displayed.dimensionHeight
         guard w > 0, h > 0 else { return true }
@@ -528,10 +544,19 @@ struct VideoDetailView: View {
     }
 
     private var playerSection: some View {
-        PlayerView(video: displayed)
-            .aspectRatio(playerAspectRatio, contentMode: .fit)
+        // 竖屏视频默认按全宽计算会占 75%+ 屏高，遮挡点赞投币行；
+        // 播放器总高封顶 60% 屏高，并按真实宽高比等比收缩宽度（不变形、不破坏横屏贴边）。
+        let screen = UIScreen.main.bounds.size
+        let contentWidth = max(1, screen.width - 28)
+        let naturalHeight = contentWidth / playerAspectRatio
+        let maxHeight = screen.height * 0.6
+        let height = min(naturalHeight, maxHeight)
+        let width = min(contentWidth, height * playerAspectRatio)
+        return PlayerView(video: displayed)
+            .frame(width: width, height: height)
             // 阶段 6：播放器横向铺满到屏幕左右边缘，抵消详情页 VStack 的 14pt 左右内边距
             .padding(.horizontal, -14)
+            .frame(maxWidth: .infinity)
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("player-edge-to-edge")
     }

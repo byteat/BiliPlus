@@ -83,6 +83,19 @@ final class PlayerStore {
             self, selector: #selector(handleAudioInterruption(_:)),
             name: AVAudioSession.interruptionNotification, object: nil
         )
+        // 退后台/锁屏时立即落盘：周期观察者此时会被挂起，不能等到回前台或离开详情页才保存
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleAppBackground(_:)),
+            name: UIApplication.willResignActiveNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handleAppBackground(_:)),
+            name: UIApplication.didEnterBackgroundNotification, object: nil
+        )
+    }
+
+    @objc private func handleAppBackground(_ note: Notification) {
+        saveProgress()
     }
 
     /// 锁屏/其他音频中断结束后恢复后台音频会话与播放速率，保证熄屏不打断播放
@@ -200,6 +213,7 @@ final class PlayerStore {
     func toggle() {
         guard current != nil else { return }
         isPlaying.toggle()
+        saveProgress()
         syncRate()
     }
 
@@ -259,6 +273,7 @@ final class PlayerStore {
     /// 不 replaceCurrentItem / 不 pause 之外的销毁，保留最后一帧供回看。
     func finishPlayback() {
         NSLog("%@", "[PlaybackEnd] finish isPlaying=\(isPlaying) rate=\(player.rate) position=\(String(format: "%.2f", position))")
+        saveProgress()
         isPlaying = false
         syncRate()
     }
