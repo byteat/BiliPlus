@@ -55,9 +55,9 @@ final class OrientationManager {
         orientationTask?.cancel()
         refreshSupportedOrientations()
         refreshStatusBarAppearance()
-        // 调用方在进入全屏前先调用 enterLandscape()，使 AppDelegate 在 cover 呈现阶段就返回支持横屏，
-        // 让系统把「呈现全屏」与「横屏旋转」合并到同一次连续过渡；这里立即开始请求并 150ms 间隔重试，
-        // 重试前刷新 supportedInterfaceOrientations，避免对着未刷新的 portrait 掩码空转请求。
+        // 允许横屏后 AppDelegate 返回支持横屏的掩码；这里立即按设备实际横屏方向请求几何更新，
+        // 首次请求后留 250ms 连续旋转窗口避免重复请求打断动画，重试前刷新 supportedInterfaceOrientations，
+        // 避免对着未刷新的 portrait 掩码空转请求。
         orientationTask = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled, self.allowLandscape else { return }
             await self.drive(toLandscape: true, mask: self.preferredLandscapeMask(), maxAttempts: 12, interval: 80_000_000)
