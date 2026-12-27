@@ -433,6 +433,25 @@ struct VideoDetailView: View {
                     coordinator.triggerFullScreen(status: true, isManualFS: true)
                 }
             }
+            // 连续横竖屏切换压力探针：复现 400ms 防抖吞事件导致状态失步 / 方向倒置
+            if ProcessInfo.processInfo.arguments.contains("--probe-orient-stress") {
+                Task { @MainActor in
+                    let steps: [(TimeInterval, Bool)] = [
+                        (0.8, true), (2.6, false), (2.85, true),
+                        (4.8, false), (4.95, true), (6.8, false),
+                    ]
+                    var elapsed: TimeInterval = 0
+                    for (delay, enter) in steps {
+                        try? await Task.sleep(for: .seconds(delay - elapsed))
+                        elapsed = delay
+                        NSLog("%@", "[OrientStress] step=\(enter ? "enter" : "exit") at=\(elapsed)")
+                        coordinator.triggerFullScreen(status: enter, isManualFS: true)
+                        try? await Task.sleep(for: .milliseconds(700))
+                        OrientationManager.shared.snapshot("after step \(enter ? "enter" : "exit")")
+                        elapsed += 0.7
+                    }
+                }
+            }
             #endif
         }
         // 视频宽高比就绪/变化时同步给状态机（PiliPlus _isVertical）

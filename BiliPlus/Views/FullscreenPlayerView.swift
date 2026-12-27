@@ -275,6 +275,9 @@ struct FullscreenPlayerView: View {
         }
         .sheet(item: $downloadRequest) { DownloadQualitySheet(request: $0) }
         .onAppear {
+            #if DEBUG
+            NSLog("%@", "[Fullscreen] cover appear")
+            #endif
             if ProcessInfo.processInfo.arguments.contains("--screenshot-fullscreen-more") {
                 showMore = true
             }

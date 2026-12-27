@@ -24,6 +24,24 @@ final class OrientationManager {
         interfaceOrientation?.isPortrait == true
     }
 
+    /// 取证快照：一次打印窗口几何、设备方向、掩码与全屏状态（仅诊断，不含任何账号信息）
+    func snapshot(_ tag: String) {
+        NSLog("%@", "[OrientDiag] \(tag) geo=\(interfaceOrientation?.rawValue ?? 0) dev=\(UIDevice.current.orientation.rawValue) allow=\(allowLandscape) fs=\(PlayerStore.shared.fullscreenPresented) task=\(orientationTask != nil)")
+    }
+
+    /// 手动全屏的横屏目标：跟随设备实际横屏方向，避免设备左横却锁 .landscapeRight
+    /// 导致窗口与设备物理方向相反（用户看到画面倒置 180°）。竖屏手持时沿用默认右横。
+    func preferredLandscapeMask() -> UIInterfaceOrientationMask {
+        switch UIDevice.current.orientation {
+        case .landscapeLeft: return .landscapeLeft
+        case .landscapeRight: return .landscapeRight
+        default:
+            // 设备未给出横屏物理方向时，沿用当前窗口横屏方向，避免连续切换时左右反复翻转
+            if let current = interfaceOrientation, current == .landscapeLeft { return .landscapeLeft }
+            return .landscapeRight
+        }
+    }
+
     func enterLandscape() {
         guard !portraitLock else { return }
         if allowLandscape {
@@ -42,7 +60,7 @@ final class OrientationManager {
         // 重试前刷新 supportedInterfaceOrientations，避免对着未刷新的 portrait 掩码空转请求。
         orientationTask = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled, self.allowLandscape else { return }
-            await self.drive(toLandscape: true, mask: .landscapeRight, maxAttempts: 12, interval: 150_000_000)
+            await self.drive(toLandscape: true, mask: self.preferredLandscapeMask(), maxAttempts: 12, interval: 80_000_000)
             self.orientationTask = nil
         }
     }
@@ -73,9 +91,8 @@ final class OrientationManager {
         // effectiveGeometry.interfaceOrientation，直到详情页真正恢复竖屏。
         orientationTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            try? await Task.sleep(nanoseconds: 120_000_000)
             guard !Task.isCancelled, !self.allowLandscape else { return }
-            await self.drive(toLandscape: false, mask: .portrait, maxAttempts: 10, interval: 250_000_000)
+            await self.drive(toLandscape: false, mask: .portrait, maxAttempts: 10, interval: 100_000_000)
             guard !Task.isCancelled else { return }
             if self.allowLandscape {
                 return
@@ -83,11 +100,9 @@ final class OrientationManager {
             if let orientation = self.interfaceOrientation, orientation.isPortrait {
                 NSLog("%@", "[Orientation] portrait restored")
             } else {
-                // 极端情况下系统仍拒绝几何更新：通过 UIKit 强制设备方向作为兜底，避免详情页停在横屏
-                NSLog("%@", "[Orientation] portrait not restored by geometry update -> fallback device orientation")
-                UIDevice.current.setValue(UIInterfaceOrientation.portrait.rawValue, forKey: "orientation")
-                self.refreshSupportedOrientations()
-                self.request(.portrait)
+                // 不再用私有 API 强改 UIDevice 方向：它会与物理方向失步，导致后续再进全屏时
+                // 出现 180° 倒置。几何更新失败时保留重试，下一轮 drive 会继续校正。
+                NSLog("%@", "[Orientation] portrait not restored by geometry update current=\(String(describing: self.interfaceOrientation?.rawValue))")
             }
             self.isReturningToPortrait = false
         }
@@ -115,44 +130,53 @@ final class OrientationManager {
 
     /// landscapeMode：按设备方向锁横屏（PiliPlus landscapeLeftMode/landscapeRightMode）
     func landscapeMode(_ orientation: UIDeviceOrientation) {
+        let mask: UIInterfaceOrientationMask = orientation == .landscapeLeft ? .landscapeLeft
+            : orientation == .landscapeRight ? .landscapeRight
+            : preferredLandscapeMask()
+        landscapeMode(mask)
+    }
+
+    /// 按 UIInterfaceOrientationMask 锁横屏（手动按钮跟随设备实际横屏方向时使用）
+    func landscapeMode(_ mask: UIInterfaceOrientationMask) {
         allowLandscape = true
         isReturningToPortrait = false
         orientationTask?.cancel()
         refreshSupportedOrientations()
         refreshStatusBarAppearance()
-        let mask: UIInterfaceOrientationMask = orientation == .landscapeLeft ? .landscapeLeft : .landscapeRight
         orientationTask = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled, self.allowLandscape else { return }
-            await self.drive(toLandscape: true, mask: mask, maxAttempts: 12, interval: 150_000_000)
+            await self.drive(toLandscape: true, mask: mask, maxAttempts: 12, interval: 80_000_000)
             self.orientationTask = nil
         }
     }
 
     /// 等待窗口几何真正旋转到横屏（PiliPlus `await changeOrientation` 的原生等价）。
     /// 全屏 cover 必须等这一步完成再呈现，否则第一帧会以竖屏几何出现、随后才转横屏。
-    func awaitLandscape(timeout: TimeInterval = 1.2) async {
+    func awaitLandscape(timeout: TimeInterval = 0.5) async {
+        let started = Date()
         let deadline = Date().addingTimeInterval(timeout)
         while allowLandscape, Date() < deadline {
             if let orientation = interfaceOrientation, orientation.isLandscape {
-                NSLog("%@", "[Orientation] awaitLandscape done")
+                NSLog("%@", "[Orientation] awaitLandscape done wait=\(String(format: "%.3f", Date().timeIntervalSince(started)))s")
                 return
             }
-            try? await Task.sleep(nanoseconds: 20_000_000)
+            try? await Task.sleep(nanoseconds: 10_000_000)
         }
-        NSLog("%@", "[Orientation] awaitLandscape timeout current=\(String(describing: interfaceOrientation?.rawValue))")
+        NSLog("%@", "[Orientation] awaitLandscape timeout wait=\(String(format: "%.3f", Date().timeIntervalSince(started)))s current=\(String(describing: interfaceOrientation?.rawValue))")
     }
 
     /// 等待窗口几何真正旋转回竖屏后再关闭全屏 cover，避免详情页短暂横屏或闪帧。
-    func awaitPortrait(timeout: TimeInterval = 1.2) async {
+    func awaitPortrait(timeout: TimeInterval = 0.5) async {
+        let started = Date()
         let deadline = Date().addingTimeInterval(timeout)
         while !allowLandscape, Date() < deadline {
             if let orientation = interfaceOrientation, orientation.isPortrait {
-                NSLog("%@", "[Orientation] awaitPortrait done")
+                NSLog("%@", "[Orientation] awaitPortrait done wait=\(String(format: "%.3f", Date().timeIntervalSince(started)))s")
                 return
             }
-            try? await Task.sleep(nanoseconds: 20_000_000)
+            try? await Task.sleep(nanoseconds: 10_000_000)
         }
-        NSLog("%@", "[Orientation] awaitPortrait timeout current=\(String(describing: interfaceOrientation?.rawValue))")
+        NSLog("%@", "[Orientation] awaitPortrait timeout wait=\(String(format: "%.3f", Date().timeIntervalSince(started)))s current=\(String(describing: interfaceOrientation?.rawValue))")
     }
 
     /// fullMode：放开全部方向跟随设备
@@ -179,7 +203,11 @@ final class OrientationManager {
                 }
             }
             request(mask)
-            try? await Task.sleep(nanoseconds: interval)
+            // 首次请求后给系统连续完成旋转动画的时间（250ms），避免短间隔重复
+            // requestGeometryUpdate 打断正在进行的旋转造成可见卡顿；awaitLandscape/
+            // awaitPortrait 会以 10ms 粒度独立观测到位并推进 cover 状态。
+            let wait = attempt == 1 ? max(interval, 250_000_000) : interval
+            try? await Task.sleep(nanoseconds: wait)
         }
         NSLog("%@", "[Orientation] drive to \(toLandscape ? "landscape" : "portrait") maxAttempts=\(maxAttempts) current=\(String(describing: interfaceOrientation?.rawValue))")
     }
