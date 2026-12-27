@@ -856,7 +856,8 @@ extension BiliService {
                 video: video,
                 watchedAt: Date(timeIntervalSince1970: TimeInterval(item.viewAt ?? 0)),
                 progress: Double(progress) / Double(duration),
-                duration: Double(duration)
+                duration: Double(duration),
+                cid: video.cid
             )
         }
         let cursorMax = data.cursor?.max ?? 0
@@ -873,6 +874,46 @@ extension BiliService {
 
 
 extension BiliService {
+    /// 播放进度心跳上报（`/x/v2/history/report`）：登录后把 BiliPlus 的观看进度同步到服务端，
+    /// 网页与其他设备即可接续，封面进度条也从服务端历史读到进度。失败静默，不打扰播放。
+    /// - Parameters:
+    ///   - progress: 已观看秒数（夹在 0...duration）
+    func reportHistoryProgress(
+        video: Video,
+        cid: Int,
+        progress: Double,
+        seasonID: Int? = nil,
+        episodeID: Int? = nil
+    ) async {
+        guard CredentialStore.current != nil, cid > 0 else { return }
+        let duration = max(Double(video.duration), 1)
+        let clamped = Int(min(max(progress, 0), duration))
+        var form: [String: String] = [
+            "aid": String(video.aid),
+            "cid": String(cid),
+            "progress": String(clamped),
+            "platform": "pc",
+        ]
+        if video.bvid.isEmpty == false { form["bvid"] = video.bvid }
+        if let seasonID, let episodeID, seasonID > 0, episodeID > 0 {
+            // 番剧/影视按 season/episode 上报，保证服务端归到正片历史
+            form["type"] = "4"
+            form["sub_type"] = "1"
+            form["sid"] = String(seasonID)
+            form["epid"] = String(episodeID)
+        } else {
+            form["type"] = "3"
+        }
+        do {
+            let response = try await APIClient.shared.postForm("/x/v2/history/report", form: form)
+            if response.code != 0 {
+                NSLog("%@", "[HistoryReport] code=\(response.code) message=\(response.message ?? "")")
+            }
+        } catch {
+            NSLog("%@", "[HistoryReport] error=\(error.localizedDescription)")
+        }
+    }
+
     /// 删除单条历史记录
     func deleteHistoryEntry(aid: Int) async -> ActionResult {
         guard CredentialStore.current != nil else { return .failure("请先登录") }

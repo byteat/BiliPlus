@@ -72,6 +72,8 @@ final class PlayerStore {
     /// 定时退出 App：到点暂停播放并发出通知（iOS 不允许 App 自行退出进程）
     var sleepDeadline: Date?
     private var sleepTask: Task<Void, Never>?
+    /// 服务端进度心跳节流
+    private var lastHistoryReport = Date.distantPast
     /// 锁屏信息更新节流（1 秒）与 AVPlayer 周期观察者
     private var lastNowPlayingUpdate = Date.distantPast
     private var nowPlayingTimeObserver: Any?
@@ -95,7 +97,7 @@ final class PlayerStore {
     }
 
     @objc private func handleAppBackground(_ note: Notification) {
-        saveProgress()
+        saveProgress(forceReport: true)
     }
 
     /// 锁屏/其他音频中断结束后恢复后台音频会话与播放速率，保证熄屏不打断播放
@@ -176,7 +178,8 @@ final class PlayerStore {
         current = video
         selectedPageID = pageID ?? video.pages.first?.cid ?? video.cid
         duration = Double(video.duration)
-        let saved = resumableSeconds(for: video)
+        // 按当前分 P 取续播进度（多 P 各自独立；本地进度优先，其次服务端历史）
+        let saved = resumableSeconds(for: video, cid: selectedPageID)
         position = min(max(saved, 0), duration)
         speed = SettingsStore.shared.defaultSpeed
         isPlaying = SettingsStore.shared.autoPlayOnEnter
@@ -186,34 +189,61 @@ final class PlayerStore {
         refreshTrackCommandAvailability()
     }
 
-    /// 续播进度：已下载视频（自动保存进度开启）或「记住播放进度」开启时读取。
-    func resumableSeconds(for video: Video) -> Double {
+    /// 续播进度：按分 P 读取本地进度；本地没有时回退服务端历史（网页/其他设备看过的进度）。
+    func resumableSeconds(for video: Video, cid: Int?) -> Double {
         let downloaded = DownloadManager.shared.isDownloaded(video)
         if SettingsStore.shared.autoSaveDownloadedProgress, downloaded,
-           let saved = PlaybackProgressStore.progress(for: video)?.seconds {
+           let saved = PlaybackProgressStore.progress(for: video, cid: cid)?.seconds {
             return saved
         }
         if SettingsStore.shared.rememberPosition,
-           let saved = PlaybackProgressStore.progress(for: video)?.seconds {
+           let saved = PlaybackProgressStore.progress(for: video, cid: cid)?.seconds {
             return saved
+        }
+        if SettingsStore.shared.rememberPosition,
+           let entry = AccountStore.shared.history.first(where: { $0.id == video.id }),
+           entry.progress > 0.005, entry.progress < 0.985 {
+            // 服务端历史按分 P 记录：条目 cid 与当前分 P 一致才续播，避免把其他分 P 的进度套到当前分 P
+            if entry.cid > 0, let cid, cid > 0, entry.cid != cid { return 0 }
+            return entry.progress * max(entry.duration, 1)
         }
         return 0
     }
 
-    /// 播放中定期落盘；画中画恢复与离开页面时也会调用
-    func saveProgress() {
+    /// 播放中定期落盘；画中画恢复与离开页面时也会调用。`forceReport` 用于退出/暂停/后台时立即同步服务端。
+    /// 保存与上报都以调用瞬间的 (video, cid, position) 快照为准：切集/切视频后异步上报不会串到新视频上。
+    func saveProgress(forceReport: Bool = false) {
         guard let current else { return }
-        let downloaded = DownloadManager.shared.isDownloaded(current)
+        let video = current
+        let cid = selectedPageID
+        let seconds = position
+        let downloaded = DownloadManager.shared.isDownloaded(video)
         let shouldSave = (SettingsStore.shared.autoSaveDownloadedProgress && downloaded)
             || SettingsStore.shared.rememberPosition
-        guard shouldSave else { return }
-        PlaybackProgressStore.save(seconds: position, duration: duration, for: current)
+        if shouldSave {
+            PlaybackProgressStore.save(seconds: seconds, duration: duration, for: video, cid: cid)
+        }
+        Task { await reportProgressToServer(video: video, cid: cid, progress: seconds, force: forceReport) }
+    }
+
+    /// 服务端进度心跳（`/x/v2/history/report`）：15s 节流；force=true 跳过节流（退出/暂停/后台/切集）。
+    func reportProgressToServer(video: Video, cid: Int?, progress: Double, force: Bool) async {
+        guard isSignedInForHistoryReport, let cid, cid > 0 else { return }
+        let now = Date()
+        if !force, now.timeIntervalSince(lastHistoryReport) < 15 { return }
+        lastHistoryReport = now
+        await BiliService.shared.reportHistoryProgress(video: video, cid: cid, progress: progress)
+    }
+
+    /// 未登录 / 隐身模式不上报：与服务端历史的读写口径一致
+    private var isSignedInForHistoryReport: Bool {
+        CredentialStore.current != nil && SettingsStore.shared.incognito == false
     }
 
     func toggle() {
         guard current != nil else { return }
         isPlaying.toggle()
-        saveProgress()
+        saveProgress(forceReport: true)
         syncRate()
     }
 
@@ -245,7 +275,7 @@ final class PlayerStore {
     func expand() { isMini = false }
 
     func close() {
-        saveProgress()
+        saveProgress(forceReport: true)
         player.pause()
         player.replaceCurrentItem(with: nil)
         current = nil

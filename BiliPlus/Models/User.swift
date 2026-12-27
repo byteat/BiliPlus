@@ -115,6 +115,8 @@ struct HistoryEntry: Identifiable, Hashable {
     let watchedAt: Date
     let progress: Double   // 0...1
     let duration: Double
+    /// 服务端历史对应的分 P cid（多 P 视频续播定位用）；本地 record 的条目为 0
+    var cid: Int = 0
 
     var group: String {
         let days = Calendar.current.dateComponents([.day], from: watchedAt, to: Date()).day ?? 0

@@ -22,6 +22,10 @@ struct FullscreenPlayerView: View {
     @State private var notice: String?
     /// 手势调节期间的实时提示，松手即消失
     @State private var gestureHint: String?
+    /// 横向滑动调进度的实时预览位置（松手才真正 seek，避免拖动中反复 seek 卡顿）
+    @State private var dragSeekPreview: Double?
+    /// 横向滑动调进度的起点（手势开始时的播放位置）
+    @State private var dragSeekBase: Double?
     /// 上下滑调亮度前的原始亮度，离开全屏时恢复
     @State private var brightnessBeforeGesture: CGFloat?
     /// 当前是否正处于长按倍速，退出全屏时兜底恢复原速
@@ -30,7 +34,7 @@ struct FullscreenPlayerView: View {
     @State private var enteredLandscape = false
 
     private var player: AVPlayer { PlayerStore.shared.player }
-    private var position: Double { isScrubbing ? scrubValue : (pendingSeekTarget ?? PlayerStore.shared.position) }
+    private var position: Double { isScrubbing ? scrubValue : (dragSeekPreview ?? pendingSeekTarget ?? PlayerStore.shared.position) }
     private var currentCID: Int { PlayerStore.shared.selectedPageID ?? (video.cid > 0 ? video.cid : (video.pages.first?.cid ?? 0)) }
 
     /// 进度条画面预览上下文：横屏空间更大，缩略图高度上限 84pt；本地离线文件不请求在线预览
@@ -71,13 +75,15 @@ struct FullscreenPlayerView: View {
             // 按钮/进度条/菜单在上方优先接收触摸；横竖屏都用当前布局尺寸换算坐标。
             GeometryReader { geo in
                 PlayerGestureCatcher(
-                    onDragChanged: { translation in
-                        handleDragChanged(translation, in: geo.size)
+                    onDragChanged: { translation, location, startLocation in
+                        handleDragChanged(translation, location: location, startLocation: startLocation, in: geo.size)
                     },
-                    onDragEnd: { translation in
-                        handleDragEnded(translation, in: geo.size)
+                    onDragEnd: { translation, location, startLocation in
+                        handleDragEnded(translation, location: location, startLocation: startLocation, in: geo.size)
                     },
                     onDragCancelled: {
+                        dragSeekPreview = nil
+                        dragSeekBase = nil
                         gestureHint = nil
                     },
                     onLongPress: { pressing in
@@ -346,32 +352,71 @@ struct FullscreenPlayerView: View {
         }
     }
 
-    /// 拖动中实时更新亮度/音量提示并临时隐藏控件，松手即清
-    private func handleDragChanged(_ translation: CGSize, in size: CGSize) {
+    /// 拖动中实时更新进度/亮度/音量提示并临时隐藏控件，松手即清
+    private func handleDragChanged(_ translation: CGSize, location: CGPoint, startLocation: CGPoint, in size: CGSize) {
         DanmakuFrameRate.shared.boost()
         let dx = translation.width
         let dy = translation.height
         hideControlsTask?.cancel()
         if controlsVisible { controlsVisible = false }
-        if abs(dx) > abs(dy), SettingsStore.shared.swipeVolumeEnabled {
-            let delta = Float(dx / 400)
-            let volume = min(1, max(0, Float(PlayerStore.shared.volume) + delta))
-            PlayerStore.shared.volume = Double(volume)
-            player.volume = volume
-            gestureHint = "音量 \(Int((volume * 100).rounded()))%"
-            NSLog("%@", "[GestureHint] 音量 \(Int((volume * 100).rounded()))%")
-        } else if abs(dy) > abs(dx), SettingsStore.shared.swipeBrightnessEnabled {
-            if brightnessBeforeGesture == nil { brightnessBeforeGesture = UIScreen.main.brightness }
-            let delta = CGFloat(-dy / 400)
-            let newBrightness = min(1, max(0.05, UIScreen.main.brightness + delta))
-            UIScreen.main.brightness = newBrightness
-            gestureHint = "亮度 \(Int(newBrightness * 100))%"
-            NSLog("%@", "[GestureHint] 亮度 \(Int(newBrightness * 100))%")
+        if abs(dx) > abs(dy), abs(dx) >= 8, SettingsStore.shared.swipeVolumeEnabled {
+            // 横向滑动 = 调节进度；满屏滑动的秒数随视频时长自动缩放，再乘以离进度条的距离精细系数
+            let duration = max(PlayerStore.shared.duration, 1)
+            let fullStep = min(max(duration * 0.12, 8), 240)
+            let scale = seekStepScale(locationY: location.y, in: size)
+            let delta = Double(dx / max(size.width, 1)) * fullStep * scale
+            if dragSeekBase == nil {
+                let current = player.currentTime().seconds
+                dragSeekBase = current.isFinite && current > 0 ? current : PlayerStore.shared.position
+            }
+            let target = min(max((dragSeekBase ?? PlayerStore.shared.position) + delta, 0), duration)
+            dragSeekPreview = target
+            let label = delta >= 0 ? "快进" : "快退"
+            let fine = scale < 0.5 ? " · 精细" : ""
+            gestureHint = "\(label) \(Int(abs(delta).rounded())) 秒 · \(timeText(Int(target)))\(fine)"
+            NSLog("%@", "[GestureSeek] dx=\(Int(dx)) scale=\(String(format: "%.2f", scale)) delta=\(String(format: "%.1f", delta)) target=\(timeText(Int(target)))")
+        } else if abs(dy) > abs(dx), abs(dy) >= 8, SettingsStore.shared.swipeBrightnessEnabled {
+            let rightHalf = startLocation.x >= size.width / 2
+            if rightHalf {
+                // 右半屏竖向滑动调音量；幅度比上一版稍小（500pt 满程）
+                let delta = Float(-dy / 500)
+                let volume = min(1, max(0, Float(PlayerStore.shared.volume) + delta))
+                PlayerStore.shared.volume = Double(volume)
+                player.volume = volume
+                gestureHint = "音量 \(Int((volume * 100).rounded()))%"
+                NSLog("%@", "[GestureHint] 音量 \(Int((volume * 100).rounded()))%")
+            } else if !rightHalf {
+                // 左半屏竖向滑动调亮度；幅度比上一版稍小（500pt 满程）
+                if brightnessBeforeGesture == nil { brightnessBeforeGesture = UIScreen.main.brightness }
+                let delta = CGFloat(-dy / 500)
+                let newBrightness = min(1, max(0.05, UIScreen.main.brightness + delta))
+                UIScreen.main.brightness = newBrightness
+                gestureHint = "亮度 \(Int(newBrightness * 100))%"
+                NSLog("%@", "[GestureHint] 亮度 \(Int(newBrightness * 100))%")
+            }
         }
     }
 
-    private func handleDragEnded(_ translation: CGSize, in size: CGSize) {
-        gestureHint = nil
+    /// 全屏进度条锚点：底部进度行中心
+    private func progressBarAnchorY(in size: CGSize) -> CGFloat { size.height - 56 }
+
+    /// 横向滑动调进度的精细系数：实时触摸点离进度条的垂直距离越远，步进越小（0.15x–1.0x）
+    private func seekStepScale(locationY: CGFloat, in size: CGSize) -> CGFloat {
+        guard size.height > 0 else { return 1 }
+        let distance = abs(locationY - progressBarAnchorY(in: size))
+        let ratio = min(distance / size.height, 1)
+        return max(0.15, 1 - 0.85 * ratio)
+    }
+
+    private func handleDragEnded(_ translation: CGSize, location: CGPoint, startLocation: CGPoint, in size: CGSize) {
+        if let target = dragSeekPreview {
+            dragSeekPreview = nil
+            dragSeekBase = nil
+            gestureHint = nil
+            seekTo(target)
+        } else {
+            gestureHint = nil
+        }
         revealControls()
     }
 

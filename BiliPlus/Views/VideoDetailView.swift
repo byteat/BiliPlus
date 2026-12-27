@@ -8,6 +8,12 @@ struct FavoritePickerTarget: Identifiable, Equatable {
 }
 
 /// 视频详情：播放器 + 弹幕 + 详情/评论分段 + 互动操作 + 分 P 列表
+/// 详情页滚动状态（@Observable）：只被播放器区读取，滚动逐帧更新时不会重算整个详情页 body
+@Observable
+final class DetailScrollState {
+    var offset: CGFloat = 0
+}
+
 struct VideoDetailView: View {
     let video: Video
 
@@ -66,6 +72,8 @@ struct VideoDetailView: View {
 
     private var isAX: Bool { dynamicTypeSize.isAccessibilitySize }
     private var displayed: Video { fetched ?? video }
+    /// 详情页滚动偏移：驱动播放器收起（60% → 30% 屏高），跟随滚动连续变化
+    @State private var detailScrollState = DetailScrollState()
     #if DEBUG
     /// UI 自动化探针：把视频宽高比覆写为竖屏 9:16，验证 60% 高度上限与竖屏全屏路径
     private var debugPortraitOverride: Bool {
@@ -130,6 +138,13 @@ struct VideoDetailView: View {
                     Color.clear.frame(height: 1).id("detail-bottom")
                 }
                 }
+            }
+            // 滚动偏移驱动播放器收起（60% → 30% 屏高）；写入 @Observable 状态，
+            // 只有读取它的 DetailPlayerSection 会重算，避免整页 body 逐帧重算
+            .onScrollGeometryChange(for: CGFloat.self) { geo in
+                geo.contentOffset.y
+            } action: { _, offset in
+                detailScrollState.offset = max(0, offset)
             }
             // 内层 ScrollView 铺到屏幕物理底边，不受底部安全区截断
             .ignoresSafeArea(edges: .bottom)
@@ -544,21 +559,11 @@ struct VideoDetailView: View {
     }
 
     private var playerSection: some View {
-        // 竖屏视频默认按全宽计算会占 75%+ 屏高，遮挡点赞投币行；
-        // 播放器总高封顶 60% 屏高，并按真实宽高比等比收缩宽度（不变形、不破坏横屏贴边）。
-        let screen = UIScreen.main.bounds.size
-        let contentWidth = max(1, screen.width - 28)
-        let naturalHeight = contentWidth / playerAspectRatio
-        let maxHeight = screen.height * 0.6
-        let height = min(naturalHeight, maxHeight)
-        let width = min(contentWidth, height * playerAspectRatio)
-        return PlayerView(video: displayed)
-            .frame(width: width, height: height)
-            // 阶段 6：播放器横向铺满到屏幕左右边缘，抵消详情页 VStack 的 14pt 左右内边距
-            .padding(.horizontal, -14)
-            .frame(maxWidth: .infinity)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityIdentifier("player-edge-to-edge")
+        DetailPlayerSection(
+            scrollState: detailScrollState,
+            aspectRatio: playerAspectRatio,
+            video: displayed
+        )
     }
 
     /// 收起视频区域：只保留一条紧凑控制条，音频继续播放
@@ -1953,5 +1958,33 @@ private final class DetailSwipeAnchorView: UIView {
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil { onMoveToWindow?(self) }
+    }
+}
+
+/// 详情页播放器区：高度随滚动在 60% → 30% 屏高之间连续收起（跟手、无跳变），滚回顶部恢复；
+/// 竖屏视频按真实宽高比等比收缩宽度，横屏视频不受收起影响（自然高度已小于 30% 屏高）。
+private struct DetailPlayerSection: View {
+    let scrollState: DetailScrollState
+    let aspectRatio: CGFloat
+    let video: Video
+
+    var body: some View {
+        let screen = UIScreen.main.bounds.size
+        let contentWidth = max(1, screen.width - 28)
+        let naturalHeight = contentWidth / aspectRatio
+        // 展开上限 60% 屏高；收起目标 30% 屏高（横向视频自然高度更矮时不额外压缩）
+        let expanded = min(naturalHeight, screen.height * 0.6)
+        let collapsedTarget = min(naturalHeight, screen.height * 0.3)
+        // 前 180pt 滚动距离内线性收起，直接映射滚动偏移（无动画插值 = 跟手连续）
+        let progress = min(max(scrollState.offset / 180, 0), 1)
+        let height = expanded - (expanded - collapsedTarget) * progress
+        let width = min(contentWidth, height * aspectRatio)
+        return PlayerView(video: video)
+            .frame(width: width, height: height)
+            // 阶段 6：播放器横向铺满到屏幕左右边缘，抵消详情页 VStack 的 14pt 左右内边距
+            .padding(.horizontal, -14)
+            .frame(maxWidth: .infinity)
+            .fixedSize(horizontal: false, vertical: true)
+            .accessibilityIdentifier("player-edge-to-edge")
     }
 }

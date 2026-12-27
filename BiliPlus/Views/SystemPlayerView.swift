@@ -203,6 +203,25 @@ final class PlayerLayerHost {
                 scheduleHandoffClear()
             }
         } else {
+            // 界面方向原地旋转（重力横→竖、cover 未退场时 geometry 先变）：AVPlayerLayer
+            // 在新几何下渲染出第一帧之前会显示黑帧，暂停时更是持续黑到底。与容器交接
+            // 同一策略：用最后一次真实帧静帧覆盖过渡间隙，新帧渲染后淡出。
+            let newSize = target.bounds.size
+            if newSize.width > 0, newSize.height > 0,
+               abs(newSize.width - layerView.frame.width) > 0.5 || abs(newSize.height - layerView.frame.height) > 0.5 {
+                captureStillFrame()
+                handoffAt = Date()
+                if let image = lastStillImage {
+                    let overlay = UIImageView(image: image)
+                    overlay.contentMode = .scaleAspectFit
+                    overlay.backgroundColor = .black
+                    overlay.frame = target.bounds
+                    overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                    target.addSubview(overlay)
+                    handoffImageView = overlay
+                    scheduleHandoffClear()
+                }
+            }
             layerView.frame = target.bounds
         }
         lastContainer = target

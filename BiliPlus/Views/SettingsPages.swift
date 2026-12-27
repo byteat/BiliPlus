@@ -412,9 +412,9 @@ struct PlaybackSettingsView: View {
             SettingsGroup {
                 PlainToggleRow(title: "双击快进/快退", subtitle: "双击画面右半快进 15 秒、左半快退 15 秒", isOn: settingsBinding(\.doubleTapSeekEnabled))
                 RowDivider()
-                PlainToggleRow(title: "左右滑动跳转进度", subtitle: "右滑快进、左滑快退，跳转幅度随视频时长变化", isOn: settingsBinding(\.swipeVolumeEnabled))
+                PlainToggleRow(title: "左右滑动跳转进度", subtitle: "右滑快进、左滑快退；幅度随视频时长变化，触摸点离进度条越远步进越精细", isOn: settingsBinding(\.swipeVolumeEnabled))
                 RowDivider()
-                PlainToggleRow(title: "上下滑动调亮度", subtitle: "上滑提高亮度、下滑降低亮度", isOn: settingsBinding(\.swipeBrightnessEnabled))
+                PlainToggleRow(title: "竖向滑动调亮度/音量", subtitle: "左半屏上下滑调亮度、右半屏上下滑调音量（上滑增大）", isOn: settingsBinding(\.swipeBrightnessEnabled))
             }
 
             SectionHeader(title: L10n.t("画质与解码", "Quality & Codec"))
