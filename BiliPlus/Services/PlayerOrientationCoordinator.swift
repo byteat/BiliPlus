@@ -175,8 +175,8 @@ final class PlayerOrientationCoordinator {
         } else if isVertical {
             portraitUpMode()
         } else {
-            // 手动按钮：跟随设备实际横屏方向，避免左横设备被锁成右横导致 180° 倒置
-            landscapeMode(OrientationManager.shared.preferredLandscapeMask())
+            // 手动按钮：按设备物理方向请求正确映射（设备横屏）或双向 .landscape（设备竖直）
+            landscapeMode()
         }
     }
 
@@ -185,7 +185,7 @@ final class PlayerOrientationCoordinator {
     func portraitUpMode() { OrientationManager.shared.portraitUpMode() }
     func portraitDownMode() { OrientationManager.shared.portraitDownMode() }
     func landscapeMode(_ orientation: UIDeviceOrientation) { OrientationManager.shared.landscapeMode(orientation) }
-    func landscapeMode(_ mask: UIInterfaceOrientationMask) { OrientationManager.shared.landscapeMode(mask) }
+    func landscapeMode() { OrientationManager.shared.landscapeMode() }
     func fullMode() { OrientationManager.shared.fullMode() }
     /// PiliPlus resetScreenRotation：horizontalScreen ? fullMode : portraitUpMode
     func resetScreenRotation() { OrientationManager.shared.resetScreenRotation(horizontalScreen: horizontalScreen) }
