@@ -981,7 +981,7 @@
 | 构建与验收 | Xcode 27.3 / iPhone 17 模拟器 Debug `BUILD SUCCEEDED`；外部 XCUITest `PlayerFixTests` 3 项通过（播放中竖→横→竖、暂停竖→横→竖、进度播放/点击 seek）。`final2-tests.log`：`FS-EXIT-APPEARED 2.352s`、`FS-BACK-APPEARED 1.739s`（`waitForExistence` 含轮询/截图开销）；`PROGRESS-TICK 20:22→20:24`、`PROGRESS-SEEK 17:11 / 34:16`。最终录屏 `final2-transition.mov` 逐帧亮度检测仅有两段暗帧（53.9–59.2s、75.5–77.1s），逐帧核对均为视频内容本身为黑帧，期间全屏控件与弹幕仍可见，不是交接引入的黑屏。证据目录 `~/.dsh/bot/workspace/biliplus-player-evidence/`。 |
 | 未完全验证 / 边界 | ① 系统横屏几何更新仍约 0.6–0.8s，XCUITest 等全屏退出按钮出现约 2.3s（含测试轮询开销），未证明“约 1 秒延迟”已完全消除，黑帧交接已消除；② 仅 iPhone 17 模拟器实测，真机物理旋转/高刷未测；③ 发版仅本地构建未签名真机 arm64 IPA，真机安装运行未实测。 |
 
-## 2026-12-27 播放器七项修复与界面调整（随 0.3.3 (20) 发版，本地构建 + 模拟器验收）
+## 2026-12-27 播放器七项修复与界面调整（随 0.3.4 (21) 发版，本地构建 + 模拟器验收）
 
 | 项 | 根因与修复（文件） |
 |---|---|
@@ -993,9 +993,9 @@
 | 6 竖屏视频高度遮挡点赞投币行 | `VideoDetailView.swift`：`playerSection` 计算 `height = min(contentWidth / playerAspectRatio, screen.height * 0.6)`、按真实宽高比等比收缩宽度，不破坏横屏贴边与自适应。 |
 | 7 竖屏视频按钮全屏布局错乱 | `PlayerView.swift` 新增 `isHorizontalSource`（真实流宽高比优先，其次接口 dimension），竖屏视频点全屏不请求 `enterLandscape()`；`FullscreenPlayerView.swift` 新增 `allowsLandscape`，竖屏全屏跳过横屏旋转与重力回竖退出；`VideoDetailView.swift` 重力回竖退出仅对 `allowLandscape == true` 生效，退出后完整回到详情页布局。 |
 | 构建与验收 | Xcode 27.3 / iPhone 17 模拟器 Debug `BUILD SUCCEEDED`（0 error）。外部 XCUITest `PlayerFixTests` 3 项回归通过；`PlayerSevenFixTests` 5 项中 4 项通过：横→竖交接逐帧截图 `portrait-return-00..11`、弹幕 `[DanmakuFPS] fps≈60 stepMs=16.7 drawAvgMs≈0.3–0.6`（`danmaku-top-lane`）、进度 `PROGRESS-INITIAL 25:57 → BEFORE 26:07 → AFTER 26:10`、`PORTRAIT-PLAYER-FRAME height=524.33 ≤ 524.4 (60%×874)`、`PORTRAIT-FULLSCREEN-SIZE 402.0x874.0` 且退出后 `全屏` 按钮恢复。手势提示以 `gesture-hint-center.png` / `gesture-hint-center-dismissed.png` 实图核对：居中「亮度 80%」、控件临时隐藏、松手消失；XCUITest 的 identifier 断言因 SwiftUI `.allowsHitTesting(false)` 未进 AX 树失败，已以截图与 `[GestureHint]` 日志核对，未作为自动化测试通过项。证据目录 `~/.dsh/bot/workspace/biliplus-player-evidence2/`。 |
-| 未验证 / 边界 | ① 真机物理旋转与 ProMotion 120Hz 弹幕未实测（模拟器 60Hz）；② 用户后续要求「重新构建即可、不用实测」，最终居中提示版本仅重构建 + 截图核对，未重跑全套 XCUITest；③ 仅本地构建未签名真机 arm64 IPA，真机安装运行未实测。 |
+| 未验证 / 边界 | ① 真机物理旋转与 ProMotion 120Hz 弹幕未实测（模拟器 60Hz）；② 用户后续要求「重新构建即可、不用实测」，最终居中提示版本仅重构建 + 截图核对，未重跑全套 XCUITest；③ 未构建 IPA 的真机安装运行实测说明见版本发布记录；本轮为未签名 arm64 IPA，真机自签安装未实测。 |
 
-## 2026-12-27 播放器第二轮修复（用户实测 0.3.3 后反馈四项；本地构建 + 模拟器验收，未发版）
+## 2026-12-27 播放器第二轮修复（用户实测 0.3.3 后反馈四项；随 0.3.4 (21) 发版，本地构建 + 模拟器验收）
 
 | 项 | 根因与修复（文件） |
 |---|---|
@@ -1006,7 +1006,7 @@
 | 构建与验收 | Xcode 27.3 / iPhone 17 模拟器 Debug `BUILD SUCCEEDED`（0 error）。外部 XCUITest `PlayerRound2Tests` 4 项全部通过：① 横→竖交接逐帧截图（80ms 间隔 14 帧）中部区域平均亮度 134.6–189.9，无一帧接近黑（Swift + AppKit 逐帧取样，`luma.swift`）；② 重启续播 `PROGRESS-INITIAL 03:19 → BEFORE 03:29 → AFTER 03:28`；③ 播放器高度 `524.3 → 262.3`（30%×874=262.2）→ 滚回 `518.7`（截图 `player-expanded-60 / player-collapsed-scroll / player-restored-top`；测试脚本第一版拖动起点落在底部悬浮操作栏上导致页面未滚，改到滚动内容区后通过——悬浮栏上起始的拖动不滚动页面属既有行为）；④ 手势截图 `gesture-hint-center`：提示「亮度 74%」居中于播放器画面、控件临时隐藏、松手消失；横滑 seek 日志 `[GestureSeek] dx=43 scale=0.78 delta=21.7 target=01:27 … dx=203 scale=0.78 delta=102.1 target=02:47`（拖动中仅预览、松手提交），亮度手势日志 `[GestureHint] 亮度 74%`。 |
 | 未验证 / 边界 | ① 服务端上报未用登录账号实测（测试模拟器未登录，`reportHistoryProgress` 未登录时静默跳过；接口形态与 PiliPlus 同源），网页端看到 BiliPlus 进度未验证；② 真机物理旋转与 ProMotion 弹幕帧率未测（模拟器 60Hz）；③ 提示为 `allowsHitTesting(false)` 视图，不进 XCUITest AX 树，提示验证以截图 + App 日志为准，无 identifier 断言；④ 多 P 视频分 P 续播未用真实多 P 视频实测（逻辑按 cid 隔离，单 P 链路已实测）；⑤ 竖屏视频按钮全屏保持竖屏、60% 上限等上一轮行为回归未重跑（本轮改动未触碰该路径的进入条件）。 |
 
-## 2026-12-27 登录态实测（用户真实扫码登录，模拟器实时镜像可见；未改代码，未发版）
+## 2026-12-27 登录态实测（用户真实扫码登录，模拟器实时镜像可见；未改代码，随 0.3.4 (21) 发版）
 
 | 项 | 结果 |
 |---|---|
