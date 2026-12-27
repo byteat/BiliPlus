@@ -107,15 +107,18 @@ struct VideoDetailView: View {
                 } else {
                     playerSection
                 }
+                // 「详情 / 评论」胶囊固定在播放器下方（PiliPlus ExtendedNestedScrollView
+                // 的 buildTabBar 吸顶口径）：上滑详情时胶囊稳定可见、不被播放器裁切，
+                // 内容从胶囊下方滚动；GlassEffectContainer 位于滚动区外，不再逐帧重算。
+                tabPills
+                    .padding(.top, 10)
+                    .padding(.bottom, 10)
             }
             .padding(.horizontal, 14)
 
             ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
-                    // 与 VStack 其它间距一致，统一 14pt
-                    tabPills
-                        .padding(.top, 14)
                 // 详情/评论切换跟随胶囊位置：详情在左、评论在右，
                 // 切到评论从右滑入、切回详情从左滑入，与胶囊高亮滑动方向一致。
                 VStack(alignment: .leading, spacing: 0) {
@@ -422,6 +425,15 @@ struct VideoDetailView: View {
             }
             // 进入页面先喂一次当前物理方向：横持打开横屏视频直接进全屏（等价旧 0.35s 探测）
             coordinator.pollCurrentOrientation()
+            #if DEBUG
+            // 全屏过渡探针：绕开真实流加载，直接触发手动全屏，验证「先转横再呈现 cover」时序
+            if ProcessInfo.processInfo.arguments.contains("--probe-fullscreen-transition") {
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(1.0))
+                    coordinator.triggerFullScreen(status: true, isManualFS: true)
+                }
+            }
+            #endif
         }
         // 视频宽高比就绪/变化时同步给状态机（PiliPlus _isVertical）
         .onChange(of: playerAspectRatio) { _, ratio in
@@ -1388,6 +1400,8 @@ struct VideoDetailView: View {
                     } label: {
                         Text(followed ? "✓ 已关注" : "+ 关注")
                             .font(.footnote.weight(.semibold))
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
                             .foregroundStyle(followed && colorScheme == .dark ? Color.white : accent)
                             .padding(.horizontal, 16)
                             .frame(minHeight: 40)
@@ -1395,6 +1409,7 @@ struct VideoDetailView: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(PressableButtonStyle())
+                    .fixedSize(horizontal: true, vertical: false)
                     .disabled(actionInFlight)
                     .accessibilityLabel(followed ? "已关注，点击取消关注" : "关注 \(displayed.uploader.name)")
                 }

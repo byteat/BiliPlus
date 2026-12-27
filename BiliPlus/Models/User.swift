@@ -175,7 +175,7 @@ struct DynamicItem: Identifiable, Hashable {
     }
 
     let id: String
-    let author: String
+    var author: String
     let avatar: String
     let timeText: String
     let text: String

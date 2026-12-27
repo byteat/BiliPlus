@@ -422,6 +422,8 @@ struct LiveRoomView: View {
                 } label: {
                     Text(following ? "已关注" : "关注")
                         .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(following ? (colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color) : Color.primary)
                         .padding(.horizontal, 10)
                         .frame(minHeight: 44)
@@ -430,6 +432,7 @@ struct LiveRoomView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableButtonStyle())
+                .fixedSize(horizontal: true, vertical: false)
 
                 TextField("说点什么…", text: $draft)
                     .textFieldStyle(.plain)

@@ -155,7 +155,9 @@ struct FollowView: View {
 
     var body: some View {
         Group {
-            if !AccountStore.shared.isSignedIn && !ProcessInfo.processInfo.arguments.contains("--demo-dynamics") && !DemoData.isScreenshotDemoMode {
+            let args = ProcessInfo.processInfo.arguments
+            if !AccountStore.shared.isSignedIn && !args.contains("--demo-dynamics") && !DemoData.isScreenshotDemoMode
+                && !args.contains("--inject-long-author-name") {
                 signedOutView
             } else {
                 feed
@@ -890,7 +892,8 @@ private struct DynamicAuthorHeader: View {
                     authorIdentity
                 }
             }
-            .layoutPriority(1)
+            // 作者区可被压缩：长昵称时先截断作者名/徽标，不挤压右侧关注胶囊
+            .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
             Spacer(minLength: 4)
             if SettingsStore.shared.showFollowStatus && item.authorMid > 0 {
                 Button {
@@ -899,9 +902,11 @@ private struct DynamicAuthorHeader: View {
                 } label: {
                     Text(following ? "已关注" : "+ 关注")
                         .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundStyle(colorScheme == .dark ? Color.white : SettingsStore.shared.accent.color)
                         .padding(.horizontal, 14)
-                        .frame(minHeight: 44)
+                        .frame(minWidth: 68, minHeight: 44)
                         .background {
                             ListGlassPillSurface(
                                 shape: Capsule(),
@@ -916,6 +921,8 @@ private struct DynamicAuthorHeader: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(PressableButtonStyle())
+                .layoutPriority(1)
+                .fixedSize(horizontal: true, vertical: false)
                 .disabled(followBusy)
                 .accessibilityIdentifier("dyn-follow-\(item.authorMid)")
             }
@@ -937,14 +944,15 @@ private struct DynamicAuthorHeader: View {
         HStack(spacing: 10) {
             AsyncAvatar(url: item.avatar, size: 44)
                 .overlay(Circle().stroke(Color(uiColor: .separator), lineWidth: 0.8))
+                .fixedSize()
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(item.author)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(SettingsStore.shared.accent.color)
                         .multilineTextAlignment(.leading)
-                        .lineLimit(nil)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                     if let badge {
                         if let official = badge.officialVerify, official.isVerified {
                             OfficialVerifyBadge(type: official.type, size: 14)
@@ -952,6 +960,7 @@ private struct DynamicAuthorHeader: View {
                         LevelBadge(level: badge.level, isVip: badge.isVip)
                     }
                 }
+                .fixedSize(horizontal: false, vertical: true)
                 Text(item.timeText)
                     .font(.caption2)
                     .foregroundStyle(.secondary)

@@ -93,9 +93,14 @@ if (fs.existsSync(projectYml) && !fs.readFileSync(projectYml, 'utf8').includes('
 const pbxPath = path.join(ROOT, 'BiliPlus.xcodeproj', 'project.pbxproj');
 if (fs.existsSync(pbxPath)) {
   const pbx = fs.readFileSync(pbxPath, 'utf8');
+  // XcodeGen 生成 `path = Foo.swift;`（无引号），手写 pbxproj 则写 `path = "Views/Foo.swift";`
+  const pbxPaths = new Set([...pbx.matchAll(/path = "?([^";]+)"?;/g)].map(m => m[1].trim()));
   for (const file of files) {
     const rel = path.relative(SRC, file).replace(/\\/g, '/');
-    if (!pbx.includes(`path = "${rel}"`)) {
+    // XcodeGen 在 group 里表达目录层级，PBXFileReference 只写文件名；
+    // 直接 hand-written 的 pbxproj 则写相对 BiliPlus/ 的路径。两者都接受。
+    const base = path.basename(rel);
+    if (!pbxPaths.has(rel) && !pbxPaths.has(base)) {
       console.error(`✗ pbxproj 缺少文件: ${rel}`);
       ok = false;
     }

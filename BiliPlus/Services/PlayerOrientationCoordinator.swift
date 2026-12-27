@@ -108,25 +108,38 @@ final class PlayerOrientationCoordinator {
         if fsProcessing { return }
         fsProcessing = true
         self.isManualFS = isManualFS
-        defer {
-            // PiliPlus finally: _setFullScreen(status); _fsProcessing = false
-            if onFullScreenChanged == nil { PlayerStore.shared.fullscreenPresented = status }
-            // 防抖窗口：吞掉旋转期间连发的方向事件风暴
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(400))
-                self.fsProcessing = false
+        // 与 PiliPlus `await changeOrientation` → `_setFullScreen(status)` 保持同一先后顺序：
+        // 先完成窗口几何旋转，再切换 fullscreenPresented 呈现/关闭 cover，
+        // 避免 cover 在竖屏几何下先出一帧再旋转（「先竖后横」闪帧）。
+        Task { @MainActor in
+            defer {
+                // PiliPlus finally: _setFullScreen(status); _fsProcessing = false
+                if self.onFullScreenChanged == nil { PlayerStore.shared.fullscreenPresented = status }
+                // 防抖窗口：吞掉旋转期间连发的方向事件风暴
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    self.fsProcessing = false
+                }
             }
-        }
-        if status {
-            // hideSystemBar：BiliPlus 由 statusBarHidden(fullscreenPresented) 承担
-            changeOrientation(isVertical: isVertical, orientation: orientation)
-            onFullScreenChanged?(true)
-        } else {
-            // showSystemBar：状态栏随 fullscreenPresented 恢复
-            // 退出先把共享播放层移回详情页容器（静帧覆盖两侧），避免 cover 渐隐露出黑底
-            PlayerLayerHost.shared.eagerlyDetachFullscreen()
-            resetScreenRotation()
-            onFullScreenChanged?(false)
+            if status {
+                // hideSystemBar：BiliPlus 由 statusBarHidden(fullscreenPresented) 承担
+                self.changeOrientation(isVertical: self.isVertical, orientation: orientation)
+                // 横屏视频 / 重力横屏：等窗口真正到横屏再呈现 cover；
+                // 竖屏视频手动全屏锁竖屏，无需等待旋转，立即呈现。
+                if orientation != nil || !self.isVertical {
+                    await OrientationManager.shared.awaitLandscape()
+                }
+                NSLog("%@", "[Fullscreen] present targetLandscape=\(orientation != nil || !self.isVertical)")
+                self.onFullScreenChanged?(true)
+            } else {
+                // showSystemBar：状态栏随 fullscreenPresented 恢复
+                // 退出先把共享播放层移回详情页容器（静帧覆盖两侧），避免 cover 渐隐露出黑底
+                PlayerLayerHost.shared.eagerlyDetachFullscreen()
+                self.resetScreenRotation()
+                await OrientationManager.shared.awaitPortrait()
+                NSLog("%@", "[Fullscreen] dismiss")
+                self.onFullScreenChanged?(false)
+            }
         }
     }
 

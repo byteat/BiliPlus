@@ -91,11 +91,25 @@ final class DynamicFeedStore {
         }
 
         // 仅 UI 测试探针：未登录时用本地示例动态验证卡片操作栏布局（不写入任何真实数据）
-        if !AccountStore.shared.isSignedIn, ProcessInfo.processInfo.arguments.contains("--demo-dynamics") || DemoData.isScreenshotDemoMode {
+        // --inject-long-author-name 允许在已登录模拟器上用虚构数据复现长昵称布局，不接触真实账号
+        let args = ProcessInfo.processInfo.arguments
+        if (!AccountStore.shared.isSignedIn && (args.contains("--demo-dynamics") || DemoData.isScreenshotDemoMode))
+            || args.contains("--inject-long-author-name") {
             if reset {
                 items = DemoData.isScreenshotDemoMode ? DemoData.screenshotDynamics : DemoData.dynamics
                 itemsVersion += 1
             }
+            #if DEBUG
+            // UI 测试探针：注入虚构长昵称与 mid，验证关注胶囊不被挤压成竖排（不写入真实数据）
+            if args.contains("--inject-long-author-name") {
+                items = items.enumerated().map { index, item in
+                    var copy = item
+                    copy.authorMid = 9000001 + index
+                    if index == 1 { copy.author = "示例UP主·名字很长很长很长很长官方账号" }
+                    return copy
+                }
+            }
+            #endif
             loadFailed = false
             hasMore = false
             loaded = true

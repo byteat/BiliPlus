@@ -41,7 +41,6 @@ final class OrientationManager {
         // 让系统把「呈现全屏」与「横屏旋转」合并到同一次连续过渡；这里 50ms 后即开始请求并 150ms 间隔重试，
         // 重试前刷新 supportedInterfaceOrientations，避免对着未刷新的 portrait 掩码空转请求。
         orientationTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 50_000_000)
             guard let self, !Task.isCancelled, self.allowLandscape else { return }
             await self.drive(toLandscape: true, mask: .landscapeRight, maxAttempts: 12, interval: 150_000_000)
             self.orientationTask = nil
@@ -123,11 +122,37 @@ final class OrientationManager {
         refreshStatusBarAppearance()
         let mask: UIInterfaceOrientationMask = orientation == .landscapeLeft ? .landscapeLeft : .landscapeRight
         orientationTask = Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: 50_000_000)
             guard let self, !Task.isCancelled, self.allowLandscape else { return }
             await self.drive(toLandscape: true, mask: mask, maxAttempts: 12, interval: 150_000_000)
             self.orientationTask = nil
         }
+    }
+
+    /// 等待窗口几何真正旋转到横屏（PiliPlus `await changeOrientation` 的原生等价）。
+    /// 全屏 cover 必须等这一步完成再呈现，否则第一帧会以竖屏几何出现、随后才转横屏。
+    func awaitLandscape(timeout: TimeInterval = 1.2) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while allowLandscape, Date() < deadline {
+            if let orientation = interfaceOrientation, orientation.isLandscape {
+                NSLog("%@", "[Orientation] awaitLandscape done")
+                return
+            }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        NSLog("%@", "[Orientation] awaitLandscape timeout current=\(String(describing: interfaceOrientation?.rawValue))")
+    }
+
+    /// 等待窗口几何真正旋转回竖屏后再关闭全屏 cover，避免详情页短暂横屏或闪帧。
+    func awaitPortrait(timeout: TimeInterval = 1.2) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !allowLandscape, Date() < deadline {
+            if let orientation = interfaceOrientation, orientation.isPortrait {
+                NSLog("%@", "[Orientation] awaitPortrait done")
+                return
+            }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+        NSLog("%@", "[Orientation] awaitPortrait timeout current=\(String(describing: interfaceOrientation?.rawValue))")
     }
 
     /// fullMode：放开全部方向跟随设备
