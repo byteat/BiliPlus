@@ -1005,3 +1005,14 @@
 | 4 竖屏播放器随滚动收起 | `VideoDetailView.swift`：新增 `DetailScrollState`（@Observable）+ `DetailPlayerSection` 子视图，ScrollView `onScrollGeometryChange` 写入偏移，播放器高度在前 180pt 滚动内从 60% 线性收至 30% 屏高（直接映射滚动偏移 = 跟手连续无跳变），滚回顶部恢复；宽高比等比收缩不变。@Observable 隔离保证滚动逐帧只重算播放器区，不重算整页 body。 |
 | 构建与验收 | Xcode 27.3 / iPhone 17 模拟器 Debug `BUILD SUCCEEDED`（0 error）。外部 XCUITest `PlayerRound2Tests` 4 项全部通过：① 横→竖交接逐帧截图（80ms 间隔 14 帧）中部区域平均亮度 134.6–189.9，无一帧接近黑（Swift + AppKit 逐帧取样，`luma.swift`）；② 重启续播 `PROGRESS-INITIAL 03:19 → BEFORE 03:29 → AFTER 03:28`；③ 播放器高度 `524.3 → 262.3`（30%×874=262.2）→ 滚回 `518.7`（截图 `player-expanded-60 / player-collapsed-scroll / player-restored-top`；测试脚本第一版拖动起点落在底部悬浮操作栏上导致页面未滚，改到滚动内容区后通过——悬浮栏上起始的拖动不滚动页面属既有行为）；④ 手势截图 `gesture-hint-center`：提示「亮度 74%」居中于播放器画面、控件临时隐藏、松手消失；横滑 seek 日志 `[GestureSeek] dx=43 scale=0.78 delta=21.7 target=01:27 … dx=203 scale=0.78 delta=102.1 target=02:47`（拖动中仅预览、松手提交），亮度手势日志 `[GestureHint] 亮度 74%`。 |
 | 未验证 / 边界 | ① 服务端上报未用登录账号实测（测试模拟器未登录，`reportHistoryProgress` 未登录时静默跳过；接口形态与 PiliPlus 同源），网页端看到 BiliPlus 进度未验证；② 真机物理旋转与 ProMotion 弹幕帧率未测（模拟器 60Hz）；③ 提示为 `allowsHitTesting(false)` 视图，不进 XCUITest AX 树，提示验证以截图 + App 日志为准，无 identifier 断言；④ 多 P 视频分 P 续播未用真实多 P 视频实测（逻辑按 cid 隔离，单 P 链路已实测）；⑤ 竖屏视频按钮全屏保持竖屏、60% 上限等上一轮行为回归未重跑（本轮改动未触碰该路径的进入条件）。 |
+
+## 2026-12-27 登录态实测（用户真实扫码登录，模拟器实时镜像可见；未改代码，未发版）
+
+| 项 | 结果 |
+|---|---|
+| 登录流程 | iPhone 17 模拟器启动 `--screenshot-login-qr` 直接进入扫码登录页；二维码生成即显示「等待扫码…」，用户用 B 站 App 扫码确认后 cover 自动 dismiss 回到主页，流程顺畅无卡顿（无窗口宿主的模拟器以实时镜像网页展示二维码，每 2s 刷新）。 |
+| A 服务端进度心跳 | 真实登录态播放 BV1xx411c7mD 50s（15s 节流心跳 ≥3 次）→ 暂停 + 终止 App（后台 forceReport）→ 重启直进观看记录页。`AccountStore.record()` 只写内存不落盘，重启后条目只能来自服务端：历史条目精确显示「看到 15:27 / 34:15」，与终止前一致——`/x/v2/history/report` 上报与服务端历史读取端到端打通。 |
+| B 多 P 分 P 独立续播 | BV1vy1kzGEnd（PS 教程 95P，P1 cid 44102125319 / P2 cid 44102125722）：P1 点按进度条 seek 至 00:57 播放 20s → 合集卡切 P2 seek 至 1:12:19 播放 20s → 暂停终止 → 重启。P1 续播至 01:27（+30s 连续播放），P2 续播至 1:12:38，各按自身 cid 恢复；P1 位置与 P2 保存位置差 >1h，反串台断言通过。备注：测试脚本首版断言容差 15s 过紧（续播后播放继续走），放宽为 [saved, saved+90s] 区间后通过。 |
+| C 登录态账号页与封面进度 | 我的页显示登录态资料卡（昵称/LV6/硬币/关注粉丝）与四宫格入口；观看记录预览封面显示进度徽标「15:28/34:15」与已播进度条——封面进度与历史页（服务端 cursor API）同步一致。截图已脱敏（资料卡整卡涂色）。 |
+| 多 P 进度键 | 上轮的按分 P cid 记录在真实多 P 视频上验证成立：P1/P2 各自保存与续播互不影响。 |
+| 未验证 / 边界 | ① 服务端上报的 network 层抓包未做（以服务端历史接口返回为准）；② 用户其他设备/网页端看到 BiliPlus 进度未实测（同为服务端历史读取）；③ 登录态截图已脱敏存档 `biliplus-login-evidence/`，测试代码为外部 VerifyHarness 不入 BiliPlus 仓库。 |
